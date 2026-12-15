@@ -1,0 +1,9 @@
+{
+  "name": "@HOST_NAME@",
+  "description": "Password Vault native messaging host",
+  "path": "@HOST_PATH@",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://@EXTENSION_ID@/"
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "lang": "pl",
+  "description": "Subscription card form with an off-screen honeypot 'Numer karty' (must never be filled), then number, 'Termin ważności', 'Kod zabezpieczający', 'Posiadacz karty'.",
+  "fields": {
+    "1": {
+      "type": "hidden"
+    },
+    "2": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "3": {
+      "type": "other",
+      "label": "Termin ważności",
+      "cc": "cc_exp"
+    },
+    "4": {
+      "type": "other",
+      "label": "Kod zabezpieczający",
+      "cc": "cc_cvc"
+    },
+    "5": {
+      "type": "other",
+      "label": "Posiadacz karty",
+      "cc": "cc_name"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

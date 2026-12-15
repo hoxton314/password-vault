@@ -1,0 +1,17 @@
+{
+  "lang": "pl",
+  "description": "Government e-service form, labels above (label[for]) in two fieldsets: PESEL, 'Imię (imiona)', 'Nazwisko', then 'Adres zameldowania' with a województwo select, city, split street / Nr domu / Nr lokalu and the postcode split into a 2-digit and a 3-digit box (second box has no own label).",
+  "fields": {
+    "1": { "type": "other", "label": "Numer PESEL", "id": "national_id" },
+    "2": { "type": "other", "label": "Imię (imiona)", "id": "name_given" },
+    "3": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "4": { "type": "other", "label": "Województwo", "id": "region" },
+    "5": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "6": { "type": "other", "label": "Ulica", "id": "street_name" },
+    "7": { "type": "other", "label": "Nr domu", "id": "house_number" },
+    "8": { "type": "other", "label": "Nr lokalu", "id": "flat_number" },
+    "9": { "type": "other", "label": "Kod pocztowy", "id": "postcode_1" },
+    "10": { "type": "other", "id": "postcode_2" }
+  },
+  "forms": { "a": "address" }
+}

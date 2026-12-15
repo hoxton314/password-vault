@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Bank Wiślany – bankowość internetowa</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;background:#eef2f5;margin:0;color:#222}
+.top{background:#0b3b60;color:#fff;padding:14px 24px;font-size:20px}
+.box{width:520px;margin:40px auto;background:#fff;border:1px solid #c9d3dc;padding:24px 28px}
+h1{font-size:20px;margin:0 0 18px;color:#0b3b60}
+table{border-collapse:collapse}
+td{padding:6px 8px;font-size:14px}
+td.l{text-align:right;width:170px}
+input[type=text],input[type=password]{width:260px;height:30px;border:1px solid #8aa0b3;padding:2px 6px;font-size:14px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.btn{background:#d4731b;color:#fff;border:0;padding:9px 26px;font-size:14px;cursor:pointer}
+.small{font-size:12px;color:#556}
+</style></head><body>
+<div class="top">Bank Wiślany</div>
+<div class="box">
+<h1>Logowanie do serwisu</h1>
+<form data-fx-form="a" name="loginForm" action="#" method="post" autocomplete="off">
+<input type="hidden" name="_csrf" value="00000000-fake-token" data-fx="4">
+<table>
+<tr><td class="l">Numer klienta lub login:</td>
+<td><input type="text" name="email" id="email" maxlength="20" data-fx="1"></td></tr>
+<tr><td class="l">Hasło:</td>
+<td><label class="sr" for="inp_2">Pole 2</label><input type="password" id="inp_2" name="p_v2" data-fx="2"></td></tr>
+<tr><td class="l"></td><td class="small"><label><input type="checkbox" name="rem"> Zapamiętaj numer klienta</label></td></tr>
+<tr><td class="l"></td><td><button class="btn" type="submit">Zaloguj</button></td></tr>
+</table>
+</form>
+<p class="small">Nie pamiętasz hasła? <a href="#">Odblokuj dostęp</a></p>
+<hr>
+<p class="small">Szukaj w pomocy:
+<input type="text" name="q" placeholder="Wpisz pytanie" style="width:200px;height:24px" data-fx="3"></p>
+</div>
+</body></html>

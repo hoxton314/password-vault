@@ -1,0 +1,70 @@
+/* Self-hosted System C fonts (never a font CDN: CSP font-src 'self', api.md §1.10).
+ *
+ * The files are crates/pvault-ui/fonts/*.ttf (unmodified upstream static TTFs, SIL OFL 1.1; sources,
+ * versions and SHA-256 in that directory's README.md). A page's build.mjs replaces each
+ * `url(fonts/<Name>.ttf)` below with `url(fonts/<Name>.<16 hex of SHA-256>.ttf)`, writes the file to
+ * `assets/fonts/` next to the stylesheet (so the URL is relative to it), and copies both OFL texts
+ * there too. Only the weights the pages use are listed: each one is a download.
+ *
+ * IBM Plex Mono and Amatic SC are the Kreatura theme's (docs/KREATURA-THEME-HANDOFF.md "The Kreatura
+ * look"): only kreatura.css names them, under :root[data-theme="kreatura"], so a page in graphite or
+ * signal never fetches them (a face no rule uses is not downloaded). The pages use Plex Mono at 400,
+ * 500 and 700 (no 600) and Amatic SC only at 700. */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/SpaceGrotesk-Regular.ttf) format("truetype");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/SpaceGrotesk-Medium.ttf) format("truetype");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/SpaceGrotesk-Bold.ttf) format("truetype");
+}
+/* One mono weight (Medium) for every mono text: the boards use 400 and 500 at sizes where the
+   difference barely shows, and each Fira Code file is ~290 KB. */
+@font-face {
+  font-family: "Fira Code";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(fonts/FiraCode-Medium.ttf) format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/IBMPlexMono-Regular.ttf) format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/IBMPlexMono-Medium.ttf) format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/IBMPlexMono-Bold.ttf) format("truetype");
+}
+@font-face {
+  font-family: "Amatic SC";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/AmaticSC-Bold.ttf) format("truetype");
+}

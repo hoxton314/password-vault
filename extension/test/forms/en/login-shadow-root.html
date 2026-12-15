@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in - Lumen Streaming</title>
+<style>
+body{font-family:Arial,sans-serif;background:#111;color:#eee;margin:0}
+.top{padding:16px 28px;font-weight:bold;letter-spacing:1px;color:#f5b301}
+</style></head><body>
+<div class="top">LUMEN</div>
+<lumen-login></lumen-login>
+<script>
+customElements.define('lumen-login', class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <style>
+        .card{width:360px;margin:60px auto;background:#1e1e1e;padding:30px;border-radius:6px}
+        h1{font-size:26px;margin:0 0 20px}
+        .f{margin-bottom:14px}
+        .f div{font-size:13px;color:#bbb;margin-bottom:5px}
+        input{width:100%;box-sizing:border-box;padding:12px;background:#333;color:#fff;border:0;border-radius:4px;font-size:15px}
+        button{width:100%;background:#f5b301;color:#111;border:0;padding:12px;border-radius:4px;font-weight:bold}
+      </style>
+      <div class="card">
+        <h1>Sign In</h1>
+        <form action="#" method="post" data-fx-form="a">
+          <div class="f"><div>Email address</div><input type="email" name="u" data-fx="1"></div>
+          <div class="f"><div>Password</div><input type="password" name="p" data-fx="2"></div>
+          <button type="submit">Sign In</button>
+        </form>
+      </div>`;
+  }
+});
+</script>
+</body></html>

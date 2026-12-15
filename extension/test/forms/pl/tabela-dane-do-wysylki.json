@@ -1,0 +1,16 @@
+{
+  "lang": "pl",
+  "description": "Wholesale shipping details in a two-column table (<th> caption left): combined recipient name, optional company, street, one 'Nr domu / lokalu' field (house_flat), postcode in two boxes (2 + 3 digits, the second without its own caption), city, phone, e-mail.",
+  "fields": {
+    "1": { "type": "other", "label": "Odbiorca (imię i nazwisko)", "id": "name_full" },
+    "2": { "type": "other", "label": "Firma (opcjonalnie)", "id": "company" },
+    "3": { "type": "other", "label": "Ulica", "id": "street_name" },
+    "4": { "type": "other", "label": "Nr domu / lokalu", "id": "house_flat" },
+    "5": { "type": "other", "label": "Kod pocztowy", "id": "postcode_1" },
+    "6": { "type": "other", "id": "postcode_2" },
+    "7": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "8": { "type": "other", "label": "Telefon", "id": "phone" },
+    "9": { "type": "other", "label": "E-mail", "id": "email" }
+  },
+  "forms": { "a": "address" }
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Repozytorium Łasica – weryfikacja dwuetapowa</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;background:#f6f8fa;margin:0}
+.c{width:340px;margin:80px auto;background:#fff;border:1px solid #d0d7de;border-radius:6px;padding:24px}
+h1{font-size:20px;font-weight:400;text-align:center;margin:0 0 18px}
+label.t{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+input[type=text]{width:100%;box-sizing:border-box;height:36px;border:1px solid #d0d7de;border-radius:6px;padding:0 10px;font-size:15px}
+p{font-size:13px;color:#57606a}
+button{width:100%;height:34px;background:#2da44e;color:#fff;border:0;border-radius:6px;margin-top:12px}
+</style></head><body>
+<div class="c">
+<h1>Weryfikacja dwuetapowa</h1>
+<form data-fx-form="a" action="#" method="post">
+<label class="t" for="app_totp">Kod z aplikacji</label>
+<input type="text" id="app_totp" name="username" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="XXXXXX" data-fx="1">
+<input type="text" name="login" value="jan.testowy" style="position:absolute;left:-9999px;top:-9999px" tabindex="-1" aria-hidden="true" data-fx="2">
+<p>Otwórz aplikację uwierzytelniającą na telefonie i wpisz wyświetlony kod jednorazowy.</p>
+<label style="font-size:13px"><input type="checkbox" name="trust"> Zaufaj temu urządzeniu przez 30 dni</label>
+<button type="submit">Zweryfikuj</button>
+</form>
+</div>
+</body></html>

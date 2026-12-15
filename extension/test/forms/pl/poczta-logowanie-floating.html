@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Poczta Bursztyn – zaloguj się</title>
+<style>
+body{font-family:Roboto,Arial,sans-serif;background:#fff8ee;margin:0}
+.wrap{width:400px;margin:60px auto;background:#fff;border-radius:12px;padding:36px 32px;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+.logo{color:#c2780e;font-weight:700;font-size:22px;margin-bottom:8px}
+h1{font-size:24px;font-weight:400;margin:0 0 26px}
+.fld{position:relative;margin-bottom:22px}
+.fld input{width:100%;box-sizing:border-box;height:52px;border:1px solid #9a9a9a;border-radius:4px;padding:18px 12px 4px;font-size:16px;background:transparent}
+.fld span{position:absolute;left:12px;top:16px;color:#666;font-size:16px;pointer-events:none;transition:all .15s;background:#fff;padding:0 3px}
+.fld input:focus+span,.fld.filled span{top:-9px;font-size:12px;color:#c2780e}
+.row{display:flex;justify-content:space-between;align-items:center}
+button{background:#c2780e;color:#fff;border:0;border-radius:4px;padding:11px 26px;font-size:15px}
+a{color:#c2780e;font-size:14px}
+</style></head><body>
+<div class="wrap">
+<div class="logo">Poczta Bursztyn</div>
+<h1>Zaloguj się</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="fld"><input id="mat-input-0" type="email" name="login" autocomplete="username" data-fx="1"><span>Adres e-mail</span></div>
+<div class="fld"><input id="mat-input-1" type="password" name="password" autocomplete="current-password" data-fx="2"><span>Hasło</span></div>
+<div class="row"><a href="#">Nie pamiętasz hasła?</a><button type="submit">Zaloguj się</button></div>
+</form>
+<p style="font-size:14px;margin-top:28px">Nie masz konta? <a href="#">Załóż konto</a></p>
+</div>
+<script>
+document.querySelectorAll('.fld input').forEach(function(i){i.addEventListener('input',function(){i.parentNode.classList.toggle('filled',!!i.value)})});
+</script>
+</body></html>

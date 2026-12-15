@@ -1,0 +1,60 @@
+[package]
+name = "pvault-ffi"
+description = "UniFFI bindings over pvault-core for the iOS (Swift) and Android (Kotlin) apps: client flows, pinned HTTPS, local unlock, pure tools."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pvault_ffi"
+# `lib` for the Rust tests and the bindgen bin, `cdylib` for Android (JNA loads libpvault_ffi.so)
+# and for library-mode bindgen, `staticlib` for the iOS XCFramework.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+default = []
+# The development transport to a local `pvault-server`'s unix socket (`scripts/dev-server.sh`):
+# `Endpoint::dev_unix_socket`. Dev builds and tests only; release app builds never enable it, so a
+# shipped app can only reach `https://vault.example.com` at its pinned tailnet addresses.
+dev-server = []
+# The `uniffi-bindgen` bin (library mode). Build-time tool only; never part of an app build.
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[dependencies]
+pvault-core.workspace = true
+# HTTPS (TM-R34 pin, `production_unbound`) and the dev unix transport; `ipc` for the item field
+# vocabulary shared with the Linux daemon and desktop (`ipc::kinds`, the draft/view shapes).
+pvault-native = { path = "../pvault-native", default-features = false, features = ["transport", "ipc"] }
+uniffi.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+thiserror.workspace = true
+zeroize.workspace = true
+serde_json.workspace = true
+# P-256 device keys from the Secure Enclave / Keystore: SPKI or SEC1 public keys, DER or P1363
+# signatures normalised to low-S (crypto §8.1).
+p256 = { workspace = true, features = ["pkcs8"] }
+# ssh_key items: the public half derived from the private key (as the Linux daemon does).
+ssh-key.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+# The FFI flow tests run against a real in-process pvault-server on a unix socket (dev transport).
+pvault-ffi = { path = ".", features = ["dev-server"] }
+pvault-server = { path = "../pvault-server", features = ["test-support"] }
+pvault-whois = { path = "../pvault-whois" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net"] }
+tempfile.workspace = true
+x509-cert.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+ciborium.workspace = true
+sha2.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]

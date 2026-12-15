@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Checkout - Fernleaf Shop</title>
+<style>
+body{font-family:Helvetica,Arial,sans-serif;margin:0;background:#f6f5f1;color:#222}
+.wrap{max-width:720px;margin:30px auto;background:#fff;padding:24px 32px;border:1px solid #e1ded4}
+h1{font-size:22px;margin:0 0 18px}
+h2{font-size:16px;margin:26px 0 10px;border-bottom:1px solid #eee;padding-bottom:6px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.g .full{grid-column:1/3}
+label{display:block;font-size:13px;margin-bottom:4px}
+input,select{width:100%;box-sizing:border-box;padding:8px;border:1px solid #bbb;border-radius:3px;font-size:14px}
+.opt{color:#777;font-weight:normal}
+.note{font-size:12px;color:#666;margin-top:4px}
+.promo{display:flex;gap:8px}
+.promo input{flex:1}
+button{background:#2f6b3a;color:#fff;border:0;padding:12px 26px;font-size:15px;margin-top:20px}
+.small{display:inline-block;width:auto;padding:8px 14px;margin:0;background:#555}
+</style></head><body>
+<div class="wrap">
+<h1>Checkout</h1>
+<form action="#" method="post" data-fx-form="a">
+<h2>Contact</h2>
+<div class="g">
+<div class="full"><label for="ckEmail">Email address</label><input id="ckEmail" name="checkout[email]" type="email" autocomplete="email" data-fx="1">
+<div class="note">We'll send your receipt here. Already have an account? <a href="#">Log in</a></div></div>
+<div class="full"><label for="ckPw">Create an account (optional) <span class="opt">- choose a password</span></label><input id="ckPw" name="checkout[account_password]" type="password" autocomplete="new-password" data-fx="2"></div>
+</div>
+<h2>Shipping address</h2>
+<div class="g">
+<div><label for="f1">First name</label><input id="f1" name="ship_fn" autocomplete="given-name" data-fx="3"></div>
+<div><label for="f2">Last name</label><input id="f2" name="ship_ln" autocomplete="family-name" data-fx="4"></div>
+<div class="full"><label for="f3">Street address</label><input id="f3" name="ship_a1" autocomplete="address-line1" data-fx="5"></div>
+<div class="full"><label for="f4">Apt, suite, etc. <span class="opt">(optional)</span></label><input id="f4" name="ship_a2" data-fx="6"></div>
+<div><label for="f5">City</label><input id="f5" name="ship_city" data-fx="7"></div>
+<div><label for="f6">State</label><select id="f6" name="ship_state" data-fx="8"><option>Choose…</option><option>Oregon</option><option>Vermont</option></select></div>
+<div><label for="f7">ZIP code</label><input id="f7" name="ship_zip" inputmode="numeric" data-fx="9"></div>
+<div><label for="f8">Phone</label><input id="f8" name="ship_phone" type="tel" data-fx="10"></div>
+</div>
+<h2>Gift card or promo code</h2>
+<div class="promo"><input name="discount" placeholder="Gift card or discount code" aria-label="Discount code" data-fx="11"><button type="button" class="small">Apply</button></div>
+<h2>Payment</h2>
+<div class="g">
+<div class="full"><label for="cc1">Card number</label><input id="cc1" name="cc_number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234" data-fx="12"></div>
+<div><label for="cc2">Expiration (MM/YY)</label><input id="cc2" name="cc_exp" placeholder="MM / YY" autocomplete="cc-exp" data-fx="13"></div>
+<div><label for="cc3">Security code</label><input id="cc3" name="cc_csc" type="password" maxlength="4" autocomplete="cc-csc" placeholder="CVC" data-fx="14"></div>
+<div class="full"><label for="cc4">Name on card</label><input id="cc4" name="cc_name" autocomplete="cc-name" data-fx="15"></div>
+</div>
+<input type="hidden" name="checkout_token" value="tok_fake_0001" data-fx="16">
+<button type="submit">Pay now</button>
+</form>
+</div>
+</body></html>

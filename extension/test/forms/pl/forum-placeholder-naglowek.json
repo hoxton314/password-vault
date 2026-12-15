@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Forum header bar login with placeholder-only fields ('Login', 'Hasło') on one line, and a placeholder-only search box below it.",
+  "fields": {
+    "1": { "type": "username" },
+    "2": { "type": "current_password" },
+    "3": { "type": "other" }
+  },
+  "forms": { "a": "login", "b": "other" }
+}

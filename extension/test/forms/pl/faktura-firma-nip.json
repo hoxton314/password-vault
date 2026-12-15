@@ -1,0 +1,17 @@
+{
+  "lang": "pl",
+  "description": "Accounting-office invoice details as a definition list (dt caption left, dd input right): company, NIP and REGON (id none), split street / building / flat number, postcode with '__-___' placeholder, city, country select, invoice e-mail.",
+  "fields": {
+    "1": { "type": "other", "label": "Nazwa firmy", "id": "company" },
+    "2": { "type": "other", "label": "NIP" },
+    "3": { "type": "other", "label": "REGON" },
+    "4": { "type": "other", "label": "Ulica", "id": "street_name" },
+    "5": { "type": "other", "label": "Nr budynku", "id": "house_number" },
+    "6": { "type": "other", "label": "Nr lokalu", "id": "flat_number" },
+    "7": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "8": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "9": { "type": "other", "label": "Kraj", "id": "country" },
+    "10": { "type": "other", "label": "E-mail do wysyłki faktur", "id": "email" }
+  },
+  "forms": { "a": "address" }
+}

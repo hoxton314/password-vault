@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Webmail login with Material-style floating labels: the visible label is a <span> placed AFTER the input in the DOM and positioned over it with CSS; correct autocomplete; Angular-style ids carry no meaning.",
+  "fields": {
+    "1": { "type": "username", "label": "Adres e-mail" },
+    "2": { "type": "current_password", "label": "Hasło" }
+  },
+  "forms": { "a": "login" }
+}

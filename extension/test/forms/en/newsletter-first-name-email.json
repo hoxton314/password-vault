@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "Blog newsletter box with wrapping labels: first name + e-mail and an off-screen (-9999px) honeypot; two id types only, intent other.",
+  "fields": {
+    "1": { "type": "other", "label": "First name", "id": "name_given" },
+    "2": { "type": "other", "label": "Email address", "id": "email" },
+    "3": { "type": "hidden" }
+  },
+  "forms": { "a": "other" }
+}

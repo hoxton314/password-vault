@@ -1,0 +1,11 @@
+{
+  "lang": "pl",
+  "description": "Old-style bank login in a two-column table (label cell left, input right); identifier field is name/id=email although visibly 'Numer klienta lub login'; password has an sr-only label 'Pole 2'; help search box below.",
+  "fields": {
+    "1": { "type": "username", "label": "Numer klienta lub login" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "other", "label": "Szukaj w pomocy" },
+    "4": { "type": "hidden" }
+  },
+  "forms": { "a": "login", "document": "other" }
+}

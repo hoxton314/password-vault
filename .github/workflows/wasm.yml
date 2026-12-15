@@ -1,0 +1,110 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# WASM gate (crypto.md §13): pvault-wasm's tests and the core's client-relevant vector files, compiled
+# for wasm32-unknown-unknown and run in Node and in a headless browser. Also builds the /bench page
+# and runs its Argon2id benchmark in Node, so every run logs the CI runner's WASM numbers for the
+# OPEN-1 parameter freeze. Runs on a GitHub-hosted Linux runner, inside the pinned
+# container; uses no secrets, so it is safe on pull requests.
+#
+# Pinned like ci.yml: the toolchain from rust-toolchain.toml (install-rust.sh), wasm-bindgen-cli at
+# the exact version in Cargo.lock (the scripts install it with `cargo install --locked`), wasm-opt by
+# exact version with `cargo install --locked` (builds binaryen from source), Chromium from the Debian
+# release the container image is built on (apt, signature-checked).
+#
+# Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all** (no `actions/cache`, no
+# `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
+# installs its tools from a verified source, every time (slower, accepted). The action and the image
+# are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
+#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
+#             (the commit of the exact tag you want, e.g. v4.4.0)
+#   image:    the digest of the multi-arch index, e.g.
+#             T=$(curl -s 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull' | jq -r .token)
+#             curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+#               https://registry-1.docker.io/v2/library/node/manifests/20-bookworm | grep -i docker-content-digest
+#             (or `skopeo inspect --raw docker://node:20-bookworm | sha256sum`)
+# Pinned 2026-11-12, same pins as ci.yml (keep the two files in step).
+
+name: wasm
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  WASM_OPT_VERSION: 0.116.1
+
+jobs:
+  node:
+    name: wasm32 tests (Node), bench
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      - name: Install wasm-opt
+        run: |
+          cargo install wasm-opt --version "=$WASM_OPT_VERSION" --locked
+          wasm-opt --version
+
+      # ci.yml's clippy runs natively; the wasm32-only test code is linted here.
+      - name: clippy (wasm32)
+        run: |
+          cargo clippy -p pvault-wasm --all-targets --target wasm32-unknown-unknown --locked -- -D warnings
+          # The web viewer's feature set (web/viewer/build-wasm.sh): no extension class in it (D38).
+          cargo clippy -p pvault-wasm --all-targets --target wasm32-unknown-unknown --no-default-features --features web --locked -- -D warnings
+
+      - name: wasm32 tests in Node
+        run: crates/pvault-wasm/run-wasm-tests.sh
+
+      - name: Build the bench page
+        run: web/bench/build.sh
+
+      - name: Argon2id bench in Node (OPEN-1)
+        run: node web/bench/node-bench.mjs 5 3
+
+  browser:
+    name: wasm32 tests (headless Chromium)
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # Chromium and its matching chromedriver from Debian (bookworm, as the image), not a download.
+      - name: Install Chromium
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium chromium-driver
+          chromium --version
+          chromedriver --version
+
+      # The runner already passes headless and no-sandbox; a container's /dev/shm is small.
+      - name: wasm32 tests in headless Chromium
+        run: |
+          caps="$(mktemp)"
+          cat > "$caps" <<'EOF'
+          { "goog:chromeOptions": { "binary": "/usr/bin/chromium", "args": ["disable-dev-shm-usage", "disable-gpu"] } }
+          EOF
+          WASM_BINDGEN_TEST_WEBDRIVER_JSON="$caps" CHROMEDRIVER=/usr/bin/chromedriver \
+            crates/pvault-wasm/run-wasm-tests.sh --browser

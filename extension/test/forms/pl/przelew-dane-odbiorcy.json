@@ -1,0 +1,28 @@
+{
+  "lang": "pl",
+  "description": "Bank transfer: recipient name, account number (IBAN placeholder), title, amount; nothing here is a card field.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Nazwa odbiorcy",
+      "id_accept": [
+        "name_full"
+      ]
+    },
+    "2": {
+      "type": "other",
+      "label": "Numer rachunku"
+    },
+    "3": {
+      "type": "other",
+      "label": "Tytuł przelewu"
+    },
+    "4": {
+      "type": "other",
+      "label": "Kwota"
+    }
+  },
+  "forms": {
+    "a": "other"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "lang": "en",
+  "description": "Checkout page with a 'Returning customer' sign-in form (e-mail + password; login fields get no id) beside a guest 'Shipping address' form: full name, street, city, state select, ZIP, phone.",
+  "fields": {
+    "1": { "type": "username", "label": "Email" },
+    "2": { "type": "current_password", "label": "Password" },
+    "3": { "type": "other", "label": "Full name", "id": "name_full" },
+    "4": { "type": "other", "label": "Street address", "id": "street_line1" },
+    "5": { "type": "other", "label": "City", "id": "city" },
+    "6": { "type": "other", "label": "State", "id": "region" },
+    "7": { "type": "other", "label": "ZIP", "id": "postcode" },
+    "8": { "type": "other", "label": "Phone (for delivery questions)", "id": "phone" }
+  },
+  "forms": { "a": "login", "b": "address" }
+}

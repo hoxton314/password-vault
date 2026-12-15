@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "Formless SPA delivery step: hashed classes, no names/ids on inputs, captions are divs referenced by aria-labelledby; street name plus one combined 'Nr domu/lokalu' field (house_flat), postcode, city, phone.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "3": { "type": "other", "label": "Ulica", "id": "street_name" },
+    "4": { "type": "other", "label": "Nr domu/lokalu", "id": "house_flat" },
+    "5": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "6": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "7": { "type": "other", "label": "Telefon dla dostawcy", "id": "phone" }
+  },
+  "forms": { "document": "address" }
+}

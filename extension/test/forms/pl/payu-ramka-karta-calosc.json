@@ -1,0 +1,24 @@
+{
+  "lang": "pl",
+  "description": "PayU-style all-in-one card iframe: number, 'Ważna do' and CVV with small visible captions, formless.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "2": {
+      "type": "other",
+      "label": "Ważna do",
+      "cc": "cc_exp"
+    },
+    "3": {
+      "type": "other",
+      "label": "CVV",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

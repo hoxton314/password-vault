@@ -1,0 +1,96 @@
+[package]
+name = "pvault-daemon"
+description = "Linux background service: session owner, IPC server, lock policy; later Secret Service, ssh-agent, autofill, native messaging."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+ctap = ["pvault-native/ctap"]
+tpm = ["pvault-native/tpm"]
+# Accept the development `unix:` server from config.toml in a release build (debug builds always
+# do). Never for the desktop install (`scripts/install-desktop-remote.sh` doesn't enable it).
+dev-server = ["pvault-native/dev-server"]
+
+[dependencies]
+pvault-core.workspace = true
+# HMAC of the quick-unlock flag (backend/mod.rs; portable: Windows uses the same backend).
+hmac.workspace = true
+# Sealed device-local files (keyring_keep.rs on Linux, backend/renames.rs everywhere):
+# XChaCha20-Poly1305 under an HKDF key from the KEK, like core's local blobs.
+getrandom.workspace = true
+hkdf.workspace = true
+chacha20poly1305.workspace = true
+pvault-native = { path = "../pvault-native", features = ["ipc", "transport", "clipboard", "ws"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+# Secret Service: the `Secret` struct (de)serialisation, exe hashes and the locked index (keyed
+# per install with HMAC-SHA-256, P3B-13).
+serde.workspace = true
+sha2.workspace = true
+# Ceremony JSON, ssh key items (fingerprints, public lines), certificate hashes.
+serde_json.workspace = true
+hex.workspace = true
+ssh-key.workspace = true
+signature.workspace = true
+# D72 paste image previews (paste/preview.rs): decoded here, never in a UI process.
+png.workspace = true
+zune-jpeg.workspace = true
+gif.workspace = true
+image-webp.workspace = true
+
+# Linux-only front doors (Secret Service, ssh-agent, hotkey fill, logind, tray): not built for
+# Windows (Phase 9), whose daemon is `pvault-winsvc` over the same lib.
+[target.'cfg(unix)'.dependencies]
+# Secret Service: `service` = the interface macro, `proxy` = client proxies (keyring import, tests).
+zbus = { workspace = true, features = ["service", "proxy"] }
+futures-core.workspace = true
+rustix = { workspace = true, features = ["time", "process", "net"] }
+# Secret Service DH sessions (secret_service/dh.rs): libsecret clients try them first, and sync
+# clients that pass a NULL GError (gvfsd-smb) crash when that fails.
+crypto-bigint.workspace = true
+aes.workspace = true
+cbc.workspace = true
+# Hotkey fill (src/fill): Wayland virtual keyboard (serde_json above: Hyprland IPC replies).
+wayland-client.workspace = true
+wayland-protocols-misc.workspace = true
+# Keyring labels are stored NFC (the vault normalises titles); the import compares that form.
+unicode-normalization = { workspace = true, features = ["std"] }
+# D65 (src/nm): the native-messaging daemon key and the paired extensions' keys (ECDSA P-256,
+# PKCS#8).
+p256 = { workspace = true, features = ["pkcs8"] }
+
+# Windows (Phase 9): the boot clock, boot id and the other Win32 pieces (pvault-win holds all
+# unsafe code).
+[target.'cfg(windows)'.dependencies]
+pvault-win = { path = "../pvault-win" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
+tempfile.workspace = true
+# The backend integration test: a real in-process pvault-server (tests/support/dev_server.rs, shared
+# with pvault-native) and a dev-only copy of the synthetic WebAuthn authenticator.
+pvault-server = { path = "../pvault-server", features = ["test-support"] }
+pvault-whois = { path = "../pvault-whois" }
+# D65: the native-messaging host's bridge against the real daemon (tests/nm_paired.rs).
+pvault-nm-host = { path = "../pvault-nm-host" }
+x509-cert.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+ciborium.workspace = true
+sha2.workspace = true
+# D65: an independent relying party for the paired extension's passkeys (tests/nm_paired.rs), as
+# pvault-wasm's e2e_passkey uses it. Already in the tree (the server's WebAuthn).
+webauthn-rs.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"
+
+[[example]]
+name = "ctap-check"
+required-features = ["ctap"]

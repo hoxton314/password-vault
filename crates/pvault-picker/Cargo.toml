@@ -1,0 +1,39 @@
+[package]
+name = "pvault-picker"
+description = "Hotkey picker: search an item by name and have the daemon type it into the app that asks; also the daemon's approval prompt window."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pvault-picker"
+path = "src/main.rs"
+
+[lib]
+name = "pvault_picker"
+path = "src/lib.rs"
+
+[dependencies]
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc", "clipboard"] }
+# The quick-use panel's generator strength (same formula as the desktop generator).
+pvault-core.workspace = true
+# The design system shared with pvault-desktop (tokens, fonts, icons, widget builders).
+pvault-ui.workspace = true
+iced.workspace = true
+iced_layershell.workspace = true
+# Not used directly: pins iced_layershell's winit-core/-common (root Cargo.toml).
+winit-core.workspace = true
+winit-common.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
+zeroize.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time", "sync", "net", "macros"] }
+tempfile.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

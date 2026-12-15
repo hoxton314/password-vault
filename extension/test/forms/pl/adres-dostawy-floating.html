@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Paczkownik – adres doręczenia</title>
+<style>
+body{font-family:Roboto,Arial,sans-serif;background:#eceff1;margin:0}
+.card{width:440px;margin:40px auto;background:#fff;border-radius:4px;padding:28px;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+h1{font-size:20px;font-weight:500;margin:0 0 6px}
+p.sub{color:#666;font-size:13px;margin:0 0 20px}
+.mf{position:relative;margin-bottom:18px}
+.mf input,.mf textarea{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid #9e9e9e;padding:18px 0 6px;font-size:15px;background:transparent;font-family:inherit}
+.mf textarea{height:64px;resize:none}
+.mf span{position:absolute;left:0;top:2px;font-size:12px;color:#00796b;pointer-events:none}
+button{background:#00796b;color:#fff;border:0;border-radius:3px;padding:10px 22px;text-transform:uppercase;letter-spacing:.5px}
+</style></head><body>
+<div class="card">
+<h1>Gdzie dostarczyć paczkę?</h1>
+<p class="sub">Podaj adres doręczenia przesyłki nr PK-0000.</p>
+<form data-fx-form="a" action="#" method="post">
+<div class="mf"><input id="mat-in-0" name="mat-in-0" placeholder=" " data-fx="1"><span>Imię i nazwisko odbiorcy</span></div>
+<div class="mf"><input id="mat-in-1" name="mat-in-1" placeholder=" " data-fx="2"><span>Ulica i numer domu</span></div>
+<div class="mf"><input id="mat-in-2" name="mat-in-2" placeholder=" " inputmode="numeric" data-fx="3"><span>Kod pocztowy</span></div>
+<div class="mf"><input id="mat-in-3" name="mat-in-3" placeholder=" " data-fx="4"><span>Miejscowość</span></div>
+<div class="mf"><input id="mat-in-4" name="mat-in-4" type="tel" placeholder=" " data-fx="5"><span>Numer telefonu</span></div>
+<div class="mf"><textarea id="mat-in-5" name="mat-in-5" placeholder=" " data-fx="6"></textarea><span>Wskazówki dla kuriera</span></div>
+<button type="submit">Zapisz adres</button>
+</form>
+</div>
+</body></html>

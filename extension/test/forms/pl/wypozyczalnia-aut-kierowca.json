@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "Car-rental booking, dark theme, wrapping labels (caption text then control inside <label>): one combined driver name, e-mail, phone, 'Numer prawa jazdy' (licence_no), licence issue type=date (id none), pick-up select and promo code (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko kierowcy", "id": "name_full" },
+    "2": { "type": "other", "label": "Adres e-mail", "id": "email" },
+    "3": { "type": "other", "label": "Telefon", "id": "phone" },
+    "4": { "type": "other", "label": "Numer prawa jazdy", "id": "licence_no" },
+    "5": { "type": "other", "label": "Data wydania prawa jazdy" },
+    "6": { "type": "other", "label": "Miejsce odbioru" },
+    "7": { "type": "other", "label": "Kod promocyjny" }
+  },
+  "forms": { "a": "address" }
+}

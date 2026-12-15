@@ -1,0 +1,9 @@
+{
+  "lang": "en",
+  "description": "Login form built by a custom element inside an open shadow root; labels are plain divs above the fields",
+  "fields": {
+    "1": { "type": "username", "label": "Email address" },
+    "2": { "type": "current_password", "label": "Password" }
+  },
+  "forms": { "a": "login" }
+}

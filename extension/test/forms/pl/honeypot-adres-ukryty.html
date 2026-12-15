@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Kwiaciarnia Stokrotka – dostawa bukietu</title>
+<style>
+body{font-family:'Segoe UI',Arial,sans-serif;background:#fff0f5;margin:0;font-size:14px}
+.card{width:440px;margin:36px auto;background:#fff;border-radius:10px;padding:24px 28px}
+h1{font-size:20px;margin:0 0 14px;color:#c2185b}
+.f{margin-bottom:12px}
+.f>span{display:block;font-size:13px;margin-bottom:4px}
+.f input{width:100%;box-sizing:border-box;height:34px;border:1px solid #e0a5bd;border-radius:5px;padding:0 8px}
+.off{position:absolute;left:-9999px;top:-9999px}
+.ghost{opacity:0;position:absolute;width:200px;height:20px;pointer-events:none}
+button{background:#c2185b;color:#fff;border:0;border-radius:5px;padding:10px 22px}
+</style></head><body>
+<div class="card">
+<h1>Komu dostarczyć kwiaty?</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="f"><span>Imię i nazwisko odbiorcy</span><input name="rcp_name" data-fx="1"></div>
+<div class="f" style="display:none"><span>Adres cd.</span><input name="address_2" data-fx="6"></div>
+<div class="f"><span>Ulica i numer</span><input name="rcp_street" data-fx="2"></div>
+<div class="off"><span>Miasto (potwierdź)</span><input name="city_confirm" tabindex="-1" data-fx="7"></div>
+<div class="f"><span>Kod pocztowy</span><input name="rcp_zip" data-fx="3"></div>
+<div class="f"><span>Miejscowość</span><input name="rcp_city" data-fx="4"></div>
+<input class="ghost" name="postcode" tabindex="-1" autocomplete="postal-code" data-fx="8">
+<div class="f"><span>Telefon odbiorcy</span><input type="tel" name="rcp_tel" data-fx="5"></div>
+<button type="submit">Dalej</button>
+</form>
+</div>
+</body></html>

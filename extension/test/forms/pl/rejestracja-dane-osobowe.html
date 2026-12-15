@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Klub Biegowy Sarenka – rejestracja</title>
+<style>
+body{font-family:'Trebuchet MS',sans-serif;background:#fdf6ee;margin:0;font-size:14px}
+.box{width:460px;margin:30px auto;background:#fff;border:1px solid #e3d3bd;padding:26px 30px}
+h1{font-size:22px;margin:0 0 18px;color:#a5521b}
+.q{margin-bottom:14px}
+.q label{display:block;font-weight:bold;margin-bottom:2px}
+.q .hint{font-size:12px;color:#7d6b58;margin-bottom:5px}
+.q input,.q select{width:100%;box-sizing:border-box;height:34px;border:1px solid #cdb89c;padding:0 8px;background:#fff}
+button{width:100%;height:40px;background:#a5521b;color:#fff;border:0;font-size:15px}
+</style></head><body>
+<div class="box">
+<h1>Załóż konto zawodnika</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="q"><label for="r1">Imię</label><input id="r1" name="r1" data-fx="1"></div>
+<div class="q"><label for="r2">Nazwisko</label><input id="r2" name="r2" data-fx="2"></div>
+<div class="q"><label for="r3">Adres e-mail</label><div class="hint">Na ten adres wyślemy link aktywacyjny.</div><input id="r3" name="r3" type="email" data-fx="3"></div>
+<div class="q"><label for="r4">Numer telefonu</label><div class="hint">9 cyfr, bez +48 – na wypadek zmian w zapisach.</div><input id="r4" name="r4" type="tel" maxlength="9" data-fx="4"></div>
+<div class="q"><label for="r5">Data urodzenia</label><div class="hint">Potrzebna do przydziału kategorii wiekowej.</div><input id="r5" name="r5" placeholder="DD.MM.RRRR" data-fx="5"></div>
+<div class="q"><label for="r6">Hasło</label><div class="hint">Minimum 10 znaków.</div><input id="r6" name="r6" type="password" data-fx="6"></div>
+<div class="q"><label for="r7">Powtórz hasło</label><input id="r7" name="r7" type="password" data-fx="7"></div>
+<div class="q"><label for="r8">Jak się o nas dowiedziałeś?</label><select id="r8" name="r8" data-fx="8"><option>—</option><option>Od znajomych</option><option>Z mediów społecznościowych</option><option>Z plakatu</option><option>Inaczej</option></select></div>
+<button type="submit">Zarejestruj się</button>
+</form>
+</div>
+</body></html>

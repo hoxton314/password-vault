@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Utility customer portal: captions are plain divs to the LEFT on the same line (no <label>), names f_3/f_4; an off-screen (left:-10000px) pair named username/password precedes them in the DOM and a display:none 'website' honeypot follows; only the visible pair counts.",
+  "fields": {
+    "1": { "type": "username", "label": "Numer płatnika" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "hidden" },
+    "4": { "type": "hidden" },
+    "5": { "type": "hidden" }
+  },
+  "forms": { "a": "login" }
+}

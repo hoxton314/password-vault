@@ -1,0 +1,23 @@
+{
+  "construction": "_harness",
+  "spec": "crypto.md §13",
+  "version": 1,
+  "source": "hand-written: exercises the harness only, tests no construction",
+  "vectors": [
+    {
+      "name": "positive",
+      "comment": "every input kind and a two-entry rng",
+      "inputs": { "bytes": "00ff10", "text": "zażółć", "count": 3, "flag": true },
+      "rng": ["0102", "030405"],
+      "expected": { "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+      "error": null
+    },
+    {
+      "name": "negative",
+      "inputs": { "bytes": "" },
+      "rng": [],
+      "expected": null,
+      "error": "some_error_code"
+    }
+  ]
+}

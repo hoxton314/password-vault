@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- D55 weekly rebuild + install of the iOS development build (README "h"). OWNER STEP: in the
+     repo only, never installed by an agent. To install: copy rebuild-install.sh to
+     ~/pvault-dev/weekly/, this template to ~/Library/LaunchAgents/<app id>.weekly.plist with @APP_ID@
+     replaced by the deployment profile's PVAULT_APP_ID (the sed line in README "h"), then
+     `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<app id>.weekly.plist`.
+     A LaunchAgent (not a daemon): signing needs the GUI session's login keychain, like the CI
+     runner. Sunday 03:30, clear of the 05:00 daily reboot. Low priority, like the runner. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>@APP_ID@.weekly</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-lc</string>
+		<string>exec "$HOME/pvault-dev/weekly/rebuild-install.sh"</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>0</integer>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>30</integer>
+	</dict>
+	<key>Nice</key>
+	<integer>10</integer>
+	<key>LowPriorityIO</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardOutPath</key>
+	<string>/tmp/@APP_ID@.weekly.out</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/@APP_ID@.weekly.err</string>
+</dict>
+</plist>

@@ -1,0 +1,15 @@
+{
+  "lang": "en",
+  "description": "Formless SPA patient profile (no form, no names/ids, aria-labelledby captions, div role=button): given/family name, text birthday 'DD/MM/YYYY', phone, home address, city, postal code, insurance member ID (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Given name", "id": "name_given" },
+    "2": { "type": "other", "label": "Family name", "id": "name_family" },
+    "3": { "type": "other", "label": "Birthday", "id": "birth_date" },
+    "4": { "type": "other", "label": "Phone", "id": "phone" },
+    "5": { "type": "other", "label": "Home address", "id": "street_line1" },
+    "6": { "type": "other", "label": "City", "id": "city" },
+    "7": { "type": "other", "label": "Postal code", "id": "postcode" },
+    "8": { "type": "other", "label": "Insurance member ID" }
+  },
+  "forms": { "document": "address" }
+}

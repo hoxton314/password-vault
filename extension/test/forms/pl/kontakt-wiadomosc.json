@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Carpentry workshop contact form with wrapping labels: combined name, e-mail, optional phone, topic select and message textarea (both id none); a contact form, intent other.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko", "id": "name_full" },
+    "2": { "type": "other", "label": "E-mail", "id": "email" },
+    "3": { "type": "other", "label": "Telefon (opcjonalnie)", "id": "phone" },
+    "4": { "type": "other", "label": "Temat" },
+    "5": { "type": "other", "label": "Wiadomość" }
+  },
+  "forms": { "a": "other" }
+}

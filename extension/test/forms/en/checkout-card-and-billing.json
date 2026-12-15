@@ -1,0 +1,52 @@
+{
+  "lang": "en",
+  "description": "Card first (number, expiration, CVC with shape placeholders), then the billing address with a full name and a country select.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Card number",
+      "cc": "cc_number"
+    },
+    "2": {
+      "type": "other",
+      "label": "Expiration",
+      "cc": "cc_exp"
+    },
+    "3": {
+      "type": "other",
+      "label": "CVC",
+      "cc": "cc_cvc"
+    },
+    "4": {
+      "type": "other",
+      "label": "Full name",
+      "id": "name_full",
+      "cc_accept": [
+        "cc_name"
+      ]
+    },
+    "5": {
+      "type": "other",
+      "label": "Address line 1",
+      "id": "street_line1"
+    },
+    "6": {
+      "type": "other",
+      "label": "City",
+      "id": "city"
+    },
+    "7": {
+      "type": "other",
+      "label": "Postal code",
+      "id": "postcode"
+    },
+    "8": {
+      "type": "other",
+      "label": "Country",
+      "id": "country"
+    }
+  },
+  "forms": {
+    "a": "address"
+  }
+}

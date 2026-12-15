@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in - Parcel Post Mail</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#fafafa}
+header{display:flex;align-items:center;gap:20px;padding:10px 24px;background:#fff;border-bottom:1px solid #ddd}
+header .logo{font-weight:bold;color:#b4321f}
+header input{width:260px;padding:6px 10px;border:1px solid #ccc;border-radius:16px}
+.card{width:380px;margin:60px auto;background:#fff;border:1px solid #ddd;border-radius:8px;padding:32px}
+h1{font-size:24px;font-weight:normal;margin:0 0 6px}
+p.sub{color:#555;margin:0 0 22px}
+input.big{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #aaa;border-radius:4px}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:24px}
+button{background:#b4321f;color:#fff;border:0;border-radius:4px;padding:10px 22px}
+a{color:#b4321f;font-size:14px}
+</style></head><body>
+<header><span class="logo">Parcel Post Mail</span>
+<form role="search" action="#" data-fx-form="a"><input type="search" name="q" placeholder="Search help articles" data-fx="1"></form></header>
+<div class="card">
+<h1>Sign in</h1>
+<p class="sub">to continue to Parcel Post Mail</p>
+<form action="#" method="post" data-fx-form="b">
+<input class="big" type="email" name="identifier" placeholder="Email or phone" autocomplete="username" data-fx="2">
+<input type="hidden" name="flowToken" value="abc123fake" data-fx="3">
+<div style="margin-top:8px"><a href="#">Forgot email?</a></div>
+<div class="row"><a href="#">Create account</a><button type="submit">Next</button></div>
+</form>
+</div>
+</body></html>

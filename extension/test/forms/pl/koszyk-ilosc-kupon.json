@@ -1,0 +1,11 @@
+{
+  "lang": "pl",
+  "description": "Bike-shop cart: quantity number inputs inside a table (aria-label captions) and a coupon / gift-card form; nothing here is an identity field.",
+  "fields": {
+    "1": { "type": "other", "label": "Ilość" },
+    "2": { "type": "other", "label": "Ilość" },
+    "3": { "type": "other", "label": "Kod rabatowy" },
+    "4": { "type": "other", "label": "Karta podarunkowa" }
+  },
+  "forms": { "a": "other", "b": "other" }
+}

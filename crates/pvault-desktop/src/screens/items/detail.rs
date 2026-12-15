@@ -1,0 +1,2161 @@
+//! The detail pane of one item: concealed fields revealed on demand, copy with auto-clear, the live
+//! one-time code, password history, attachments, trash / restore / delete forever, and the
+//! conflict-copy banner.
+//!
+//! Reveal, copy, the one-time code, history and attachment downloads of a **sensitive** item
+//! (D24) make the daemon ask for a fresh re-authentication first; the shell shows that prompt and
+//! this pane just waits for the reply (`Cancelled` = the user said no, no error banner).
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use iced::alignment::Horizontal;
+use iced::widget::text::Wrapping;
+use iced::widget::{Space, column, container, mouse_area, progress_bar, responsive, row, stack};
+use iced::{Alignment, Element, Length, Padding, Task};
+use pvault_native::ipc::{
+    FieldView, HistoryEntryView, ItemSummary, ItemView, RenameNoticeView, Reply, Request,
+    SecretField, kinds,
+};
+use pvault_ui::ButtonKind as UiKind;
+use pvault_ui::blocks::{self, field_row, rows_card, section, sunken_secret};
+use pvault_ui::text;
+use pvault_ui::widget::{ButtonSize, MenuEntry};
+
+use super::edit::{MODES, Mark, UrlEdit, rule_label};
+use super::list::{type_label, url_parts};
+use super::{PATH_INPUT, clear_seconds, expand_path, mode_label};
+use crate::ipc::{Effect, Outcome, UiError};
+use crate::secret_input::SecretInput;
+use crate::widgets::{Toast, fmt_time};
+use pvault_ui::widget as ui;
+use pvault_ui::{Icon, icons};
+use pvault_ui::{Tone, color, size, space};
+
+/// A shown one-time code.
+pub struct Otp {
+    /// The code.
+    pub code: SecretInput,
+    /// Its period in seconds.
+    pub period: u32,
+    /// When it expires, ms since the epoch.
+    pub expires_ms: i64,
+}
+
+impl Otp {
+    /// Seconds left at `now_ms` (0 once expired).
+    pub fn remaining(&self, now_ms: i64) -> u64 {
+        ((self.expires_ms - now_ms).max(0) as u64).div_ceil(1000)
+    }
+}
+
+/// An attachment transfer in progress.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transfer {
+    /// Our transfer id.
+    pub id: u64,
+    /// "Uploading x" / "Saving x".
+    pub label: String,
+    /// Bytes done.
+    pub done: u64,
+    /// Bytes in all (0 = unknown yet).
+    pub total: u64,
+}
+
+/// What the confirmation bar asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirm {
+    /// Delete the trashed item for good.
+    DeleteForever,
+    /// Remove that attachment.
+    RemoveAttachment(String),
+    /// Remove that field correction (form-fill §10.5).
+    RemoveCorrection(String),
+}
+
+/// A path being typed for an attachment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathAsk {
+    /// Add a file.
+    Add(String),
+    /// Save attachment `id` to the path.
+    Save(String, String),
+}
+
+/// Calls whose answer ends a busy state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    /// Trash.
+    Trash,
+    /// Restore.
+    Restore,
+    /// Delete forever.
+    Delete,
+    /// Add an attachment.
+    AddAttachment,
+    /// Save an attachment.
+    SaveAttachment,
+    /// Remove an attachment.
+    RemoveAttachment,
+    /// Remove a field correction.
+    RemoveCorrection,
+    /// D73: move a keyring item to another Keyring vault (copy + trash).
+    KeyringMove,
+}
+
+/// State.
+pub struct State {
+    /// The item.
+    pub view: ItemView,
+    /// Revealed values by field id.
+    pub revealed: BTreeMap<String, SecretInput>,
+    /// The one-time code, while shown.
+    pub otp: Option<Otp>,
+    otp_generation: u64,
+    /// Password history, once loaded.
+    pub history: Option<Vec<HistoryEntryView>>,
+    /// Whether the history section is open.
+    pub history_open: bool,
+    /// Revealed history passwords by index.
+    pub history_revealed: BTreeMap<u32, SecretInput>,
+    /// Waiting for confirmation.
+    pub confirm: Option<Confirm>,
+    /// A path being typed.
+    pub path_ask: Option<PathAsk>,
+    /// A transfer in progress.
+    pub transfer: Option<Transfer>,
+    next_transfer: u64,
+    /// The running call.
+    pub busy: Option<Op>,
+    /// Last error.
+    pub error: Option<String>,
+    /// The More (⋯) menu is open.
+    pub menu_open: bool,
+    /// Another app (or the browser extension) renamed the item (audit run 1, C3): approval
+    /// prompts name it by its earlier title until the owner keeps this name.
+    pub rename: Option<RenameNoticeView>,
+    /// The core matcher's preview of each URL entry (`url_entries` order), for the read-only
+    /// "Offered on / Not offered on" boxes.
+    previews: Vec<Vec<(String, Mark)>>,
+    /// D73: the item's vault's Keyring role (`VaultSummary::keyring_role`), set by the screen.
+    pub keyring_role: Option<String>,
+}
+
+/// The matcher's preview of each URL entry of `view`, computed by the editor's `UrlEdit` (the
+/// core matcher; nothing is matched here).
+fn previews_of(view: &ItemView) -> Vec<Vec<(String, Mark)>> {
+    view.summary
+        .url_entries
+        .iter()
+        .map(|e| UrlEdit::new(e.value.clone(), e.mode.clone(), Vec::new()).preview)
+        .collect()
+}
+
+/// Messages.
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// Show a concealed field.
+    Reveal(String),
+    /// Hide it again.
+    Hide(String),
+    /// Copy a field (the daemon says when to clear).
+    Copy(String),
+    /// Revealed value.
+    Revealed(String, Outcome),
+    /// Copy answer, with what was copied (for the toast).
+    Copied(String, Outcome),
+    /// Show the one-time code.
+    ShowOtp,
+    /// Hide the one-time code.
+    HideOtp,
+    /// Copy the one-time code.
+    CopyOtp,
+    /// Code answer (`true` = copy it).
+    OtpReply(bool, Outcome),
+    /// The shown code expired (generation).
+    OtpExpired(u64),
+    /// Move to the trash.
+    Trash,
+    /// Restore from the trash.
+    Restore,
+    /// Ask before deleting for good.
+    AskDeleteForever,
+    /// Ask before removing an attachment.
+    AskRemoveAttachment(String),
+    /// Ask before removing a field correction (form-fill §10.5).
+    AskRemoveCorrection(String),
+    /// Confirmed.
+    Confirm,
+    /// Close the question or path field.
+    Cancel,
+    /// Open/close the password history.
+    ToggleHistory,
+    /// History answer.
+    History(Outcome),
+    /// Show an old password.
+    RevealHistory(u32),
+    /// Hide it again.
+    HideHistory(u32),
+    /// Copy an old password.
+    CopyHistory(u32),
+    /// Old password answer (`true` = copy it).
+    HistoryRevealed(u32, bool, Outcome),
+    /// Start adding an attachment.
+    AskAddAttachment,
+    /// Start saving attachment `id`.
+    AskSaveAttachment(String),
+    /// Path text.
+    Path(String),
+    /// Submit the path.
+    SubmitPath,
+    /// Progress of a transfer.
+    Progress(u64, u64, u64),
+    /// A call finished.
+    Done(Op, Outcome),
+    /// Edit (handled by the parent).
+    Edit,
+    /// Open the item this is a conflict copy of (handled by the parent).
+    OpenOriginal(String),
+    /// Open / close the More menu.
+    ToggleMenu,
+    /// Close the More menu.
+    CloseMenu,
+    /// D73: move this keyring item to `"shared"` or `"own"` (the daemon asks for the touch).
+    KeyringMove(&'static str),
+    /// Copy the field of this role (`password`, `username`, `otp`) like the screen's shortcut
+    /// (handled by the parent).
+    CopyRole(&'static str),
+    /// Show the rotation queue (handled by the parent).
+    OpenRotationQueue,
+    /// The daemon's rename record of this item (C3).
+    RenameNotice(Outcome),
+    /// Keep the current title (forget the rename warning).
+    KeepName,
+    /// Answer to [`Msg::KeepName`].
+    KeptName(Outcome),
+}
+
+/// Asks the daemon whether `item` was renamed by another app (C3), for [`Msg::RenameNotice`].
+pub fn load_rename_notice(item: String) -> Effect<Msg> {
+    Effect::call(Request::RenameNotice { item }, Msg::RenameNotice)
+}
+
+impl State {
+    /// A pane for `view`.
+    pub fn new(view: ItemView, now_ms: i64) -> Self {
+        Self {
+            previews: Vec::new(),
+            view,
+            revealed: BTreeMap::new(),
+            otp: None,
+            otp_generation: 0,
+            history: None,
+            history_open: false,
+            history_revealed: BTreeMap::new(),
+            confirm: None,
+            path_ask: None,
+            transfer: None,
+            next_transfer: now_ms.unsigned_abs(),
+            busy: None,
+            error: None,
+            menu_open: false,
+            rename: None,
+            keyring_role: None,
+        }
+        .with_previews()
+    }
+
+    fn with_previews(mut self) -> Self {
+        self.previews = previews_of(&self.view);
+        self
+    }
+
+    fn id(&self) -> String {
+        self.view.summary.id.clone()
+    }
+
+    /// Replaces the item after a reload, keeping what is open where the field still exists.
+    pub fn replace(&mut self, view: ItemView) {
+        let changed = view.summary.revision != self.view.summary.revision;
+        self.view = view;
+        self.previews = previews_of(&self.view);
+        if changed {
+            self.revealed.clear();
+            self.history = None;
+            self.history_revealed.clear();
+        }
+    }
+
+    /// The field id of the first field of `kind`.
+    pub fn field_of(&self, kind: &str) -> Option<String> {
+        self.view
+            .fields
+            .iter()
+            .find(|f| role(f) == kind)
+            .map(|f| f.id.clone())
+    }
+
+    /// Whether the item has a one-time code.
+    pub fn has_otp(&self) -> bool {
+        self.view.summary.otp_kind.is_some() || self.field_of(kinds::OTP).is_some()
+    }
+}
+
+/// Field names the daemon uses as the id of a built-in field (its `kind` is then a display type
+/// such as `text` or `hidden`).
+const BUILT_IN: [&str; 46] = [
+    kinds::USERNAME,
+    kinds::PASSWORD,
+    kinds::OTP,
+    kinds::NOTE_BODY,
+    kinds::NOTES,
+    kinds::CARD_HOLDER,
+    kinds::CARD_BRAND,
+    kinds::CARD_NUMBER,
+    kinds::CARD_EXP_MONTH,
+    kinds::CARD_EXP_YEAR,
+    kinds::CARD_CVV,
+    kinds::CARD_PIN,
+    kinds::CARD_VALID_FROM,
+    kinds::ID_HONORIFIC,
+    kinds::ID_GIVEN_NAME,
+    kinds::ID_MIDDLE_NAME,
+    kinds::ID_FAMILY_NAME,
+    kinds::ID_DISPLAY_NAME,
+    kinds::ID_BIRTH_DATE,
+    kinds::ID_EMAIL,
+    kinds::ID_PHONE,
+    kinds::ID_COMPANY,
+    kinds::ID_ADDRESS_LINE1,
+    kinds::ID_ADDRESS_LINE2,
+    kinds::ID_CITY,
+    kinds::ID_REGION,
+    kinds::ID_POSTAL_CODE,
+    kinds::ID_COUNTRY,
+    kinds::ID_NATIONAL_ID,
+    kinds::ID_PASSPORT_NO,
+    kinds::ID_LICENCE_NO,
+    kinds::SSH_PRIVATE_KEY,
+    kinds::SSH_PASSPHRASE,
+    kinds::SSH_PUBLIC_KEY,
+    kinds::SSH_FINGERPRINT,
+    kinds::SSH_KEY_TYPE,
+    kinds::SSH_COMMENT,
+    kinds::SSH_AGENT_EXPOSE,
+    kinds::SSH_AGENT_CONFIRM,
+    kinds::SSH_AGENT_ALLOW_FORWARDED,
+    kinds::KEYRING_SECRET_VALUE,
+    kinds::KEYRING_ATTRIBUTE,
+    kinds::KEYRING_CONTENT_TYPE,
+    kinds::LOGIN,
+    kinds::SECURE_NOTE,
+    kinds::CARD,
+];
+
+/// What a field is, as one of the [`kinds`] names. The daemon names a built-in field by its id
+/// (`username`, `password`, `otp`, `body`, `notes`, …) with a display type as `kind`, and a custom
+/// field by an id starting `cf:` with the data-model kind (`text`, `hidden`, …), which becomes
+/// `custom_<kind>` here. Anything else: the `kind` as it is.
+pub fn role(f: &FieldView) -> String {
+    if f.id.starts_with("cf:") {
+        return format!("custom_{}", f.kind);
+    }
+    if BUILT_IN.contains(&f.id.as_str()) {
+        return f.id.clone();
+    }
+    f.kind.clone()
+}
+
+/// Text from a reply value (`None` if it isn't UTF-8).
+pub fn reveal_text(v: &SecretField) -> Option<SecretInput> {
+    v.expose_str().map(|s| SecretInput::new(s.to_owned()))
+}
+
+/// The copy request for a field; `what` names it in the toast.
+pub fn copy_field(item: String, field: String, what: String) -> Effect<Msg> {
+    Effect::call(Request::CopyField { item, field }, move |o| {
+        Msg::Copied(what, o)
+    })
+}
+
+/// The one-time code request (`copy` = put it on the clipboard instead of showing it).
+pub fn otp_call(item: String, copy: bool) -> Effect<Msg> {
+    Effect::call(Request::Otp { item }, move |o| Msg::OtpReply(copy, o))
+}
+
+/// The effect of a `Reply::Copy`.
+pub fn copied(o: &Outcome, what: &str) -> Effect<Msg> {
+    match o.as_deref() {
+        Ok(Reply::Copy {
+            value,
+            clear_after_seconds,
+        }) => Effect::Copy {
+            value: SecretField::from_slice(value.expose()),
+            clear_after_seconds: *clear_after_seconds,
+        }
+        .and(Effect::Notify(Toast::safe(format!(
+            "{what} copied. Clears in {clear_after_seconds} s."
+        )))),
+        Ok(_) => Effect::None,
+        Err(e) if e.is_cancel() => Effect::None,
+        Err(e) => Effect::Notify(Toast::danger(e.text())),
+    }
+}
+
+fn err_text(e: &UiError) -> Option<String> {
+    (!e.is_cancel()).then(|| e.text())
+}
+
+fn sleep_then(ms: u64, msg: Msg) -> Effect<Msg> {
+    Effect::Task(Task::perform(
+        async move { tokio::time::sleep(Duration::from_millis(ms)).await },
+        move |()| msg.clone(),
+    ))
+}
+
+/// Update.
+pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
+    let item = s.id();
+    // A menu action (or any click on the pane's controls) closes the More menu.
+    if !matches!(
+        msg,
+        Msg::ToggleMenu
+            | Msg::Revealed(..)
+            | Msg::Copied(..)
+            | Msg::OtpReply(..)
+            | Msg::OtpExpired(_)
+            | Msg::History(_)
+            | Msg::HistoryRevealed(..)
+            | Msg::Progress(..)
+            | Msg::Done(..)
+            | Msg::RenameNotice(_)
+            | Msg::KeptName(_)
+    ) {
+        s.menu_open = false;
+    }
+    match msg {
+        Msg::RenameNotice(o) => {
+            // Shown only when the daemon answers; an older daemon (no such request) shows none.
+            s.rename = match o.as_deref() {
+                Ok(Reply::RenameNotice(n)) => n.clone(),
+                _ => None,
+            };
+            return Effect::None;
+        }
+        Msg::KeepName => {
+            return Effect::call(Request::AcknowledgeRename { item }, Msg::KeptName);
+        }
+        Msg::KeptName(o) => {
+            match o.as_deref() {
+                Ok(_) => s.rename = None,
+                Err(e) => s.error = Some(e.text()),
+            }
+            return Effect::None;
+        }
+        Msg::Reveal(f) => {
+            return Effect::call(
+                Request::RevealField {
+                    item,
+                    field: f.clone(),
+                },
+                move |o| Msg::Revealed(f, o),
+            );
+        }
+        Msg::Hide(f) => {
+            s.revealed.remove(&f);
+        }
+        Msg::Copy(f) => {
+            let what = s
+                .view
+                .fields
+                .iter()
+                .find(|x| x.id == f)
+                .map_or_else(|| "Value".to_owned(), |x| x.label.clone());
+            return copy_field(item, f, what);
+        }
+        Msg::Revealed(f, o) => match o.as_deref() {
+            Ok(Reply::Secret { value, .. }) => {
+                let v = reveal_text(value).unwrap_or_else(|| {
+                    SecretInput::new(format!("(binary, {} bytes)", value.len()))
+                });
+                s.revealed.insert(f, v);
+            }
+            Ok(_) => {}
+            Err(e) => s.error = err_text(e),
+        },
+        Msg::Copied(what, o) => return copied(&o, &what),
+        Msg::ShowOtp => return otp_call(item, false),
+        Msg::HideOtp => {
+            s.otp = None;
+            s.otp_generation += 1;
+        }
+        Msg::CopyOtp => return otp_call(item, true),
+        Msg::OtpReply(copy, o) => match o.as_deref() {
+            Ok(Reply::Otp {
+                code,
+                period_seconds,
+                remaining_seconds,
+                clear_after_seconds,
+            }) => {
+                if copy {
+                    let secs = clear_seconds(*clear_after_seconds);
+                    return Effect::Copy {
+                        value: SecretField::from_slice(code.expose()),
+                        clear_after_seconds: secs,
+                    }
+                    .and(Effect::Notify(Toast::safe(format!(
+                        "Code copied ({remaining_seconds} s left). Clears in {secs} s."
+                    ))));
+                }
+                s.otp_generation += 1;
+                s.otp = reveal_text(code).map(|c| Otp {
+                    code: c,
+                    period: *period_seconds,
+                    expires_ms: now_ms + i64::from(*remaining_seconds) * 1000,
+                });
+                let g = s.otp_generation;
+                return sleep_then(
+                    u64::from(*remaining_seconds) * 1000 + 200,
+                    Msg::OtpExpired(g),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => s.error = err_text(e),
+        },
+        Msg::OtpExpired(g) if g == s.otp_generation && s.otp.is_some() => {
+            // A sensitive item would prompt again every period: show it again on request only.
+            if s.view.summary.sensitive {
+                s.otp = None;
+            } else {
+                return otp_call(item, false);
+            }
+        }
+        Msg::OtpExpired(_) => {}
+        Msg::Trash if s.busy.is_none() => {
+            s.busy = Some(Op::Trash);
+            return Effect::call(Request::TrashItem { item }, |o| Msg::Done(Op::Trash, o));
+        }
+        Msg::Restore if s.busy.is_none() => {
+            s.busy = Some(Op::Restore);
+            return Effect::call(Request::RestoreItem { item }, |o| Msg::Done(Op::Restore, o));
+        }
+        Msg::Trash | Msg::Restore => {}
+        Msg::KeyringMove(to) if s.busy.is_none() => {
+            s.busy = Some(Op::KeyringMove);
+            return Effect::call(
+                Request::KeyringMove {
+                    item,
+                    to: to.to_owned(),
+                },
+                |o| Msg::Done(Op::KeyringMove, o),
+            );
+        }
+        Msg::KeyringMove(_) => {}
+        Msg::AskDeleteForever if s.view.summary.trashed => {
+            s.confirm = Some(Confirm::DeleteForever);
+        }
+        Msg::AskDeleteForever => {}
+        Msg::AskRemoveAttachment(id) => s.confirm = Some(Confirm::RemoveAttachment(id)),
+        Msg::AskRemoveCorrection(id) => s.confirm = Some(Confirm::RemoveCorrection(id)),
+        Msg::Confirm if s.busy.is_none() => match s.confirm.take() {
+            Some(Confirm::DeleteForever) => {
+                s.busy = Some(Op::Delete);
+                return Effect::call(Request::DeleteItem { item }, |o| Msg::Done(Op::Delete, o));
+            }
+            Some(Confirm::RemoveAttachment(attachment)) => {
+                s.busy = Some(Op::RemoveAttachment);
+                return Effect::call(Request::RemoveAttachment { item, attachment }, |o| {
+                    Msg::Done(Op::RemoveAttachment, o)
+                });
+            }
+            Some(Confirm::RemoveCorrection(correction)) => {
+                s.busy = Some(Op::RemoveCorrection);
+                return Effect::call(Request::RemoveFieldCorrection { item, correction }, |o| {
+                    Msg::Done(Op::RemoveCorrection, o)
+                });
+            }
+            None => {}
+        },
+        Msg::Confirm => {}
+        Msg::Cancel => {
+            s.confirm = None;
+            s.path_ask = None;
+        }
+        Msg::ToggleHistory => {
+            s.history_open = !s.history_open;
+            // Leaving the history page forgets what was revealed there (review: reopening it
+            // must not show them in clear again without a new request).
+            if !s.history_open {
+                s.history_revealed.clear();
+            }
+            if s.history_open && s.history.is_none() {
+                return Effect::call(Request::PasswordHistory { item }, Msg::History);
+            }
+        }
+        Msg::History(o) => match o.as_deref() {
+            Ok(Reply::PasswordHistory(h)) => s.history = Some(h.clone()),
+            Ok(_) => {}
+            Err(e) => {
+                s.history_open = false;
+                s.error = err_text(e);
+            }
+        },
+        Msg::RevealHistory(i) | Msg::CopyHistory(i) => {
+            let copy = matches!(msg, Msg::CopyHistory(_));
+            return Effect::call(
+                Request::RevealHistoryPassword { item, index: i },
+                move |o| Msg::HistoryRevealed(i, copy, o),
+            );
+        }
+        Msg::HideHistory(i) => {
+            s.history_revealed.remove(&i);
+        }
+        Msg::HistoryRevealed(i, copy, o) => match o.as_deref() {
+            Ok(Reply::Secret {
+                value,
+                clear_after_seconds,
+            }) => {
+                if copy {
+                    let secs = clear_seconds(*clear_after_seconds);
+                    return Effect::Copy {
+                        value: SecretField::from_slice(value.expose()),
+                        clear_after_seconds: secs,
+                    }
+                    .and(Effect::Notify(Toast::safe(format!(
+                        "Old password copied. Clears in {secs} s."
+                    ))));
+                }
+                if let Some(v) = reveal_text(value) {
+                    s.history_revealed.insert(i, v);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => s.error = err_text(e),
+        },
+        Msg::AskAddAttachment => {
+            s.path_ask = Some(PathAsk::Add(String::new()));
+            s.confirm = None;
+            return Effect::Focus(PATH_INPUT);
+        }
+        Msg::AskSaveAttachment(id) => {
+            let name = s
+                .view
+                .attachments
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            s.path_ask = Some(PathAsk::Save(id, format!("~/Downloads/{name}")));
+            s.confirm = None;
+            return Effect::Focus(PATH_INPUT);
+        }
+        Msg::Path(p) => match s.path_ask.as_mut() {
+            Some(PathAsk::Add(x) | PathAsk::Save(_, x)) => *x = p,
+            None => {}
+        },
+        Msg::SubmitPath if s.busy.is_none() => {
+            let Some(ask) = s.path_ask.clone() else {
+                return Effect::None;
+            };
+            let raw = match &ask {
+                PathAsk::Add(p) | PathAsk::Save(_, p) => p.clone(),
+            };
+            let Some(path) = expand_path(&raw) else {
+                s.error = Some("Type a full path, starting with / or ~/.".into());
+                return Effect::None;
+            };
+            s.error = None;
+            s.path_ask = None;
+            s.next_transfer += 1;
+            let transfer_id = s.next_transfer;
+            let file = path.rsplit('/').next().unwrap_or_default().to_owned();
+            return match ask {
+                PathAsk::Add(_) => {
+                    s.busy = Some(Op::AddAttachment);
+                    s.transfer = Some(Transfer {
+                        id: transfer_id,
+                        label: format!("Encrypting and uploading {file}"),
+                        done: 0,
+                        total: 0,
+                    });
+                    Effect::call(
+                        Request::AddAttachment {
+                            item,
+                            path,
+                            transfer_id,
+                        },
+                        |o| Msg::Done(Op::AddAttachment, o),
+                    )
+                }
+                PathAsk::Save(attachment, _) => {
+                    s.busy = Some(Op::SaveAttachment);
+                    s.transfer = Some(Transfer {
+                        id: transfer_id,
+                        label: format!("Downloading and decrypting to {file}"),
+                        done: 0,
+                        total: 0,
+                    });
+                    Effect::call(
+                        Request::SaveAttachment {
+                            item,
+                            attachment,
+                            path,
+                            transfer_id,
+                        },
+                        |o| Msg::Done(Op::SaveAttachment, o),
+                    )
+                }
+            };
+        }
+        Msg::SubmitPath => {}
+        Msg::Progress(id, done, total) => {
+            if let Some(t) = s.transfer.as_mut().filter(|t| t.id == id) {
+                t.done = done;
+                t.total = total;
+            }
+        }
+        Msg::Done(op, o) => {
+            s.busy = None;
+            if matches!(op, Op::AddAttachment | Op::SaveAttachment) {
+                s.transfer = None;
+            }
+            match o {
+                // D73: the copy is there, the old one couldn't be trashed: say so, don't hide it.
+                Ok(r)
+                    if matches!(
+                        &*r,
+                        Reply::KeyringMoved {
+                            source_kept: true,
+                            ..
+                        }
+                    ) =>
+                {
+                    s.error = Some(
+                        "Copied, but the old copy couldn't be moved to the trash: both copies \
+                         exist now. Move the old one to the trash."
+                            .into(),
+                    );
+                }
+                Ok(_) => {
+                    s.error = None;
+                    let t = match op {
+                        Op::Trash => "Moved to the trash.",
+                        Op::Restore => "Restored.",
+                        Op::Delete => "Deleted for good.",
+                        Op::AddAttachment => "Attachment added.",
+                        Op::SaveAttachment => "Saved (readable by you only).",
+                        Op::RemoveAttachment => "Attachment removed.",
+                        Op::RemoveCorrection => "Fixed field removed.",
+                        Op::KeyringMove => "Moved. The old copy is in the trash.",
+                    };
+                    return Effect::Notify(Toast::safe(t));
+                }
+                Err(e) => s.error = err_text(&e),
+            }
+        }
+        Msg::ToggleMenu => s.menu_open = !s.menu_open,
+        Msg::CloseMenu => s.menu_open = false,
+        Msg::Edit | Msg::OpenOriginal(_) | Msg::CopyRole(_) | Msg::OpenRotationQueue => {}
+    }
+    Effect::None
+}
+
+// --- view ---------------------------------------------------------------------------------------
+
+/// What the pane needs from the screen besides the item.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Info<'a> {
+    /// The vault's name (empty: don't show it, e.g. there is only one vault).
+    pub vault: &'a str,
+    /// Place in the rotation queue: (position from 1, length).
+    pub queue: Option<(usize, usize)>,
+    /// The item's icon for the header (the item view header may show it; the title stays).
+    pub icon: Option<&'a pvault_ui::item_icon::IconImage>,
+}
+
+/// The More menu's width.
+const MENU_WIDTH: f32 = 240.0;
+
+fn field_value_label(kind: &str, v: &str) -> String {
+    match (kind, v) {
+        (kinds::SSH_AGENT_EXPOSE | kinds::SSH_AGENT_ALLOW_FORWARDED, "true") => "Yes".into(),
+        (kinds::SSH_AGENT_EXPOSE | kinds::SSH_AGENT_ALLOW_FORWARDED, "false") => "No".into(),
+        (kinds::SSH_AGENT_CONFIRM, "each_use") => "Every use".into(),
+        (kinds::SSH_AGENT_CONFIRM, "per_session") => "Once per unlock".into(),
+        _ => v.to_owned(),
+    }
+}
+
+/// Values drawn in the UI font rather than mono (prose, choices).
+fn is_prose(kind: &str) -> bool {
+    matches!(
+        kind,
+        kinds::NOTES
+            | kinds::NOTE_BODY
+            | kinds::SSH_AGENT_EXPOSE
+            | kinds::SSH_AGENT_CONFIRM
+            | kinds::SSH_AGENT_ALLOW_FORWARDED
+    )
+}
+
+/// "edited 3 days ago" from the item's change time (the writer's clock).
+pub fn edited_ago(updated_ms: i64, now_ms: i64) -> String {
+    let secs = (now_ms - updated_ms).max(0) / 1000;
+    let (m, h, d) = (secs / 60, secs / 3600, secs / 86_400);
+    match () {
+        _ if m < 1 => "edited just now".into(),
+        _ if h < 1 => format!("edited {m} min ago"),
+        _ if d < 1 => format!("edited {h} h ago"),
+        _ if d == 1 => "edited yesterday".into(),
+        _ if d < 31 => format!("edited {d} days ago"),
+        _ => format!("edited {}", &fmt_time(updated_ms)[..10]),
+    }
+}
+
+/// The header's meta line: "Login · Personal · edited 3 days ago".
+pub fn meta_line(it: &ItemSummary, vault: &str, now_ms: i64) -> String {
+    let mut parts = vec![type_label(&it.kind).to_owned()];
+    if !vault.is_empty() {
+        parts.push(vault.to_owned());
+    }
+    parts.push(if it.updated_ms > 0 {
+        edited_ago(it.updated_ms, now_ms)
+    } else {
+        format!("revision {}", it.revision)
+    });
+    parts.join(" · ")
+}
+
+/// The tags under the header (sensitive, favourite, archived, trash, the item's own tags).
+pub fn tags<'a, M: 'a>(it: &'a ItemSummary) -> Option<Element<'a, M>> {
+    let mut b: Vec<Element<'a, M>> = Vec::new();
+    if it.sensitive {
+        b.push(ui::tag_icon(Icon::Lock, "Sensitive · asks again"));
+    }
+    if it.favorite {
+        b.push(ui::tag(Tone::Info, "Favourite"));
+    }
+    if it.archived {
+        b.push(ui::tag(Tone::Info, "Archived"));
+    }
+    if it.trashed {
+        b.push(ui::tag(Tone::Danger, "In trash"));
+    }
+    for t in &it.tags {
+        b.push(ui::tag(Tone::Info, ui::ellipsize(t, 32).into_owned()));
+    }
+    (!b.is_empty()).then(|| row(b).spacing(space::S).wrap().into())
+}
+
+/// A ghost 30 px button with an optional key hint (Copy, Reveal, Show code).
+fn ghost<'a>(label: &'a str, hint: Option<&'a str>, on_press: Option<Msg>) -> Element<'a, Msg> {
+    ui::button(label, UiKind::Ghost, ButtonSize::Compact, hint, on_press).into()
+}
+
+fn label_text<'a>(s: impl iced::widget::text::IntoFragment<'a>) -> Element<'a, Msg> {
+    ui::caption(s).into()
+}
+
+fn actions<'a>(v: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
+    row(v).spacing(2).align_y(Alignment::Center).into()
+}
+
+/// The key hint of a field's Copy button (the screen's copy shortcuts).
+fn copy_hint(role: &str) -> Option<&'static str> {
+    match role {
+        kinds::PASSWORD => Some("Ctrl+Shift+C"),
+        kinds::USERNAME => Some("Ctrl+Shift+U"),
+        _ => None,
+    }
+}
+
+fn plain_field<'a>(s: &'a State, f: &'a FieldView) -> Element<'a, Msg> {
+    let r = role(f);
+    let hint = copy_hint(&r);
+    let copy = ghost("Copy", hint, Some(Msg::Copy(f.id.clone())));
+    if f.concealed {
+        let revealed = s.revealed.get(&f.id).map(SecretInput::expose);
+        let toggle = if revealed.is_some() {
+            ghost("Hide", None, Some(Msg::Hide(f.id.clone())))
+        } else {
+            ghost("Reveal", None, Some(Msg::Reveal(f.id.clone())))
+        };
+        return field_row(
+            label_text(f.label.as_str()),
+            sunken_secret(revealed),
+            Some(actions(vec![toggle, copy])),
+        );
+    }
+    let v = field_value_label(&r, f.value.as_deref().unwrap_or(""));
+    let value: Element<'a, Msg> = if is_prose(&r) {
+        ui::body(v).into()
+    } else {
+        ui::mono(v).into()
+    };
+    field_row(label_text(f.label.as_str()), value, Some(copy))
+}
+
+fn otp_row(s: &State, now_ms: i64) -> Element<'_, Msg> {
+    let copy = ghost("Copy", Some("Ctrl+Shift+O"), Some(Msg::CopyOtp));
+    let (value, toggle): (Element<'_, Msg>, Element<'_, Msg>) = match &s.otp {
+        Some(o) => (
+            ui::totp(o.code.expose(), o.remaining(now_ms) as u32, o.period),
+            ghost("Hide", None, Some(Msg::HideOtp)),
+        ),
+        None => (
+            ui::masked(size::SUBTITLE).into(),
+            ghost("Show code", None, Some(Msg::ShowOtp)),
+        ),
+    };
+    field_row(
+        label_text("One-time code"),
+        value,
+        Some(actions(vec![toggle, copy])),
+    )
+}
+
+/// A match rule as the editor's segmented control, read-only (the editor changes it).
+fn match_rule<'a>(mode: &str) -> Element<'a, Msg> {
+    let mode = if mode.is_empty() { "host" } else { mode };
+    if !MODES.iter().any(|m| m.0 == mode) {
+        return ui::tag(Tone::Info, mode_label(mode));
+    }
+    blocks::segmented_compact(
+        MODES
+            .iter()
+            .map(|m| (rule_label(m.0), m.0 == mode, None::<Msg>)),
+    )
+}
+
+/// A URL in mono with the scheme and path muted.
+fn url_text<'a>(value: &'a str) -> Element<'a, Msg> {
+    let (scheme, host, rest) = url_parts(value);
+    container(
+        row![
+            ui::mono(scheme)
+                .color(color::text_muted())
+                .wrapping(Wrapping::None),
+            ui::mono(host).wrapping(Wrapping::None),
+            ui::mono(ui::ellipsize(rest, 48))
+                .color(color::text_muted())
+                .wrapping(Wrapping::None),
+        ]
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .clip(true)
+    .into()
+}
+
+/// "WEBSITE · WHERE THIS LOGIN IS OFFERED": each URL and its match rule.
+fn websites(s: &State) -> Option<Element<'_, Msg>> {
+    let it = &s.view.summary;
+    let n = it.url_entries.len().max(it.urls.len());
+    if n == 0 {
+        return None;
+    }
+    let mut c = column![].spacing(space::M);
+    if it.url_entries.is_empty() {
+        // An older daemon: no rules to show.
+        for u in &it.urls {
+            c = c.push(url_text(u.as_str()));
+        }
+    } else {
+        for (i, e) in it.url_entries.iter().enumerate() {
+            c = c.push(
+                responsive(move |size| {
+                    if size.width < 600.0 {
+                        column![url_text(e.value.as_str()), match_rule(&e.mode)]
+                            .spacing(space::S)
+                            .into()
+                    } else {
+                        row![url_text(e.value.as_str()), match_rule(&e.mode)]
+                            .spacing(space::M)
+                            .align_y(Alignment::Center)
+                            .into()
+                    }
+                })
+                .height(Length::Shrink),
+            );
+            if let Some(p) = s.previews.get(i).and_then(|p| blocks::url_preview(p)) {
+                c = c.push(p);
+            }
+        }
+    }
+    Some(section(
+        "Website · where this login is offered",
+        Some(format!("{n} {}", if n == 1 { "URL" } else { "URLs" })),
+        container(c)
+            .padding(Padding::from([14.0, 16.0]))
+            .width(Length::Fill)
+            .style(pvault_ui::style::card),
+    ))
+}
+
+/// The More (⋯) menu: only actions the pane has, with their shortcuts; the destructive one last.
+fn more_menu(s: &State) -> Element<'_, Msg> {
+    let it = &s.view.summary;
+    let busy = s.busy.is_some();
+    let mut e: Vec<MenuEntry<'_, Msg>> = Vec::new();
+    if s.field_of(kinds::PASSWORD).is_some() {
+        e.push(MenuEntry::item(
+            "Copy password",
+            Some("Ctrl+Shift+C"),
+            Some(Msg::CopyRole(kinds::PASSWORD)),
+        ));
+    }
+    if s.field_of(kinds::USERNAME).is_some() {
+        e.push(MenuEntry::item(
+            "Copy username",
+            Some("Ctrl+Shift+U"),
+            Some(Msg::CopyRole(kinds::USERNAME)),
+        ));
+    }
+    if s.has_otp() {
+        e.push(MenuEntry::item(
+            "Copy one-time code",
+            Some("Ctrl+Shift+O"),
+            Some(Msg::CopyRole(kinds::OTP)),
+        ));
+    }
+    if it.kind == kinds::LOGIN {
+        e.push(MenuEntry::item(
+            if s.history_open {
+                "Hide password history"
+            } else {
+                "Password history"
+            },
+            None,
+            Some(Msg::ToggleHistory),
+        ));
+    }
+    if !e.is_empty() {
+        e.push(MenuEntry::Separator);
+    }
+    if it.trashed {
+        e.push(MenuEntry::item(
+            "Restore",
+            None,
+            (!busy).then_some(Msg::Restore),
+        ));
+        e.push(MenuEntry::destructive(
+            "Delete forever…",
+            Some("Delete"),
+            (!busy).then_some(Msg::AskDeleteForever),
+        ));
+    } else {
+        if it.kind != kinds::KEYRING_SECRET {
+            e.push(MenuEntry::item(
+                "Edit",
+                Some("Ctrl+E"),
+                (!busy).then_some(Msg::Edit),
+            ));
+        } else if let Some(role) = s.keyring_role.as_deref() {
+            // D73: between the shared Keyring vault and this device's own.
+            if role != "shared" {
+                e.push(MenuEntry::item(
+                    "Move to shared Keyring",
+                    None,
+                    (!busy).then_some(Msg::KeyringMove("shared")),
+                ));
+            }
+            if role != "own" {
+                e.push(MenuEntry::item(
+                    "Move to this device's Keyring",
+                    None,
+                    (!busy).then_some(Msg::KeyringMove("own")),
+                ));
+            }
+        }
+        e.push(MenuEntry::destructive(
+            "Move to trash…",
+            Some("Delete"),
+            (!busy).then_some(Msg::Trash),
+        ));
+    }
+    ui::menu(MENU_WIDTH, e)
+}
+
+fn header<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
+    let it = &s.view.summary;
+    let busy = s.busy.is_some();
+    let more = blocks::tip(
+        blocks::icon_button_secondary(Icon::More, Some(Msg::ToggleMenu)),
+        "More actions",
+    );
+    let actions: Vec<Element<'a, Msg>> = if it.trashed {
+        // L-ItemTypes "Trash": both ways out of the trash in the header, Restore leading.
+        vec![
+            ui::button(
+                "Delete forever…",
+                UiKind::Secondary,
+                ButtonSize::Regular,
+                Some("Delete"),
+                (!busy).then_some(Msg::AskDeleteForever),
+            )
+            .into(),
+            ui::button(
+                "Restore",
+                UiKind::Primary,
+                ButtonSize::Regular,
+                Some("Ctrl+Z"),
+                (!busy).then_some(Msg::Restore),
+            )
+            .into(),
+            more,
+        ]
+    } else if it.kind == kinds::KEYRING_SECRET {
+        // Keyring secrets are read-only here: the header offers the trash instead of Edit.
+        vec![
+            ui::button(
+                "Move to trash",
+                UiKind::Secondary,
+                ButtonSize::Regular,
+                Some("Delete"),
+                (!busy).then_some(Msg::Trash),
+            )
+            .into(),
+            more,
+        ]
+    } else {
+        vec![
+            ui::button(
+                "Edit",
+                UiKind::Secondary,
+                ButtonSize::Regular,
+                Some("Ctrl+E"),
+                (!busy).then_some(Msg::Edit),
+            )
+            .into(),
+            more,
+        ]
+    };
+    blocks::pane_header(
+        pvault_ui::item_icon::item_tile(&it.title, 40.0, info.icon),
+        it.title.as_str(),
+        meta_line(it, info.vault, now_ms),
+        actions,
+    )
+}
+
+/// View.
+pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
+    if s.history_open && s.view.summary.kind == kinds::LOGIN {
+        return history_page(s, info, now_ms);
+    }
+    let it = &s.view.summary;
+    let busy = s.busy.is_some();
+    let mut c = blocks::pane_column(header(s, info, now_ms), Vec::new());
+    if let Some(t) = tags(it) {
+        c = c.push(t);
+    }
+
+    // Banners.
+    if it.needs_rotation && !it.trashed {
+        let pos = info
+            .queue
+            .map(|(p, n)| format!(" #{p} of {n} in the queue."))
+            .unwrap_or_default();
+        c = c.push(ui::banner(
+            Tone::Attention,
+            "Needs rotation.",
+            format!(
+                "Imported or exposed passwords count as leaked until changed. Change it on the \
+                 site, then save the new one here.{pos}"
+            ),
+            Some(
+                ui::button(
+                    "Open rotation queue",
+                    UiKind::Secondary,
+                    ButtonSize::Small,
+                    None,
+                    Some(Msg::OpenRotationQueue),
+                )
+                .into(),
+            ),
+        ));
+    }
+    if let Some(r) = &s.rename {
+        c = c.push(ui::banner(
+            Tone::Attention,
+            format!("Renamed by {}.", r.by),
+            format!(
+                "It was \u{201c}{}\u{201d}. Approval prompts for this item name it that way, with \
+                 a warning, until you keep this name or change the title yourself.",
+                r.before
+            ),
+            Some(
+                ui::button(
+                    "Keep this name",
+                    UiKind::Secondary,
+                    ButtonSize::Small,
+                    None,
+                    Some(Msg::KeepName),
+                )
+                .into(),
+            ),
+        ));
+    }
+    if let Some(orig) = &it.conflict_of {
+        c = c.push(ui::banner(
+            Tone::Attention,
+            "Conflict copy.",
+            "Two devices changed this item at the same time and this copy kept the other \
+             version. Compare it with the original, keep what you need, then move this copy to \
+             the trash.",
+            Some(
+                ui::button(
+                    "Open original",
+                    UiKind::Secondary,
+                    ButtonSize::Small,
+                    None,
+                    Some(Msg::OpenOriginal(orig.clone())),
+                )
+                .into(),
+            ),
+        ));
+    }
+    if it.trashed {
+        c = c.push(ui::banner(
+            Tone::Info,
+            "In the trash.",
+            "Not offered anywhere. It is deleted for good after the vault's trash retention \
+             unless you restore it.",
+            None,
+        ));
+    }
+
+    // Fields: the main card, notes, custom fields.
+    let (mut main, mut notes, mut custom) = (Vec::new(), Vec::new(), Vec::new());
+    for f in &s.view.fields {
+        let r = role(f);
+        if r == kinds::OTP {
+            main.push(otp_row(s, now_ms));
+        } else if r == kinds::NOTES || r == kinds::NOTE_BODY {
+            notes.push(plain_field(s, f));
+        } else if r.starts_with("custom_") {
+            custom.push(plain_field(s, f));
+        } else {
+            main.push(plain_field(s, f));
+        }
+    }
+    if !main.is_empty() {
+        c = c.push(rows_card(main));
+    }
+    if let Some(w) = websites(s) {
+        c = c.push(w);
+    }
+    if !notes.is_empty() {
+        c = c.push(section("Notes", None, rows_card(notes)));
+    }
+    if !custom.is_empty() {
+        c = c.push(section("Custom fields", None, rows_card(custom)));
+    }
+
+    // Password history (logins).
+    if it.kind == kinds::LOGIN {
+        c = c.push(history_view());
+    }
+
+    // F2 fixed fields (form-fill §10.5): listed with Remove; taught only in the browser.
+    if let Some(v) = corrections_view(s, busy) {
+        c = c.push(v);
+    }
+
+    // Attachments.
+    c = c.push(attachments_view(s, busy));
+
+    if let Some(e) = &s.error {
+        c = c.push(ui::banner(Tone::Danger, "", e.as_str(), None));
+    }
+    if it.kind == kinds::KEYRING_SECRET {
+        c = c.push(ui::caption(
+            "Keyring secrets belong to the apps that store them over the Secret Service; edit \
+             them there. You can view, copy and trash them here.",
+        ));
+    }
+
+    if !s.menu_open {
+        return c.into();
+    }
+    // The open More menu: a click anywhere else closes it.
+    stack![
+        c,
+        mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Msg::CloseMenu),
+        container(more_menu(s))
+            .width(Length::Fill)
+            .align_x(Horizontal::Right)
+            .padding(Padding {
+                top: 44.0,
+                ..Padding::ZERO
+            }),
+    ]
+    .into()
+}
+
+/// `page` (the framed pane) with the open confirmation dialog on top, if any: delete for good or
+/// remove an attachment. Esc goes back, Enter confirms.
+pub fn overlay<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
+    let Some(cf) = &s.confirm else {
+        return page;
+    };
+    let (heading, body, go) = match cf {
+        Confirm::DeleteForever => (
+            "Delete this item for good?",
+            "This can't be undone; its attachments go too.",
+            "Delete forever",
+        ),
+        Confirm::RemoveAttachment(_) => (
+            "Remove this attachment?",
+            "It is removed from the item on every device.",
+            "Remove",
+        ),
+        Confirm::RemoveCorrection(_) => (
+            "Remove this fixed field?",
+            "The browser decides that field by itself again, on every device.",
+            "Remove",
+        ),
+    };
+    blocks::confirm(
+        page,
+        format!("item · {}", ui::ellipsize(&s.view.summary.title, 40)),
+        heading,
+        vec![ui::small(body).color(color::text_muted()).into()],
+        ("Cancel", Msg::Cancel),
+        (go, UiKind::Danger, s.busy.is_none().then_some(Msg::Confirm)),
+    )
+}
+
+/// The pane while the item loads: the header from the list's summary and skeleton rows.
+pub fn loading<'a>(it: &'a ItemSummary, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
+    let bar = |w: f32| blocks::skeleton_bar(w, 10.0, color::raised());
+    let rows = [120.0, 220.0, 160.0]
+        .into_iter()
+        .map(|w| field_row(bar(70.0), bar(w), None))
+        .collect();
+    blocks::pane_column(
+        blocks::pane_header(
+            pvault_ui::item_icon::item_tile(&it.title, 40.0, info.icon),
+            it.title.as_str(),
+            meta_line(it, info.vault, now_ms),
+            Vec::new(),
+        ),
+        vec![rows_card(rows)],
+    )
+    .into()
+}
+
+/// The detail's history line: the section label and "Show" (opens [`history_page`]).
+fn history_view<'a>() -> Element<'a, Msg> {
+    row![
+        container(ui::section_label("Password history")).width(Length::Fill),
+        ghost("Show", None, Some(Msg::ToggleHistory)),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The history entry's label: its date, and why it was replaced.
+fn history_label(e: &HistoryEntryView) -> Element<'_, Msg> {
+    let reason = match e.reason.as_str() {
+        "edited" => "edited".to_owned(),
+        "rotated" => "rotated".to_owned(),
+        "imported_conflict" => "replaced by an import".to_owned(),
+        "sync_conflict" => "sync conflict".to_owned(),
+        other => other.replace('_', " "),
+    };
+    let via = e
+        .via
+        .as_deref()
+        .map(|v| format!(" · {v}"))
+        .unwrap_or_default();
+    column![
+        ui::caption(
+            fmt_time(e.retired_ms)
+                .get(..10)
+                .unwrap_or_default()
+                .to_owned()
+        )
+        .color(color::text()),
+        ui::caption(format!("{reason}{via}")),
+    ]
+    .spacing(2)
+    .into()
+}
+
+/// `L-ItemTypes` "Login · password history": the pane shows the current password and each earlier
+/// one, all masked until revealed (a reveal asks what the current password's reveal asks, D24),
+/// with Back (Esc) to the item.
+fn history_page<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
+    let it = &s.view.summary;
+    let mut meta = vec!["Login".to_owned()];
+    if !info.vault.is_empty() {
+        meta.push(info.vault.to_owned());
+    }
+    meta.push("password history".to_owned());
+    let header = blocks::pane_header(
+        pvault_ui::item_icon::item_tile(&it.title, 40.0, info.icon),
+        it.title.as_str(),
+        meta.join(" · "),
+        vec![
+            ui::button(
+                "Back",
+                UiKind::Secondary,
+                ButtonSize::Regular,
+                Some("Esc"),
+                Some(Msg::ToggleHistory),
+            )
+            .into(),
+        ],
+    );
+    let mut rows: Vec<Element<'a, Msg>> = Vec::new();
+    if let Some(f) = s.view.fields.iter().find(|f| role(f) == kinds::PASSWORD) {
+        let revealed = s.revealed.get(&f.id).map(SecretInput::expose);
+        let toggle = if revealed.is_some() {
+            ghost("Hide", None, Some(Msg::Hide(f.id.clone())))
+        } else {
+            ghost("Reveal", None, Some(Msg::Reveal(f.id.clone())))
+        };
+        rows.push(field_row(
+            column![
+                ui::caption("Current").color(color::text()),
+                ui::caption(if it.updated_ms > 0 {
+                    edited_ago(it.updated_ms, now_ms)
+                } else {
+                    "in use".to_owned()
+                }),
+            ]
+            .spacing(2)
+            .into(),
+            sunken_secret(revealed),
+            Some(actions(vec![
+                toggle,
+                ghost("Copy", Some("Ctrl+Shift+C"), Some(Msg::Copy(f.id.clone()))),
+            ])),
+        ));
+    }
+    let mut blocks_v: Vec<Element<'a, Msg>> = Vec::new();
+    match &s.history {
+        None => rows.push(field_row(label_text("Loading…"), Space::new().into(), None)),
+        Some(h) => {
+            for e in h {
+                let revealed = s.history_revealed.get(&e.index).map(SecretInput::expose);
+                let toggle = if revealed.is_some() {
+                    ghost("Hide", None, Some(Msg::HideHistory(e.index)))
+                } else {
+                    ghost("Reveal", None, Some(Msg::RevealHistory(e.index)))
+                };
+                rows.push(field_row(
+                    history_label(e),
+                    sunken_secret(revealed),
+                    Some(actions(vec![
+                        toggle,
+                        ghost("Copy", None, Some(Msg::CopyHistory(e.index))),
+                    ])),
+                ));
+            }
+            if h.is_empty() {
+                blocks_v.push(ui::muted("No earlier passwords yet.").into());
+            }
+        }
+    }
+    let mut c = blocks::pane_column(header, Vec::new());
+    if !rows.is_empty() {
+        c = c.push(rows_card(rows));
+    }
+    for b in blocks_v {
+        c = c.push(b);
+    }
+    if let Some(e) = &s.error {
+        c = c.push(ui::banner(Tone::Danger, "", e.as_str(), None));
+    }
+    c.push(ui::caption(
+        "Up to 100 earlier passwords are kept, newest first; the oldest drop off. Revealing or \
+         copying one asks exactly what the current password asks.",
+    ))
+    .into()
+}
+
+fn human_size(n: u64) -> String {
+    const K: f64 = 1024.0;
+    let f = n as f64;
+    if f < K {
+        format!("{n} B")
+    } else if f < K * K {
+        format!("{:.1} KiB", f / K)
+    } else if f < K * K * K {
+        format!("{:.1} MiB", f / K / K)
+    } else {
+        format!("{:.2} GiB", f / K / K / K)
+    }
+}
+
+/// What a correction says a field is, as the item view lists it.
+pub fn correction_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "username" => "Username",
+        "current_password" => "Password",
+        "new_password" => "New password",
+        "otp" => "One-time code",
+        "ignore" => "Don't fill",
+        _ => "Unknown (newer app)",
+    }
+}
+
+/// `"Login" → Username`, or `field 2 → …` without a label.
+pub fn correction_text(label: &str, ordinal: u32, kind: &str) -> String {
+    let at = if label.is_empty() {
+        format!("field {}", ordinal.saturating_add(1))
+    } else {
+        format!("\"{label}\"")
+    };
+    format!("{at} → {}", correction_kind_label(kind))
+}
+
+/// The login's fixed fields (form-fill §10.5), each with Remove…; `None` without any.
+fn corrections_view(s: &State, busy: bool) -> Option<Element<'_, Msg>> {
+    let list = &s.view.field_corrections;
+    if list.is_empty() {
+        return None;
+    }
+    let rows = list
+        .iter()
+        .map(|c| {
+            let line = column![
+                text(
+                    ui::ellipsize(&correction_text(&c.label, c.ordinal, &c.kind), 60).into_owned()
+                )
+                .size(size::BODY)
+                .wrapping(Wrapping::None),
+                ui::caption(c.host.clone()),
+            ];
+            container(
+                row![
+                    container(line).width(Length::Fill).clip(true),
+                    actions(vec![ghost(
+                        "Remove…",
+                        None,
+                        (!busy).then(|| Msg::AskRemoveCorrection(c.id.clone())),
+                    )]),
+                    Space::new().width(0).height(40),
+                ]
+                .spacing(space::S)
+                .align_y(Alignment::Center),
+            )
+            .padding(Padding {
+                top: 4.0,
+                right: 8.0,
+                bottom: 4.0,
+                left: 16.0,
+            })
+            .width(Length::Fill)
+            .into()
+        })
+        .collect();
+    Some(section(
+        "Fixed fields",
+        Some(format!("{}", list.len())),
+        rows_card(rows),
+    ))
+}
+
+fn attachments_view(s: &State, busy: bool) -> Element<'_, Msg> {
+    let n = s.view.attachments.len();
+    let mut c = column![].spacing(10);
+    let mut rows = Vec::new();
+    for a in &s.view.attachments {
+        let mut meta = human_size(a.size);
+        if let Some(m) = &a.mime {
+            meta = format!("{meta} · {m}");
+        }
+        if a.added_ms > 0 {
+            meta = format!("{meta} · added {}", &fmt_time(a.added_ms)[..10]);
+        }
+        let name = row![
+            icons::icon(Icon::Attach, 16.0, color::text_muted()),
+            column![
+                text(ui::ellipsize(&a.name, 60).into_owned())
+                    .size(size::BODY)
+                    .font(pvault_ui::fonts::ui_medium())
+                    .wrapping(Wrapping::None),
+                ui::caption(meta),
+            ]
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let mut r = row![container(name).width(Length::Fill).clip(true)]
+            .spacing(space::S)
+            .align_y(Alignment::Center);
+        r = r.push(actions(vec![
+            ghost(
+                "Save as…",
+                None,
+                (!busy).then(|| Msg::AskSaveAttachment(a.id.clone())),
+            ),
+            ghost(
+                "Remove…",
+                None,
+                (!busy && !s.view.summary.trashed).then(|| Msg::AskRemoveAttachment(a.id.clone())),
+            ),
+        ]));
+        rows.push(
+            container(r.push(Space::new().width(0).height(40)))
+                .padding(Padding {
+                    top: 4.0,
+                    right: 8.0,
+                    bottom: 4.0,
+                    left: 16.0,
+                })
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+    if !rows.is_empty() {
+        c = c.push(rows_card(rows));
+    }
+    if let Some(t) = &s.transfer {
+        let frac = if t.total == 0 {
+            0.0
+        } else {
+            t.done as f32 / t.total as f32
+        };
+        c = c.push(
+            column![
+                ui::caption(format!(
+                    "{} · {} of {}",
+                    t.label,
+                    human_size(t.done),
+                    if t.total == 0 {
+                        "?".into()
+                    } else {
+                        human_size(t.total)
+                    }
+                )),
+                upload_bar(frac),
+            ]
+            .spacing(space::XS),
+        );
+    }
+    match &s.path_ask {
+        Some(ask) => {
+            let (label, value, go) = match ask {
+                PathAsk::Add(p) => ("File to attach (full path)", p, "Attach"),
+                PathAsk::Save(_, p) => (
+                    "Save to (full path; an existing file is not replaced)",
+                    p,
+                    "Save",
+                ),
+            };
+            c = c.push(
+                column![
+                    ui::caption(label),
+                    row![
+                        ui::mono_input(
+                            "/home/you/Documents/file.pdf",
+                            value,
+                            pvault_ui::Field::Normal
+                        )
+                        .id(PATH_INPUT)
+                        .on_input(Msg::Path)
+                        .on_submit(Msg::SubmitPath),
+                        ui::button(
+                            go,
+                            UiKind::Primary,
+                            ButtonSize::Regular,
+                            Some("Enter"),
+                            (!busy).then_some(Msg::SubmitPath)
+                        ),
+                        ui::button(
+                            "Cancel",
+                            UiKind::Secondary,
+                            ButtonSize::Regular,
+                            Some("Esc"),
+                            Some(Msg::Cancel)
+                        ),
+                    ]
+                    .spacing(space::S)
+                    .align_y(Alignment::Center),
+                    ui::caption(
+                        "The daemon reads (or writes) the file as you. Saved files are readable \
+                         by you only (0600)."
+                    ),
+                ]
+                .spacing(space::XS),
+            );
+        }
+        None if !s.view.summary.trashed => {
+            let add = ui::button(
+                "Add file…",
+                UiKind::Secondary,
+                ButtonSize::Regular,
+                None,
+                (!busy).then_some(Msg::AskAddAttachment),
+            );
+            c = c.push(if n == 0 {
+                Element::from(
+                    row![
+                        container(ui::muted("No attachments.")).width(Length::Fill),
+                        add
+                    ]
+                    .align_y(Alignment::Center),
+                )
+            } else {
+                add.into()
+            });
+        }
+        None if n == 0 => c = c.push(ui::muted("No attachments.")),
+        None => {}
+    }
+    section("Attachments", (n > 0).then(|| n.to_string()), c)
+}
+
+/// The attachment upload bar: iced's progress bar (accent on its track) in graphite and Signal, as
+/// before; in Kreatura a square accent bar drawn as cut paper (rules 2 and 4 of the Kreatura look).
+fn upload_bar<'a, M: 'a>(frac: f32) -> Element<'a, M> {
+    if color::current_theme() != pvault_core::theme::Theme::Kreatura {
+        return progress_bar(0.0..=1.0, frac).girth(6).into();
+    }
+    let f = if frac.is_finite() {
+        frac.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let filled = (f * 1000.0).round() as u16;
+    let mut r = iced::widget::row![];
+    if filled > 0 {
+        r = r.push(pvault_ui::kreatura::cut_solid(
+            iced::widget::container(iced::widget::Space::new())
+                .width(Length::FillPortion(filled))
+                .height(6)
+                .style(pvault_ui::style::cut_fill(color::accent(), 0.0)),
+            color::accent(),
+            0.0,
+        ));
+    }
+    if filled < 1000 {
+        r = r.push(
+            iced::widget::Space::new()
+                .width(Length::FillPortion(1000 - filled))
+                .height(6),
+        );
+    }
+    iced::widget::container(r)
+        .width(Length::Fill)
+        .height(6)
+        .style(pvault_ui::style::fill(color::raised(), 0.0))
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::view as view_fn;
+    use super::*;
+    use crate::ipc::ok;
+    use crate::screens::items::list::tests::item;
+    use pvault_native::ipc::{AttachmentView, ErrorCode, FieldView};
+
+    fn view(sensitive: bool) -> ItemView {
+        let mut summary = item("i1", "v1", kinds::LOGIN, "Example");
+        summary.sensitive = sensitive;
+        summary.otp_kind = Some("totp".into());
+        ItemView {
+            summary,
+            fields: vec![
+                FieldView {
+                    id: "f-user".into(),
+                    label: "Username".into(),
+                    kind: kinds::USERNAME.into(),
+                    concealed: false,
+                    value: Some("someone".into()),
+                },
+                FieldView {
+                    id: "f-pw".into(),
+                    label: "Password".into(),
+                    kind: kinds::PASSWORD.into(),
+                    concealed: true,
+                    value: None,
+                },
+                FieldView {
+                    id: "f-otp".into(),
+                    label: "One-time code".into(),
+                    kind: kinds::OTP.into(),
+                    concealed: true,
+                    value: None,
+                },
+            ],
+            attachments: vec![AttachmentView {
+                id: "att1".into(),
+                name: "scan.pdf".into(),
+                size: 2048,
+                mime: None,
+                added_ms: 0,
+            }],
+            field_corrections: Vec::new(),
+        }
+    }
+
+    fn otp_reply(code: &str, remaining: u32) -> Outcome {
+        ok(Reply::Otp {
+            code: SecretField::from_str_copy(code),
+            period_seconds: 30,
+            remaining_seconds: remaining,
+            clear_after_seconds: 45,
+        })
+    }
+
+    #[test]
+    fn urls_show_the_matchers_preview_and_delete_asks_in_a_dialog() {
+        let mut v = view(false);
+        v.summary.url_entries = vec![pvault_native::ipc::UrlEntryView {
+            value: "https://git.example.com".into(),
+            mode: "host".into(),
+            cert_sha256: Vec::new(),
+        }];
+        let mut s = State::new(v, 0);
+        assert_eq!(s.previews.len(), 1);
+        let p = &s.previews[0];
+        assert!(p.iter().any(|(_, m)| *m == Mark::Offered));
+        assert!(p.iter().any(|(_, m)| *m == Mark::NotOffered));
+        let info = Info {
+            vault: "",
+            queue: None,
+            icon: None,
+        };
+        let _: Element<'_, Msg> = overlay(&s, view_fn(&s, info, 0));
+        s.view.summary.trashed = true;
+        update(&mut s, Msg::AskDeleteForever, 0);
+        assert_eq!(s.confirm, Some(Confirm::DeleteForever));
+        let _: Element<'_, Msg> = overlay(&s, view_fn(&s, info, 0));
+    }
+
+    #[test]
+    fn reveal_and_copy_go_through_the_daemon() {
+        let mut s = State::new(view(false), 0);
+        let e = update(&mut s, Msg::Reveal("f-pw".into()), 0);
+        match e.request_list()[..] {
+            [Request::RevealField { item, field }] => {
+                assert_eq!((item.as_str(), field.as_str()), ("i1", "f-pw"));
+            }
+            _ => panic!("{e:?}"),
+        }
+        let m = e
+            .answer(ok(Reply::Secret {
+                value: SecretField::from_str_copy("synthetic-pw"),
+                clear_after_seconds: 45,
+            }))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert_eq!(s.revealed["f-pw"].expose(), "synthetic-pw");
+        update(&mut s, Msg::Hide("f-pw".into()), 0);
+        assert!(s.revealed.is_empty());
+
+        let e = update(&mut s, Msg::Copy("f-pw".into()), 0);
+        assert_eq!(e.requests(), ["copy_field"]);
+        let m = e
+            .answer(ok(Reply::Copy {
+                value: SecretField::from_str_copy("synthetic-pw"),
+                clear_after_seconds: 30,
+            }))
+            .unwrap();
+        let e = update(&mut s, m, 0);
+        assert!(format!("{e:?}").contains("Copy(..)"), "{e:?}");
+        assert!(format!("{e:?}").contains("Password copied"), "{e:?}");
+    }
+
+    #[test]
+    fn a_cancelled_reauth_is_not_an_error() {
+        let mut s = State::new(view(true), 0);
+        let e = update(&mut s, Msg::Reveal("f-pw".into()), 0);
+        let m = e
+            .answer(Err(UiError::with_code(ErrorCode::Cancelled, "no")))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert!(s.error.is_none());
+        assert!(s.revealed.is_empty());
+    }
+
+    #[test]
+    fn totp_counts_down_and_refreshes_unless_sensitive() {
+        let mut s = State::new(view(false), 0);
+        let now = 1_000_000;
+        let e = update(&mut s, Msg::ShowOtp, now);
+        assert_eq!(e.requests(), ["otp"]);
+        let m = e.answer(otp_reply("123456", 12)).unwrap();
+        update(&mut s, m, now);
+        let o = s.otp.as_ref().unwrap();
+        assert_eq!(o.remaining(now), 12);
+        assert_eq!(o.remaining(now + 2_500), 10, "partial seconds round up");
+        assert_eq!(o.remaining(now + 20_000), 0);
+        // Expiry of an old generation does nothing.
+        assert!(
+            update(&mut s, Msg::OtpExpired(0), now)
+                .requests()
+                .is_empty()
+        );
+        let g = s.otp_generation;
+        assert_eq!(
+            update(&mut s, Msg::OtpExpired(g), now + 12_000).requests(),
+            ["otp"]
+        );
+
+        let mut s = State::new(view(true), 0);
+        let m = update(&mut s, Msg::ShowOtp, now)
+            .answer(otp_reply("654321", 3))
+            .unwrap();
+        update(&mut s, m, now);
+        let g = s.otp_generation;
+        assert!(
+            update(&mut s, Msg::OtpExpired(g), now)
+                .requests()
+                .is_empty()
+        );
+        assert!(s.otp.is_none(), "sensitive: no silent re-prompting");
+
+        // Copying the code doesn't show it.
+        let mut s = State::new(view(false), 0);
+        let m = update(&mut s, Msg::CopyOtp, now)
+            .answer(otp_reply("111222", 20))
+            .unwrap();
+        let e = update(&mut s, m, now);
+        assert!(format!("{e:?}").contains("Copy(..)"));
+        assert!(
+            format!("{e:?}").contains("Clears in 45 s"),
+            "the daemon's clipboard time: {e:?}"
+        );
+        assert!(s.otp.is_none());
+    }
+
+    /// Audit run 1, C3: the daemon's rename record shows a notice; "Keep this name" asks the
+    /// daemon to forget it, and the notice goes once it agrees.
+    #[test]
+    fn rename_notice_and_keep_this_name() {
+        let mut s = State::new(view(false), 0);
+        assert!(s.rename.is_none());
+        let notice = RenameNoticeView {
+            before: "Dummy bank".into(),
+            by: "another app".into(),
+        };
+        update(
+            &mut s,
+            Msg::RenameNotice(ok(Reply::RenameNotice(Some(notice.clone())))),
+            0,
+        );
+        assert_eq!(s.rename.as_ref(), Some(&notice));
+        assert_eq!(
+            update(&mut s, Msg::KeepName, 0).requests(),
+            ["acknowledge_rename"]
+        );
+        update(&mut s, Msg::KeptName(ok(Reply::Ok)), 0);
+        assert!(s.rename.is_none());
+        // No record (or an older daemon): no notice.
+        update(&mut s, Msg::RenameNotice(ok(Reply::RenameNotice(None))), 0);
+        assert!(s.rename.is_none());
+    }
+
+    #[test]
+    fn delete_forever_only_from_the_trash_and_after_confirming() {
+        let mut s = State::new(view(false), 0);
+        update(&mut s, Msg::AskDeleteForever, 0);
+        assert!(s.confirm.is_none());
+        s.view.summary.trashed = true;
+        update(&mut s, Msg::AskDeleteForever, 0);
+        let e = update(&mut s, Msg::Confirm, 0);
+        assert_eq!(e.requests(), ["delete_item"]);
+    }
+
+    #[test]
+    fn attachments_add_with_progress_save_and_remove() {
+        let mut s = State::new(view(false), 0);
+        update(&mut s, Msg::AskAddAttachment, 0);
+        update(&mut s, Msg::Path("relative.txt".into()), 0);
+        assert!(update(&mut s, Msg::SubmitPath, 0).requests().is_empty());
+        assert!(s.error.is_some());
+        update(&mut s, Msg::AskAddAttachment, 0);
+        update(&mut s, Msg::Path("/tmp/synthetic.bin".into()), 0);
+        let e = update(&mut s, Msg::SubmitPath, 0);
+        let id = match e.request_list()[..] {
+            [
+                Request::AddAttachment {
+                    path, transfer_id, ..
+                },
+            ] => {
+                assert_eq!(path, "/tmp/synthetic.bin");
+                *transfer_id
+            }
+            _ => panic!("{e:?}"),
+        };
+        update(&mut s, Msg::Progress(id + 99, 5, 10), 0);
+        assert_eq!(
+            s.transfer.as_ref().unwrap().done,
+            0,
+            "other transfers ignored"
+        );
+        update(&mut s, Msg::Progress(id, 5, 10), 0);
+        assert_eq!(s.transfer.as_ref().unwrap().done, 5);
+        let m = e
+            .answer(ok(Reply::ItemSaved {
+                item: "i1".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert!(s.transfer.is_none() && s.busy.is_none());
+
+        update(&mut s, Msg::AskSaveAttachment("att1".into()), 0);
+        assert_eq!(
+            s.path_ask,
+            Some(PathAsk::Save("att1".into(), "~/Downloads/scan.pdf".into()))
+        );
+        let e = update(&mut s, Msg::SubmitPath, 0);
+        match e.request_list()[..] {
+            [
+                Request::SaveAttachment {
+                    attachment, path, ..
+                },
+            ] => {
+                assert_eq!(attachment, "att1");
+                assert!(path.ends_with("/Downloads/scan.pdf") && path.starts_with('/'));
+            }
+            _ => panic!("{e:?}"),
+        }
+        s.busy = None;
+        update(&mut s, Msg::AskRemoveAttachment("att1".into()), 0);
+        assert_eq!(
+            update(&mut s, Msg::Confirm, 0).requests(),
+            ["remove_attachment"]
+        );
+    }
+
+    #[test]
+    fn field_corrections_listed_and_removed() {
+        let mut v = view(false);
+        v.field_corrections = vec![pvault_native::ipc::FieldCorrectionView {
+            id: "Y29ycmVjdGlvbi0wMDAwMQ".into(),
+            kind: "ignore".into(),
+            host: "bank.example.test".into(),
+            label: String::new(),
+            ordinal: 1,
+            created_ms: 0,
+        }];
+        let mut s = State::new(v, 0);
+        assert_eq!(correction_text("", 1, "ignore"), "field 2 → Don't fill");
+        assert_eq!(
+            correction_text("numer klienta", 0, "username"),
+            "\"numer klienta\" → Username"
+        );
+        assert_eq!(correction_kind_label("later"), "Unknown (newer app)");
+        update(
+            &mut s,
+            Msg::AskRemoveCorrection("Y29ycmVjdGlvbi0wMDAwMQ".into()),
+            0,
+        );
+        assert_eq!(
+            update(&mut s, Msg::Confirm, 0).requests(),
+            ["remove_field_correction"]
+        );
+    }
+
+    #[test]
+    fn header_meta_and_tags() {
+        let day = 86_400_000;
+        let now = 100 * day;
+        assert_eq!(edited_ago(now - 20_000, now), "edited just now");
+        assert_eq!(edited_ago(now - 5 * 60_000, now), "edited 5 min ago");
+        assert_eq!(edited_ago(now - 3 * 3_600_000, now), "edited 3 h ago");
+        assert_eq!(edited_ago(now - day - 1, now), "edited yesterday");
+        assert_eq!(edited_ago(now - 3 * day, now), "edited 3 days ago");
+        assert_eq!(edited_ago(0, 1_794_746_096_000), "edited 1970-01-01");
+        let mut it = item("i", "v1", kinds::LOGIN, "Forge");
+        it.updated_ms = now - 3 * day;
+        assert_eq!(meta_line(&it, "", now), "Login · edited 3 days ago");
+        assert_eq!(
+            meta_line(&it, "Work", now),
+            "Login · Work · edited 3 days ago"
+        );
+        assert!(tags::<Msg>(&it).is_none());
+        it.sensitive = true;
+        assert!(tags::<Msg>(&it).is_some());
+    }
+
+    #[test]
+    fn more_menu_closes_on_actions_but_not_on_replies() {
+        let mut s = State::new(view(false), 0);
+        update(&mut s, Msg::ToggleMenu, 0);
+        assert!(s.menu_open);
+        update(&mut s, Msg::Done(Op::Restore, ok(Reply::Ok)), 0);
+        assert!(s.menu_open, "a late reply doesn't close it");
+        let e = update(&mut s, Msg::Trash, 0);
+        assert_eq!(e.requests(), ["trash_item"]);
+        assert!(!s.menu_open);
+        update(&mut s, Msg::ToggleMenu, 0);
+        update(&mut s, Msg::CloseMenu, 0);
+        assert!(!s.menu_open);
+    }
+
+    /// Secrets stay hidden until asked: a fresh pane has nothing revealed and no code shown, and
+    /// the view builds for every field shape (concealed, OTP, notes, custom, URLs, history).
+    #[test]
+    fn secrets_hidden_until_asked() {
+        let mut v = view(true);
+        v.fields.push(FieldView {
+            id: "notes".into(),
+            label: "Notes".into(),
+            kind: "text".into(),
+            concealed: false,
+            value: Some("ąę".into()),
+        });
+        v.fields.push(FieldView {
+            id: "cf:1".into(),
+            label: "PIN".into(),
+            kind: "hidden".into(),
+            concealed: true,
+            value: None,
+        });
+        v.summary.url_entries = vec![pvault_native::ipc::UrlEntryView {
+            value: "https://git.example.com/login".into(),
+            mode: "domain".into(),
+            cert_sha256: vec![],
+        }];
+        v.summary.needs_rotation = true;
+        let mut s = State::new(v, 0);
+        assert!(s.revealed.is_empty() && s.otp.is_none() && s.history_revealed.is_empty());
+        let _: Element<'_, Msg> = super::view(&s, Info::default(), 0);
+        s.menu_open = true;
+        s.history_open = true;
+        s.history = Some(vec![]);
+        let _: Element<'_, Msg> = super::view(&s, Info::default(), 0);
+        let _: Element<'_, Msg> = loading(&s.view.summary, Info::default(), 0);
+    }
+
+    #[test]
+    fn history_loads_once_and_reveals_by_index() {
+        let mut s = State::new(view(false), 0);
+        let e = update(&mut s, Msg::ToggleHistory, 0);
+        assert_eq!(e.requests(), ["password_history"]);
+        let m = e
+            .answer(ok(Reply::PasswordHistory(vec![HistoryEntryView {
+                index: 0,
+                retired_ms: 1,
+                reason: "edited".into(),
+                via: Some("manual".into()),
+            }])))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert_eq!(s.history.as_ref().unwrap().len(), 1);
+        update(&mut s, Msg::ToggleHistory, 0);
+        assert!(
+            update(&mut s, Msg::ToggleHistory, 0).requests().is_empty(),
+            "cached"
+        );
+        let e = update(&mut s, Msg::RevealHistory(0), 0);
+        assert!(matches!(
+            e.request_list()[..],
+            [Request::RevealHistoryPassword { index: 0, .. }]
+        ));
+        // Revealed, then the page is left: nothing stays in clear for the next visit.
+        s.history_revealed
+            .insert(0, SecretInput::new("synthetic".into()));
+        update(&mut s, Msg::ToggleHistory, 0);
+        assert!(s.history_revealed.is_empty());
+    }
+}

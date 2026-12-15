@@ -1,0 +1,11 @@
+{
+  "lang": "en",
+  "description": "Plant-shop cart: quantity number inputs (wrapping 'Qty' labels), a promo-code form, and a one-field 'Estimate shipping: ZIP code' form (postcode id, but a lone field: no identity group).",
+  "fields": {
+    "1": { "type": "other", "label": "Qty" },
+    "2": { "type": "other", "label": "Qty" },
+    "3": { "type": "other", "label": "Promo code" },
+    "4": { "type": "other", "label": "Estimate shipping: ZIP code", "id": "postcode" }
+  },
+  "forms": { "a": "other", "b": "other", "c": "other" }
+}

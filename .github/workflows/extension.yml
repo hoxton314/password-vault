@@ -1,0 +1,160 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# Browser extension gate (Phase 4, extension/README.md): TypeScript lint + unit tests, the dev and prod
+# builds (prod built twice from clean and compared: reproducible output, threat-model.md TM-R43), and
+# the Playwright e2e tests against the real server (ext-harness) in Debian's Chromium. Runs on a
+# GitHub-hosted Linux runner, inside the pinned container; uses no secrets, so it is safe on pull requests.
+#
+# Pinned like ci.yml and wasm.yml: the toolchain from rust-toolchain.toml (install-rust.sh),
+# wasm-bindgen-cli at the exact version in Cargo.lock (build.sh installs it with
+# `cargo install --locked`), Chromium from the Debian release the container image is built on (apt,
+# signature-checked). npm: `npm ci --ignore-scripts` installs exactly extension/package-lock.json and
+# checks every tarball against the lockfile's `integrity` (SHA-512) hash; it never rewrites the
+# lockfile and runs no package install script (review P4B-11a: esbuild's postinstall only verifies and
+# links its platform binary; esbuild's JS API finds `@esbuild/linux-x64` itself, measured with 0.28.2).
+# playwright-core has no install script and downloads no browser here (PVAULT_CHROMIUM).
+# build.sh never runs wasm-opt (deterministic output whatever is installed; binaryen 116, wasm.yml's
+# pin, can't parse the module anyway).
+#
+# Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all** (no `actions/cache`, no
+# `setup-*` caching, no npm cache restore), so a poisoned cache entry can't plant a compiler, a tool,
+# an rlib or a package; every job installs its tools from a verified source, every time (slower,
+# accepted). The action and the image are pinned by commit SHA and image digest, with the tag in a
+# comment. To refresh a pin, see ci.yml.
+# Pinned 2026-11-12, same pins as ci.yml and wasm.yml (keep the three files in step).
+
+name: extension
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: lint, unit tests
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: npm ci
+        working-directory: extension
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: lint (tsc + platform boundary)
+        working-directory: extension
+        run: npm run lint
+
+      - name: unit tests
+        working-directory: extension
+        run: npm run test:unit
+
+  build:
+    name: build dev + prod (reproducible)
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      - name: npm ci
+        working-directory: extension
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build dev
+        working-directory: extension
+        run: ./build.sh dev
+
+      # D38 defence in depth: the extension's WASM (pvault-wasm's default features) holds its own
+      # classes and none of the web viewer's (`WebEnrolment`, `WebLogin`, `WebSession`).
+      - name: Extension WASM has no web viewer class
+        run: crates/pvault-wasm/check-classes.sh extension extension/dist/dev/wasm/pvault_wasm.js
+
+      # Two prod builds from clean must give byte-identical trees (TM-R43). The second one runs from a
+      # copy of the checkout at another path, with a copy of CARGO_HOME at another path and its own
+      # target dir, so a build that embeds a local path (P4A-8 / P4B-7: build.sh remaps them) fails
+      # here instead of only on the owner's independent rebuild. The hashes are logged so a release
+      # can be compared with this run.
+      - name: Build prod twice (two directories), compare
+        working-directory: extension
+        run: |
+          tree_hash() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+          tmp=$(mktemp -d)
+          ./build.sh --allow-placeholder prod
+          tree_hash dist/prod > "$tmp/prod-1.sha256"
+          ws=$(cd .. && pwd)
+          mkdir -p "$tmp/second/checkout" "$tmp/second/cargo-home"
+          (cd "$ws" && tar --exclude=./target --exclude=./extension/dist --exclude=./extension/node_modules -cf - .) | tar -xf - -C "$tmp/second/checkout"
+          cp -a "${CARGO_HOME:-$HOME/.cargo}/." "$tmp/second/cargo-home/"
+          (cd "$tmp/second/checkout/extension" && npm ci --ignore-scripts --no-audit --no-fund &&
+            CARGO_HOME="$tmp/second/cargo-home" CARGO_TARGET_DIR="$tmp/second/target" PATH="$tmp/second/cargo-home/bin:$PATH" ./build.sh --allow-placeholder prod)
+          tree_hash "$tmp/second/checkout/extension/dist/prod" > "$tmp/prod-2.sha256"
+          cat "$tmp/prod-1.sha256"
+          diff -u "$tmp/prod-1.sha256" "$tmp/prod-2.sha256"
+          # The prod manifest names only the deployment profile's host, over https and its paste
+          # socket's wss (D72, api.md §18.6); dev hooks are refused by build.mjs.
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; const { loadProfile } = await import("../scripts/lib/profile.mjs"); const h = loadProfile().host; const m = JSON.parse(readFileSync("./dist/prod/manifest.json", "utf8")); if (JSON.stringify(m.host_permissions) !== JSON.stringify([`https://${h}/*`, `wss://${h}/*`])) process.exit(1)'
+
+  e2e:
+    name: e2e (Playwright, Debian Chromium, real server)
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # Chromium from Debian (bookworm, as the image), not a download. The tests need >= 122 (an
+      # extension page claiming the RP ID of a host it has permission for); bookworm-security tracks
+      # the current stable.
+      - name: Install Chromium
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium
+          chromium --version
+
+      - name: npm ci
+        working-directory: extension
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Test only: the dev server with the fake gate and synthetic account (test-support is a
+      # dev-dependency of pvault-native; ci.yml checks it never reaches a normal edge).
+      - name: Build ext-harness
+        run: cargo build -p pvault-native --example ext-harness --features transport --locked
+
+      - name: Build the WASM (dev)
+        working-directory: extension
+        run: ./build.sh dev
+
+      # run.mjs picks a free API port, rebuilds dist/dev (TS) for it and runs every e2e file.
+      # Playwright adds --headless and --no-sandbox (root in the container); support.ts adds
+      # --disable-dev-shm-usage and --disable-gpu for a system Chromium.
+      - name: e2e
+        working-directory: extension
+        env:
+          PVAULT_CHROMIUM: /usr/bin/chromium
+          PVAULT_EXT_HARNESS: ${{ github.workspace }}/target/debug/examples/ext-harness
+        run: npm run test:e2e

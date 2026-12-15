@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Thistle & Thorn - Delivery details</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#fff;color:#0b0c0c;font-size:16px}
+.top{background:#0b0c0c;color:#fff;padding:12px 30px;font-weight:bold}
+main{width:600px;margin:24px auto}
+h1{font-size:30px;margin:0 0 18px}
+.g{margin-bottom:18px}
+.g label{display:block;font-weight:bold;margin-bottom:4px}
+.g .hint{color:#505a5f;margin-bottom:6px;font-size:15px}
+.g input{height:38px;border:2px solid #0b0c0c;padding:0 8px;box-sizing:border-box;width:100%}
+.g input.w10{width:160px}
+.lk{display:inline-block;margin-left:10px;height:38px;border:0;background:#f3f2f1;padding:0 14px;box-shadow:0 2px 0 #929191}
+button.go{background:#00703c;color:#fff;border:0;padding:10px 18px;font-size:17px;box-shadow:0 2px 0 #002d18}
+</style></head><body>
+<div class="top">Thistle &amp; Thorn Garden Supplies</div>
+<main>
+<h1>Where should we deliver?</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="g"><label for="fullName">Full name</label><input id="fullName" name="fullName" autocomplete="name" data-fx="1"></div>
+<div class="g"><label for="pc">Postcode</label><div class="hint">For example, AB1 2CD</div><input id="pc" name="postcode" class="w10" data-fx="2"><button type="button" class="lk">Find address</button></div>
+<div class="g"><label for="l1">Address line 1</label><input id="l1" name="addressLine1" data-fx="3"></div>
+<div class="g"><label for="l2">Address line 2 (optional)</label><input id="l2" name="addressLine2" data-fx="4"></div>
+<div class="g"><label for="town">Town or city</label><input id="town" name="town" style="width:66%" data-fx="5"></div>
+<div class="g"><label for="county">County (optional)</label><input id="county" name="county" style="width:66%" data-fx="6"></div>
+<div class="g"><label for="mob">Mobile number</label><div class="hint">The courier will text you a one-hour delivery slot.</div><input id="mob" name="mobile" type="tel" style="width:66%" data-fx="7"></div>
+<div class="g"><label for="em">Email address</label><input id="em" name="email" type="email" data-fx="8"></div>
+<button type="submit" class="go">Continue</button>
+</form>
+</main>
+</body></html>

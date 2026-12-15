@@ -1,0 +1,68 @@
+[package]
+name = "pvault-core"
+description = "Shared core: crypto, vault model, URL matching, TOTP, importers, API client."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+# Our code is GPL-3.0-or-later; the embedded Public Suffix List (src/matcher/data/) is MPL-2.0.
+license = "GPL-3.0-or-later AND MPL-2.0"
+rust-version.workspace = true
+# Not a native library: lets build.rs hand the deployment profile's app id to the build scripts of
+# the crates that depend on this one directly (`DEP_PVAULT_PROFILE_APP_ID`, pvault-win's winres.rs).
+links = "pvault_profile"
+
+[features]
+default = []
+# Exposes the deterministic test RNG (`rng::FixedRng`) outside `#[cfg(test)]`, for the vector tests in
+# `tests/` and binding test suites. Release builds must never enable it (crypto.md §12).
+test-vectors = []
+
+[dependencies]
+# crypto.md §1
+argon2.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+chacha20poly1305.workspace = true
+aead-stream.workspace = true
+hpke.workspace = true
+ed25519-dalek.workspace = true
+# passkeys (src/passkey): PKCS#8 private keys and SPKI public keys (data-model §2.4)
+p256 = { workspace = true, features = ["pkcs8"] }
+subtle.workspace = true
+zeroize.workspace = true
+secrecy.workspace = true
+# crypto.md §12: no `wasm_js` here; only pvault-wasm enables it.
+getrandom.workspace = true
+rand_core.workspace = true
+unicode-normalization.workspace = true
+# data model
+ciborium.workspace = true
+serde.workspace = true
+# client wire format (api.md §1.3)
+serde_json.workspace = true
+uuid.workspace = true
+# URL matching
+url.workspace = true
+idna.workspace = true
+publicsuffix.workspace = true
+regex.workspace = true
+# TOTP (RFC 6238 over RFC 2104 HMAC: hmac + sha1 + sha2), base32 / base64url
+sha1.workspace = true
+data-encoding.workspace = true
+# MP strength (D33, D56)
+zxcvbn.workspace = true
+thiserror.workspace = true
+# importers (rotation-agent.md §1): RFC 4180 parsing without allocation of its own
+csv-core.workspace = true
+# item icons (src/icon.rs): untrusted PNG in, a fresh 32×32 PNG out
+png.workspace = true
+
+[dev-dependencies]
+pvault-core = { path = ".", features = ["test-vectors"] }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

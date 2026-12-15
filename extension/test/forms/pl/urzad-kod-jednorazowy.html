@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>e-Urząd – potwierdzenie tożsamości</title>
+<style>
+body{font-family:"Source Sans Pro",Arial,sans-serif;margin:0;background:#fff;color:#1b1b1b}
+.gov{background:#d4213d;height:6px}
+.bar{padding:16px 40px;border-bottom:1px solid #ddd;font-size:22px;font-weight:600}
+main{width:460px;margin:40px auto}
+h1{font-size:26px;margin:0 0 12px}
+p{font-size:15px}
+label{display:block;font-weight:600;margin:18px 0 6px}
+input{width:200px;height:44px;border:2px solid #1b1b1b;padding:0 10px;font-size:20px;letter-spacing:4px}
+.err{color:#b00;font-size:14px;margin-top:6px}
+button{display:block;margin-top:20px;height:46px;padding:0 30px;background:#0052a5;color:#fff;border:0;font-size:16px}
+</style></head><body>
+<div class="gov"></div>
+<div class="bar">e-Urząd</div>
+<main>
+<h1>Potwierdź, że to Ty</h1>
+<p>Na adres <b>j***@example.com</b> wysłaliśmy wiadomość z kodem. Kod jest ważny 10 minut.</p>
+<form data-fx-form="a" action="#" method="post">
+<input type="hidden" name="flowId" value="fake-flow-1" data-fx="2">
+<label for="kj">Kod jednorazowy</label>
+<input id="kj" name="j_password" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" data-fx="1">
+<button type="submit">Potwierdź</button>
+</form>
+<p><a href="#">Nie dostałeś kodu? Wyślij ponownie</a></p>
+</main>
+</body></html>

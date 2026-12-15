@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Hurtownia Papiernik – dane do wysyłki</title>
+<style>
+body{font-family:'Courier New',monospace;background:#fff;margin:0;font-size:14px}
+.w{width:640px;margin:26px auto}
+h2{font-size:18px;border-bottom:2px solid #000;padding-bottom:4px}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:normal;width:220px;padding:6px 8px;background:#f0f0f0;border:1px solid #ccc}
+td{padding:6px 8px;border:1px solid #ccc}
+td input{height:28px;border:1px solid #777;padding:0 5px;width:300px;font-family:inherit}
+td input.k1{width:36px}td input.k2{width:48px}
+button{margin-top:14px;border:2px solid #000;background:#fff;padding:8px 20px;font-family:inherit}
+</style></head><body>
+<div class="w">
+<h2>Dane do wysyłki</h2>
+<form data-fx-form="a" action="#" method="post">
+<table>
+<tr><th>Odbiorca (imię i nazwisko)</th><td><input name="odb" data-fx="1"></td></tr>
+<tr><th>Firma (opcjonalnie)</th><td><input name="firma" data-fx="2"></td></tr>
+<tr><th>Ulica</th><td><input name="ulica" data-fx="3"></td></tr>
+<tr><th>Nr domu / lokalu</th><td><input name="nr" style="width:90px" data-fx="4"></td></tr>
+<tr><th>Kod pocztowy</th><td><input class="k1" name="kp1" maxlength="2" data-fx="5"> - <input class="k2" name="kp2" maxlength="3" data-fx="6"></td></tr>
+<tr><th>Miejscowość</th><td><input name="miejsc" data-fx="7"></td></tr>
+<tr><th>Telefon</th><td><input name="telefon" type="tel" data-fx="8"></td></tr>
+<tr><th>E-mail</th><td><input name="email" type="email" data-fx="9"></td></tr>
+</table>
+<button type="submit">Zapisz i dalej</button>
+</form>
+</div>
+</body></html>

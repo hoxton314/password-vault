@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Dark gym-member login with wrapping <label> elements (text then input inside the label), ASP.NET-style names, and an aria-label 'Wyszukaj' on the identifier field that contradicts its visible label.",
+  "fields": {
+    "1": { "type": "username", "label": "Numer karty klubowej lub e-mail" },
+    "2": { "type": "current_password", "label": "Hasło" }
+  },
+  "forms": { "a": "login" }
+}

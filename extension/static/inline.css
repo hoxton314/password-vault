@@ -1,0 +1,45 @@
+/* Inline suggestions (inline.html; board 14 E-InPage "dropdown"). Raised dark surface, the same on any
+   site; the iframe's border, radius and e1 shadow are drawn by the content script (fill-inline.ts),
+   which also fixes its size: nothing here changes size with what the vault holds. */
+@import url("c2/base.css");
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--raised); }
+#root { display: flex; flex-direction: column; height: 100%; padding: 4px; }
+.inl-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.inl-brand { display: inline-flex; color: var(--text); }
+.inl-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.inl-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.inl-row { min-height: 44px; padding: 0 8px; }
+.inl-row:hover, .inl-row:focus-visible { background: var(--selection); outline-offset: var(--ring-inset, -2px); }
+/* The ring is drawn inside the row, over the selection fill. */
+.inl-row:focus-visible { outline-color: var(--sel-focus); }
+.inl-row:hover .c-row-t, .inl-row:focus-visible .c-row-t, .inl-row:hover .inl-otp-mark, .inl-row:focus-visible .inl-otp-mark { color: var(--sel-text); }
+.inl-row .c-row-t { color: var(--text); }
+.inl-row:hover .c-row-s, .inl-row:focus-visible .c-row-s { color: var(--selection-icon); }
+.inl-otp-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; color: var(--text); }
+.inl-msg { margin: 0; padding: 8px; font-size: 13px; line-height: 18px; }
+.inl-note { margin: 0; padding: 2px 8px 0; min-height: 18px; }
+/* The one-time-code row's countdown ring (no digits; src/inline/index.ts ring()). */
+.inl-ring { flex: 0 0 auto; margin-left: auto; }
+.inl-ring-track { stroke: var(--border); }
+.inl-ring-arc { stroke: var(--accent); transition: stroke-dashoffset var(--base) linear; }
+/* F2 "teach this field" (form-fill.md §10.5): the kinds as a compact grid, an item choice when several
+   logins match. Same fixed iframe size. */
+.inl-fix { flex: 0 0 auto; align-self: flex-start; margin: 2px 8px 0; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.inl-fix:hover, .inl-fix:focus-visible { color: var(--text); }
+.inl-teach-q { margin: 0; padding: 0 8px 4px; font-size: 13px; line-height: 18px; color: var(--text); }
+.inl-teach-item { margin: 0 8px 4px; font-size: 12px; max-width: calc(100% - 16px); }
+.inl-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0 8px; }
+.inl-kind { min-height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: 12px; text-align: left; cursor: pointer; }
+.inl-kind:hover, .inl-kind:focus-visible { background: var(--selection); color: var(--sel-text); }
+/* F3 identities (form-fill.md §11.6): the picker, the preview rows (label → value, skipped rows muted)
+   scrolling inside the fixed iframe, and Fill. */
+.inl-id-bar { display: flex; gap: 4px; padding: 0 8px 4px; }
+.inl-id-bar select { flex: 1 1 0; min-width: 0; font-size: 12px; height: 26px; }
+.inl-id-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0; padding: 0 8px; display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); column-gap: 8px; row-gap: 2px; align-content: start; font-size: 12px; line-height: 16px; }
+.inl-id-rows dt { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inl-id-rows dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.inl-id-rows dd.skip { color: var(--text-muted); font-style: italic; }
+.inl-id-where { margin: 0; padding: 0 8px 2px; font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
+.inl-id-actions { display: flex; gap: 6px; padding: 4px 8px 0; }
+.inl-id-actions .c-btn.sm { height: 28px; }

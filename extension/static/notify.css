@@ -1,0 +1,27 @@
+/* The save/update bar (notify.html; board 14 E-InPage "Save login?" / "Update password?"): a fixed-size
+   raised bubble at the top right of the page. The content script draws its border, radius and e1 shadow
+   and fixes its size (notify/protocol.ts NOTIFY_W × NOTIFY_H). */
+@import url("c2/base.css");
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--raised); }
+.nb { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 13px 14px; overflow: hidden; }
+.nb-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--text); }
+.nb-title svg { flex: 0 0 auto; }
+.nb-text { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.nb-text .c-mono { color: var(--text); }
+.nb-grid { display: grid; grid-template-columns: 70px minmax(0, 1fr); row-gap: 6px; margin: 0; font-size: 13px; line-height: 18px; }
+.nb-grid dt { color: var(--text-muted); }
+.nb-grid dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-mask { letter-spacing: 0.15em; color: var(--text-muted); }
+.nb-actions { display: flex; gap: 6px; margin-top: auto; }
+.nb-actions .c-btn.sm { height: 32px; }
+.nb-actions .c-btn.pri { padding: 0 14px; }
+/* Page-chosen usernames can be long: at most two lines, so the buttons always stay in the fixed box. */
+.nb-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* F3 identity offer (form-fill.md §11.7): the same fixed box; the changes list scrolls inside it. */
+.nb-id-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; }
+.nb-id-line { margin: 0; overflow-wrap: anywhere; color: var(--text-muted); }
+.nb-id-change { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--text); }
+.nb-id-change input { margin: 2px 0 0; flex: 0 0 auto; }
+.nb-id-country { height: 26px; font-size: 12px; }
+.nb.nb-id { gap: 6px; padding: 10px 12px; }

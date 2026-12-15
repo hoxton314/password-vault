@@ -1,0 +1,136 @@
+{
+  "construction": "prelogin-decoy",
+  "spec": "crypto.md \u00a72.4",
+  "version": 1,
+  "source": "gen/prelogin_decoy.py (Python hmac, hashlib, unicodedata)",
+  "vectors": [
+    {
+      "name": "plain",
+      "comment": "lower-case ASCII username",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "alice"
+      },
+      "expected": {
+        "normalized": "616c696365",
+        "hmac": "88e2d00db12de8076dee7440a858be7627f0a84036df7ade5e5b3b2fed2a1d77",
+        "account_id": "88e2d00db12de8076dee7440a858be76",
+        "salt": "27f0a84036df7ade5e5b3b2fed2a1d77",
+        "kdf_params": "0100010000000000030000000127f0a84036df7ade5e5b3b2fed2a1d77"
+      },
+      "error": null
+    },
+    {
+      "name": "upper-case",
+      "comment": "lower-cased before the HMAC: same as 'alice.smith'",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "Alice.Smith"
+      },
+      "expected": {
+        "normalized": "616c6963652e736d697468",
+        "hmac": "b93b60d6b7cc2d77dc624cbba36351e5b0f2c932f91fb9f15ff6a7c51060ddf2",
+        "account_id": "b93b60d6b7cc2d77dc624cbba36351e5",
+        "salt": "b0f2c932f91fb9f15ff6a7c51060ddf2",
+        "kdf_params": "01000100000000000300000001b0f2c932f91fb9f15ff6a7c51060ddf2"
+      },
+      "error": null
+    },
+    {
+      "name": "lower-case-twin",
+      "comment": "the normalised form of the previous vector",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "alice.smith"
+      },
+      "expected": {
+        "normalized": "616c6963652e736d697468",
+        "hmac": "b93b60d6b7cc2d77dc624cbba36351e5b0f2c932f91fb9f15ff6a7c51060ddf2",
+        "account_id": "b93b60d6b7cc2d77dc624cbba36351e5",
+        "salt": "b0f2c932f91fb9f15ff6a7c51060ddf2",
+        "kdf_params": "01000100000000000300000001b0f2c932f91fb9f15ff6a7c51060ddf2"
+      },
+      "error": null
+    },
+    {
+      "name": "other-secret",
+      "comment": "same username, other decoy_secret",
+      "inputs": {
+        "decoy_secret": "d433fa56f0e4213df32bab94dc6ed48d494d3fcd0f6729fdbf47175dee86997c",
+        "username": "alice"
+      },
+      "expected": {
+        "normalized": "616c696365",
+        "hmac": "feac881101b902fad30d7014b5198e8f1a0b35f82bb8113e301be19114e4e83b",
+        "account_id": "feac881101b902fad30d7014b5198e8f",
+        "salt": "1a0b35f82bb8113e301be19114e4e83b",
+        "kdf_params": "010001000000000003000000011a0b35f82bb8113e301be19114e4e83b"
+      },
+      "error": null
+    },
+    {
+      "name": "composed",
+      "comment": "U+00EB, already NFC",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "Zo\u00eb"
+      },
+      "expected": {
+        "normalized": "7a6fc3ab",
+        "hmac": "2ae5c0dc8e2ea439c7c00dcbb61e251cde3cda06b5099a952342ece91becb60d",
+        "account_id": "2ae5c0dc8e2ea439c7c00dcbb61e251c",
+        "salt": "de3cda06b5099a952342ece91becb60d",
+        "kdf_params": "01000100000000000300000001de3cda06b5099a952342ece91becb60d"
+      },
+      "error": null
+    },
+    {
+      "name": "decomposed",
+      "comment": "e + U+0308: NFC makes it equal to 'composed'",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "Zoe\u0308"
+      },
+      "expected": {
+        "normalized": "7a6fc3ab",
+        "hmac": "2ae5c0dc8e2ea439c7c00dcbb61e251cde3cda06b5099a952342ece91becb60d",
+        "account_id": "2ae5c0dc8e2ea439c7c00dcbb61e251c",
+        "salt": "de3cda06b5099a952342ece91becb60d",
+        "kdf_params": "01000100000000000300000001de3cda06b5099a952342ece91becb60d"
+      },
+      "error": null
+    },
+    {
+      "name": "max-length",
+      "comment": "64 characters, every allowed punctuation",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.b_c-a.z9"
+      },
+      "expected": {
+        "normalized": "612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e625f632d612e7a39",
+        "hmac": "59256e2747c4dc8b974fc472c933c3bf8da79ea7d3c518ac7306f8e1258346b2",
+        "account_id": "59256e2747c4dc8b974fc472c933c3bf",
+        "salt": "8da79ea7d3c518ac7306f8e1258346b2",
+        "kdf_params": "010001000000000003000000018da79ea7d3c518ac7306f8e1258346b2"
+      },
+      "error": null
+    },
+    {
+      "name": "one-char-diff",
+      "comment": "differs from 'plain' in the last byte",
+      "inputs": {
+        "decoy_secret": "298bb556e7501439800aa1d3400981d9d1f539aef904aebd24f44fc04461b349",
+        "username": "alicf"
+      },
+      "expected": {
+        "normalized": "616c696366",
+        "hmac": "0f57961f5407756ce55dbc9c9b069c04ec9be82ff7c53a883b41bfaeffdc0e10",
+        "account_id": "0f57961f5407756ce55dbc9c9b069c04",
+        "salt": "ec9be82ff7c53a883b41bfaeffdc0e10",
+        "kdf_params": "01000100000000000300000001ec9be82ff7c53a883b41bfaeffdc0e10"
+      },
+      "error": null
+    }
+  ]
+}

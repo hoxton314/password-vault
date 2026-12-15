@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Government login where the real <label for> elements are sr-only and say 'Pole 1'/'Pole 2', while the visible captions are aria-hidden divs above the inputs; ids/names carry no meaning.",
+  "fields": {
+    "1": { "type": "username", "label": "Nazwa użytkownika lub adres e-mail" },
+    "2": { "type": "current_password", "label": "Hasło" }
+  },
+  "forms": { "a": "login" }
+}

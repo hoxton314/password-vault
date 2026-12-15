@@ -1,0 +1,14 @@
+{
+  "lang": "en",
+  "description": "SMS code split into six single-digit boxes with no per-box labels; only the heading and paragraph explain them",
+  "fields": {
+    "1": { "type": "otp" },
+    "2": { "type": "otp" },
+    "3": { "type": "otp" },
+    "4": { "type": "otp" },
+    "5": { "type": "otp" },
+    "6": { "type": "otp" },
+    "7": { "type": "hidden" }
+  },
+  "forms": { "a": "otp_step" }
+}

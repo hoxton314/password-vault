@@ -1,0 +1,64 @@
+/* Password Vault extension UI, pre-v3 class names. Dark only (D25). The System C v2 tokens, fonts and
+   component classes (c-*) come from c2/base.css (design v3, board 14); this file only keeps the old
+   classes working on those tokens until each screen moves to the c-* classes. */
+@import url("c2/base.css");
+:root {
+  /* Old names, mapped onto C v2 (aliases only; new code uses --sp-*, --r-sm/--r-md, --f-ui/--f-mono). */
+  --space-xs: var(--sp-xs); --space-s: var(--sp-s); --space-m: var(--sp-m); --space-l: var(--sp-l); --space-xl: var(--sp-xl);
+  --radius: var(--r-sm); --radius-card: var(--r-md);
+  --font-ui: var(--f-ui);
+  --font-mono: var(--f-mono);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 var(--font-ui); }
+body.popup { width: 360px; min-height: 120px; }
+body.page #root { max-width: 520px; margin: var(--space-xl) auto; padding: 0 var(--space-l); }
+body.inline { background: var(--surface); }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 var(--space-m); }
+p { margin: 0 0 var(--space-s); }
+.muted { color: var(--text-muted); }
+.small { font-size: 12px; }
+.mono { font-family: var(--font-mono); }
+.danger { color: var(--danger); }
+.safe { color: var(--safe); }
+.bar { display: flex; align-items: center; justify-content: space-between; padding: var(--space-s) var(--space-m); background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 600; }
+main, form.stack, .stack { display: flex; flex-direction: column; gap: var(--space-s); padding: var(--space-m); }
+body.page .stack { padding: 0; }
+.field { display: flex; flex-direction: column; gap: var(--space-xs); color: var(--text-muted); }
+input { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px var(--space-s); min-height: 34px; }
+input:hover { border-color: var(--border-strong); }
+:focus-visible { outline: var(--ring-w, 2px) var(--ring-style, solid) var(--accent); outline-offset: var(--ring-off, 1px); }
+.btn { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 6px var(--space-m); min-height: 34px; cursor: pointer; }
+.btn.small { min-height: 26px; padding: 2px var(--space-s); font-size: 12px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.btn:disabled { color: var(--text-disabled); cursor: default; opacity: .7; }
+.banner { display: flex; gap: var(--space-s); align-items: center; justify-content: space-between; padding: var(--space-s) var(--space-m); border: 1px solid var(--danger); background: var(--on-danger); }
+.items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
+.item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-s); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.item-text { display: flex; flex-direction: column; min-width: 0; }
+.item-text .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-actions { display: flex; gap: var(--space-xs); }
+.row { display: flex; width: 100%; justify-content: space-between; gap: var(--space-s); font: inherit; color: var(--text); background: transparent; border: 0; border-bottom: 1px solid var(--border); padding: var(--space-s); text-align: left; cursor: pointer; }
+.row:hover { background: var(--raised); }
+.fingerprint { font-size: 20px; letter-spacing: .05em; padding: var(--space-m); background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--radius-card); }
+.row-actions { display: flex; gap: var(--space-s); }
+.status { margin: var(--space-xs) 0 0; }
+/* Inline suggestion iframe (fill feature) */
+html:has(body.inline) { height: 100%; overflow: hidden; }
+body.inline { height: 100%; overflow: hidden; font-size: 13px; }
+body.inline #root { display: flex; flex-direction: column; height: 100%; }
+.inline-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-s); padding: var(--space-xs) var(--space-s); border-bottom: 1px solid var(--border); }
+.inline-list { flex: 1; overflow-y: auto; }
+body.inline > #root > p { padding: var(--space-s); }
+.inline-note { padding: 0 var(--space-s); min-height: 1.2em; }
+.row .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Popup fill UI (popup/matches.ts) */
+.section-title { font-size: 12px; font-weight: 600; color: var(--text-muted); margin: var(--space-s) 0 var(--space-xs); text-transform: uppercase; letter-spacing: .04em; }
+.item .reason { flex-basis: 100%; font-size: 12px; color: var(--attention); }
+.sheet { display: flex; flex-direction: column; gap: var(--space-s); padding: var(--space-m); background: var(--raised); border: 1px solid var(--attention); border-radius: var(--radius-card); }
+.sheet .warn { color: var(--attention); }
+.stack > .warn { color: var(--attention); }
+details.siblings summary { cursor: pointer; color: var(--text-muted); }
+.sib { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-s); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
+.sib .item-text { display: flex; flex-direction: column; min-width: 0; }

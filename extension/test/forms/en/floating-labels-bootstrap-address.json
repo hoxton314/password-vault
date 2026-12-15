@@ -1,0 +1,15 @@
+{
+  "lang": "en",
+  "description": "Bootstrap 5 'form-floating' delivery form (input first, label[for] after it, floated over it by CSS; example placeholders): names, Address, 'Apartment, suite, etc.' (street_line2), city, state select, ZIP, phone.",
+  "fields": {
+    "1": { "type": "other", "label": "First name", "id": "name_given" },
+    "2": { "type": "other", "label": "Last name", "id": "name_family" },
+    "3": { "type": "other", "label": "Address", "id": "street_line1" },
+    "4": { "type": "other", "label": "Apartment, suite, etc.", "id": "street_line2" },
+    "5": { "type": "other", "label": "City", "id": "city" },
+    "6": { "type": "other", "label": "State", "id": "region" },
+    "7": { "type": "other", "label": "Zip", "id": "postcode" },
+    "8": { "type": "other", "label": "Phone", "id": "phone" }
+  },
+  "forms": { "a": "address" }
+}

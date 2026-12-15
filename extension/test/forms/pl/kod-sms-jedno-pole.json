@@ -1,0 +1,8 @@
+{
+  "lang": "pl",
+  "description": "Bank SMS authorisation with a single type=password field named/id 'password' whose visible caption to the left is 'Kod SMS nr 3'; it is an OTP, not a password.",
+  "fields": {
+    "1": { "type": "otp", "label": "Kod SMS nr 3" }
+  },
+  "forms": { "a": "otp_step" }
+}

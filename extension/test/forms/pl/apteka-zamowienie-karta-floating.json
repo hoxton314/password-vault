@@ -1,0 +1,44 @@
+{
+  "lang": "pl",
+  "description": "Pharmacy checkout with floating labels: name, street, postcode, city, then card number, 'Data ważności (MM/RR)' and a type=password 'Kod CVV'.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Imię i nazwisko",
+      "id": "name_full"
+    },
+    "2": {
+      "type": "other",
+      "label": "Ulica i numer",
+      "id": "street_line1"
+    },
+    "3": {
+      "type": "other",
+      "label": "Kod pocztowy",
+      "id": "postcode"
+    },
+    "4": {
+      "type": "other",
+      "label": "Miejscowość",
+      "id": "city"
+    },
+    "5": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "6": {
+      "type": "other",
+      "label": "Data ważności",
+      "cc": "cc_exp"
+    },
+    "7": {
+      "type": "other",
+      "label": "Kod CVV",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "address"
+  }
+}

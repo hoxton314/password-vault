@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One autofill dropdown row (M-Android "Autofill · dropdown"), inflated by the system through
+     RemoteViews, in Kreatura: autofill_dataset.xml with IBM Plex Mono for the title and sub-line
+     (RemoteViews can't set a typeface). The popup around the rows is drawn by Android and can't be
+     styled. PvaultAutofillService sets the theme's colours (DropdownColors) on every row. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/autofill_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="56dp"
+    android:background="@drawable/autofill_row_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <ImageView
+        android:id="@+id/autofill_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="12dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_key_mark" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/autofill_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="@font/ibm_plex_mono_medium"
+            android:maxLines="1"
+            android:textColor="#FFECEEF2"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/autofill_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="@font/ibm_plex_mono_regular"
+            android:maxLines="1"
+            android:textColor="#FFA7AEBA"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

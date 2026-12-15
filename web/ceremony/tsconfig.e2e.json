@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "lib": ["ES2023", "DOM"],
+    "noEmit": false,
+    "outDir": "build/e2e",
+    "rootDir": "."
+  },
+  "include": ["e2e/**/*.ts"]
+}

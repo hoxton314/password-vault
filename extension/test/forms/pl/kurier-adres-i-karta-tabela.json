@@ -1,0 +1,44 @@
+{
+  "lang": "pl",
+  "description": "Courier order in a table: pick-up address rows, then 'Nr karty', 'Ważność (MM/RR)' and 'CVC' rows.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Imię i nazwisko",
+      "id": "name_full"
+    },
+    "2": {
+      "type": "other",
+      "label": "Ulica, nr domu/lokalu",
+      "id": "street_line1"
+    },
+    "3": {
+      "type": "other",
+      "label": "Kod pocztowy",
+      "id": "postcode"
+    },
+    "4": {
+      "type": "other",
+      "label": "Miasto",
+      "id": "city"
+    },
+    "5": {
+      "type": "other",
+      "label": "Nr karty",
+      "cc": "cc_number"
+    },
+    "6": {
+      "type": "other",
+      "label": "Ważność",
+      "cc": "cc_exp"
+    },
+    "7": {
+      "type": "other",
+      "label": "CVC",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "address"
+  }
+}

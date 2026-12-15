@@ -1,0 +1,4 @@
+# keys_gen.py (bundle.json, hpke.json). Versions used for the committed vectors (2026-11-12).
+cryptography==50.0.2
+kyber-py==1.2.0
+PyNaCl==1.6.2

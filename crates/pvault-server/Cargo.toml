@@ -1,0 +1,76 @@
+[package]
+name = "pvault-server"
+description = "API server; also serves the static web app."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Test doubles (fake whois source, manual clock, seeded RNG) for the integration tests in `tests/` and
+# for nothing else. Release builds never enable it (same rule as pvault-core's `test-vectors`).
+test-support = []
+
+[dependencies]
+pvault-core.workspace = true
+pvault-whois = { path = "../pvault-whois" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+axum = { workspace = true, features = ["tokio", "http1", "matched-path", "query"] }
+hyper = { workspace = true, features = ["http1", "client"] }
+hyper-util = { workspace = true, features = ["tokio", "client-legacy", "http1"] }
+hyper-rustls.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+tower = { workspace = true }
+tower-http = { workspace = true, features = ["catch-panic"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+toml.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+webauthn-rs.workspace = true
+tokio-tungstenite.workspace = true
+futures-core.workspace = true
+futures-sink.workspace = true
+# FIDO metadata (api.md §20.2) and TPM EK chains (crypto §26.11): X.509 chains, CRLs, RSA/ECDSA
+# verification. Both are already in the tree through webauthn-rs-core (crypto-glue 0.2.2, x509-cert
+# 0.3.0), so they add no crate; crypto-glue is the code webauthn-rs verifies attestation chains with.
+crypto-glue.workspace = true
+x509-ocsp.workspace = true
+cfb-mode.workspace = true
+kbkdf.workspace = true
+aes.workspace = true
+hmac.workspace = true
+sha1 = { workspace = true, features = ["oid"] }
+p256 = { workspace = true, features = ["ecdh"] }
+rand_core.workspace = true
+x509-cert = { workspace = true }
+ciborium.workspace = true
+data-encoding.workspace = true
+
+[dev-dependencies]
+# The real-BLOB fixture is gzipped (tests only; already in the tree, MIT/Apache).
+flate2 = "=1.1.9"
+pvault-server = { path = ".", features = ["test-support"] }
+pvault-whois = { path = "../pvault-whois", features = ["test-support"] }
+tower = { workspace = true, features = ["util"] }
+tempfile.workspace = true
+serde_json.workspace = true
+# The synthetic WebAuthn authenticator of tests/signup_webauthn_support (test-only attestation CA,
+# P-256 credential keys, CBOR attestation objects). p256 also signs the P-256 device keys
+# (iOS/Android/TPM `DeviceSignKP`) in the auth integration tests.
+x509-cert.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+ciborium.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

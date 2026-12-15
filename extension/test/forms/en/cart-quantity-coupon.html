@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Fernhill Plant Co. - Your cart</title>
+<style>
+body{font-family:'Gill Sans',Arial,sans-serif;margin:0;background:#fff;font-size:15px}
+.w{width:780px;margin:24px auto}
+.item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e5e5;padding:12px 0}
+.item input{width:56px;height:30px;text-align:center}
+.side{display:flex;gap:30px;margin-top:20px}
+.box{flex:1;background:#f4f8f1;padding:14px 16px}
+.box label{display:block;font-size:13px;margin-bottom:4px}
+.box input{height:32px;width:170px;padding:0 6px}
+.box button{height:34px;background:#3a5a40;color:#fff;border:0;padding:0 14px}
+</style></head><body>
+<div class="w">
+<h1>Your cart</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="item"><span>Monstera, 6" pot</span><label>Qty <input type="number" name="items[0][qty]" min="1" data-fx="1"></label></div>
+<div class="item"><span>Terracotta saucer</span><label>Qty <input type="number" name="items[1][qty]" min="1" data-fx="2"></label></div>
+</form>
+<div class="side">
+<form data-fx-form="b" class="box" action="#" method="post"><label for="promo">Promo code</label><input id="promo" name="promo" data-fx="3"> <button>Apply</button></form>
+<form data-fx-form="c" class="box" action="#" method="get"><label for="est">Estimate shipping: ZIP code</label><input id="est" name="zip" inputmode="numeric" data-fx="4"> <button>Estimate</button></form>
+</div>
+</div>
+</body></html>

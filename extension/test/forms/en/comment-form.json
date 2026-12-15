@@ -1,0 +1,12 @@
+{
+  "lang": "en",
+  "description": "Blog comment form (comment, name, e-mail, website) with a display:none honeypot; e-mail here is not a login identifier",
+  "fields": {
+    "1": { "type": "other", "label": "Comment *" },
+    "2": { "type": "other", "label": "Name *", "id": "name_full" },
+    "3": { "type": "other", "label": "Email *", "id": "email" },
+    "4": { "type": "other", "label": "Website" },
+    "5": { "type": "hidden" }
+  },
+  "forms": { "a": "other" }
+}

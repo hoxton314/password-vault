@@ -1,0 +1,20 @@
+{
+  "lang": "en",
+  "description": "Gift-card redemption: gift card number with a grouped placeholder and a PIN; not a payment card.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Gift card number"
+    },
+    "2": {
+      "type": "other",
+      "label": "PIN",
+      "accept": [
+        "otp"
+      ]
+    }
+  },
+  "forms": {
+    "a": "other"
+  }
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Quillfeather Hosting - Billing details</title>
+<style>
+body{font-family:Tahoma,Arial,sans-serif;margin:0;background:#eef0f3;font-size:13px}
+.panel{width:620px;margin:26px auto;background:#fff;border:1px solid #c7ccd4}
+.panel h3{margin:0;padding:10px 14px;background:#dfe4ea;border-bottom:1px solid #c7ccd4;font-size:14px}
+table{width:100%;border-collapse:collapse}
+td{padding:7px 12px;border-bottom:1px solid #eef0f3}
+td.lbl{width:180px;text-align:right;color:#444}
+td input,td select{width:280px;height:28px;border:1px solid #a9b1bc;padding:0 6px}
+.ft{padding:12px 14px;text-align:right}
+button{background:#2f6db5;color:#fff;border:0;padding:8px 20px}
+</style></head><body>
+<div class="panel">
+<h3>Billing details</h3>
+<form data-fx-form="a" action="#" method="post">
+<table>
+<tr><td class="lbl">Name:</td><td><input name="ctl00$Billing$txtName" data-fx="1"></td></tr>
+<tr><td class="lbl">Organization:</td><td><input name="ctl00$Billing$txtOrg" data-fx="2"></td></tr>
+<tr><td class="lbl">Street:</td><td><input name="ctl00$Billing$txtStreet" data-fx="3"></td></tr>
+<tr><td class="lbl">City:</td><td><input name="ctl00$Billing$txtCity" data-fx="4"></td></tr>
+<tr><td class="lbl">State / County:</td><td><input name="ctl00$Billing$txtRegion" data-fx="5"></td></tr>
+<tr><td class="lbl">Postal code:</td><td><input name="ctl00$Billing$txtPostal" style="width:110px" data-fx="6"></td></tr>
+<tr><td class="lbl">Country:</td><td><select name="ctl00$Billing$ddlCountry" data-fx="7"><option value="GB">United Kingdom</option><option value="IE">Ireland</option><option value="PL">Poland</option><option value="US">United States</option><option value="NL">Netherlands</option></select></td></tr>
+<tr><td class="lbl">Telephone:</td><td><input name="ctl00$Billing$txtTel" data-fx="8"></td></tr>
+<tr><td class="lbl">VAT number (EU businesses):</td><td><input name="ctl00$Billing$txtVat" data-fx="9"></td></tr>
+</table>
+<div class="ft"><button type="submit">Save billing details</button></div>
+</form>
+</div>
+</body></html>

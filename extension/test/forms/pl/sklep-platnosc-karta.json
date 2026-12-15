@@ -1,0 +1,32 @@
+{
+  "lang": "pl",
+  "description": "Card-only payment form: number, holder ('Imię i nazwisko na karcie'), expiry as month + year selects under one caption, CVV/CVC.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "2": {
+      "type": "other",
+      "label": "Imię i nazwisko na karcie",
+      "cc": "cc_name"
+    },
+    "3": {
+      "type": "other",
+      "cc": "cc_exp_month"
+    },
+    "4": {
+      "type": "other",
+      "cc": "cc_exp_year"
+    },
+    "5": {
+      "type": "other",
+      "label": "Kod CVV/CVC",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

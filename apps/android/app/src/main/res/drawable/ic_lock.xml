@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- System C v2 "lock" icon (crates/pvault-ui/src/icons.rs), text-muted stroke. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:pathData="M4.25,9h11.5v8.25H4.25ZM6.75,9V6.25a3.25,3.25 0,0 1,6.5 0V9"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FFA7AEBA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

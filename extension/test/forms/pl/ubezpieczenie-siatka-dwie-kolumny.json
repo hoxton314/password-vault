@@ -1,0 +1,18 @@
+{
+  "lang": "pl",
+  "description": "Home-insurance application in a two-column CSS grid (label[for] above, opaque names u1..u11): names, PESEL, text birth date 'DD.MM.RRRR', single address line, postcode, city, województwo select, e-mail, phone, and flat area in m² (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "3": { "type": "other", "label": "PESEL", "id": "national_id" },
+    "4": { "type": "other", "label": "Data urodzenia", "id": "birth_date" },
+    "5": { "type": "other", "label": "Adres zamieszkania (ulica i numer)", "id": "street_line1" },
+    "6": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "7": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "8": { "type": "other", "label": "Województwo", "id": "region" },
+    "9": { "type": "other", "label": "Adres e-mail", "id": "email" },
+    "10": { "type": "other", "label": "Telefon", "id": "phone" },
+    "11": { "type": "other", "label": "Powierzchnia mieszkania (m²)" }
+  },
+  "forms": { "a": "address" }
+}

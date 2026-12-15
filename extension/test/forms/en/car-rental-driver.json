@@ -1,0 +1,14 @@
+{
+  "lang": "en",
+  "description": "Car-rental driver form, label[for] to the left: full name, text birth date with 'MM/DD/YYYY' placeholder, driver's license number (licence_no), license-issuing country select (not an address country: id none, accepted as country), e-mail, cell phone, flight number (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Driver's full name", "id": "name_full" },
+    "2": { "type": "other", "label": "Date of birth", "id": "birth_date" },
+    "3": { "type": "other", "label": "Driver's license number", "id": "licence_no" },
+    "4": { "type": "other", "label": "License issued in", "id_accept": ["country"] },
+    "5": { "type": "other", "label": "Email", "id": "email" },
+    "6": { "type": "other", "label": "Cell phone", "id": "phone" },
+    "7": { "type": "other", "label": "Flight number (optional)" }
+  },
+  "forms": { "a": "address" }
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Sklep Kolibra – zamówienie</title>
+<style>
+body{font-family:Helvetica,Arial,sans-serif;margin:0;background:#fafafa;color:#222;font-size:14px}
+header{background:#1f8a70;color:#fff;padding:12px 30px;font-size:18px;font-weight:bold}
+.page{display:flex;gap:30px;width:900px;margin:20px auto}
+.main{flex:2}.side{flex:1}
+fieldset{border:1px solid #ddd;background:#fff;margin:0 0 16px;padding:12px 16px}
+legend{font-weight:bold;padding:0 6px}
+.g{display:flex;gap:10px}
+.f{flex:1;margin-bottom:10px}
+.f>div{font-size:12px;margin-bottom:4px;color:#444}
+input[type=text],input[type=email],input[type=password],input[type=tel]{width:100%;box-sizing:border-box;height:34px;border:1px solid #bbb;padding:0 8px}
+.opt{display:none}
+#acc:checked~.opt{display:block}
+.side .box{background:#fff;border:1px solid #ddd;padding:12px 16px;margin-bottom:16px}
+button{background:#1f8a70;color:#fff;border:0;height:38px;padding:0 18px}
+</style></head><body>
+<header>Sklep Kolibra</header>
+<div class="page">
+<form data-fx-form="a" class="main" action="#" method="post">
+<fieldset><legend>Kontakt</legend>
+<div class="f"><div>E-mail</div><input type="email" name="billing_email" data-fx="1"></div>
+<input type="checkbox" id="acc" name="createaccount" checked> <label for="acc">Utwórz konto (opcjonalnie)</label>
+<div class="opt f" style="margin-top:8px"><div>Hasło do nowego konta</div><input type="password" name="account_password" data-fx="2"></div>
+</fieldset>
+<fieldset><legend>Adres dostawy</legend>
+<div class="g"><div class="f"><div>Imię</div><input type="text" name="billing_first_name" data-fx="3"></div>
+<div class="f"><div>Nazwisko</div><input type="text" name="billing_last_name" data-fx="4"></div></div>
+<div class="f"><div>Ulica i numer</div><input type="text" name="billing_address_1" data-fx="5"></div>
+<div class="g"><div class="f" style="flex:0 0 120px"><div>Kod pocztowy</div><input type="text" name="billing_postcode" placeholder="00-000" data-fx="6"></div>
+<div class="f"><div>Miejscowość</div><input type="text" name="billing_city" data-fx="7"></div></div>
+<div class="f"><div>Telefon</div><input type="tel" name="billing_phone" data-fx="8"></div>
+</fieldset>
+<fieldset><legend>Płatność kartą</legend>
+<div class="f"><div>Numer karty</div><input type="text" name="cc_number" inputmode="numeric" autocomplete="cc-number" data-fx="9"></div>
+<div class="g"><div class="f"><div>Data ważności</div><input type="text" name="cc_exp" placeholder="MM/RR" autocomplete="cc-exp" data-fx="10"></div>
+<div class="f"><div>CVV</div><input type="password" name="cc_cvv" maxlength="4" inputmode="numeric" autocomplete="cc-csc" data-fx="11"></div></div>
+</fieldset>
+<button type="submit">Kupuję i płacę</button>
+</form>
+<div class="side">
+<div class="box"><b>Masz już konto?</b> <a href="#">Zaloguj się</a></div>
+<form data-fx-form="b" class="box" action="#">
+<div style="margin-bottom:6px">Kod rabatowy</div>
+<div class="g"><input type="text" name="coupon_code" data-fx="12"><button type="submit">Zastosuj</button></div>
+</form>
+</div>
+</div>
+</body></html>

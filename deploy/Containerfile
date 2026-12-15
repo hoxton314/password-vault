@@ -1,0 +1,110 @@
+# password-vault server image (PLAN §5, api.md §1.1). Built on the server by deploy/setup.sh from a
+# `git archive` of one commit and tagged `localhost/password-vault:<commit sha>`; the systemd unit
+# names that exact tag (pinned images only, never a floating tag).
+#
+#   podman build -f deploy/Containerfile --build-arg GIT_SHA=<sha> -t localhost/password-vault:<sha> <ctx>
+#
+# Supply chain (threat-model TM-R30): the base image is pinned by digest (dated tag in the comment);
+# the Rust toolchain comes from rust-toolchain.toml via .github/scripts/install-rust.sh, which pins
+# rustup-init by SHA-256 (same script as CI); crates are fetched with --locked against Cargo.lock's
+# checksums. No build cache is mounted. To refresh the base pin:
+#   T=$(curl -s 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/debian:pull' | jq -r .token)
+#   curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+#     https://registry-1.docker.io/v2/library/debian/manifests/trixie-YYYYMMDD-slim | grep -i docker-content-digest
+# Pinned 2026-11-13: debian:trixie-20261104-slim. Both stages use the same base, so the binaries'
+# glibc matches the runtime and the host (the host should be Debian 13 "trixie" too: pvault-whois is
+# copied out of this image and runs natively).
+
+ARG BASE=docker.io/library/debian:trixie-20261104-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+# The static web app's build stage (api.md §1.10): the Node 20 image pinned by digest, the same pin as
+# .github/workflows/extension.yml and ceremony.yml (node:20-bookworm, pinned 2026-11-12; keep them in
+# step). Nothing from this stage but the built files reaches the runtime image.
+ARG NODE=docker.io/library/node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+
+# The web viewer's WASM core (crates/pvault-wasm, web/viewer/build-wasm.sh, `--no-default-features
+# --features web`): the same Rust toolchain as the server (install-rust.sh, rust-toolchain.toml with
+# wasm32-unknown-unknown), wasm-bindgen-cli at the exact version in Cargo.lock (`cargo install
+# --locked`), `--remap-path-prefix` for every local path (as extension/build.sh), no wasm-opt. What is
+# checked: CI's viewer job builds it twice, from two checkout paths with two target dirs, and compares
+# the outputs (reproducible on one toolchain), and logs the built page's file hashes (the WASM's name
+# carries its content hash). Nothing compares this stage's output with CI's automatically; compare the
+# image's /usr/share/pvault/web with that log by hand.
+FROM ${BASE} AS wasm
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+ENV CI=true CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0 PATH=/root/.cargo/bin:$PATH
+RUN sh .github/scripts/install-rust.sh
+RUN sh web/viewer/build-wasm.sh /out/wasm
+
+# The static web app (api.md §1.10): the /ceremony page (web/ceremony, api.md §4.5) and the web viewer
+# at / (web/viewer, D38, api.md §4.16). `npm ci --ignore-scripts` installs exactly each committed
+# package-lock.json, checking every tarball against its SHA-512 `integrity`, and runs no install
+# script; both build.mjs are reproducible (same sources + versions → byte-identical files, TM-R43).
+# Only the lockfiles, the build scripts and src/ are copied, so a working tree's node_modules or dist
+# never leaks in. Cargo.toml: the builds read the workspace version for `Pvault-Client: web/<version>`.
+# web/shared holds the System C tokens, the @font-face rules and the shared build helpers; the fonts
+# themselves (TTF + OFL texts) come from crates/pvault-ui/fonts, hashed into assets/fonts/. The two
+# pages build into separate directories, then merge into /out/web (their assets/fonts/ files are the
+# same bytes under the same names: misc_static.rs `serves_both_pages_from_one_merged_dir` checks that,
+# and that both pages are served correctly from the merged directory).
+FROM ${NODE} AS web
+WORKDIR /src
+COPY Cargo.toml ./Cargo.toml
+COPY web/ceremony/package.json web/ceremony/package-lock.json web/ceremony/
+RUN cd web/ceremony && npm ci --ignore-scripts --no-audit --no-fund
+COPY web/viewer/package.json web/viewer/package-lock.json web/viewer/
+RUN cd web/viewer && npm ci --ignore-scripts --no-audit --no-fund
+COPY web/shared web/shared/
+COPY crates/pvault-ui/fonts crates/pvault-ui/fonts/
+COPY web/ceremony/build.mjs web/ceremony/
+COPY web/ceremony/src web/ceremony/src/
+COPY web/viewer/build.mjs web/viewer/
+COPY web/viewer/scripts/bundle-checks.mjs web/viewer/scripts/
+COPY web/viewer/src web/viewer/src/
+COPY --from=wasm /out/wasm /out/wasm/
+RUN cd web/ceremony && node build.mjs --out /out/ceremony \
+ && cd ../viewer && node build.mjs --wasm /out/wasm --out /out/viewer \
+ && mkdir -p /out/web \
+ && cp -R /out/ceremony/. /out/web/ \
+ && cp -R /out/viewer/. /out/web/
+
+FROM ${BASE} AS build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+# install-rust.sh refuses to run outside CI because it deletes ~/.rustup and ~/.cargo; in this fresh
+# build stage both are empty, so CI=true is accurate enough.
+ENV CI=true CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0 PATH=/root/.cargo/bin:$PATH
+RUN sh .github/scripts/install-rust.sh
+# crypto.md §12: no test-only feature may reach a shipped binary.
+RUN cargo build --release --locked -p pvault-server -p pvault-whois -p pvault-admin \
+ && ! cargo tree -p pvault-server -p pvault-whois -p pvault-admin -e normal,features --locked \
+      | grep -E 'feature "(test-vectors|test-support)"'
+
+FROM ${BASE}
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="password-vault server" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+# No ca-certificates: the server's outbound HTTPS (HIBP proxy, Pushover; api.md §7.1, §7.2) is rustls
+# with the webpki root set compiled into the binary (hyper-rustls `webpki-roots`), so the image needs
+# no CA bundle and no package at all (the build stage still uses one, for curl).
+RUN mkdir -p /usr/share/pvault/web /data
+COPY --from=build /src/target/release/pvault-server /usr/local/bin/pvault-server
+# Not run in the container: deploy/setup.sh copies both to the host (/usr/local/libexec/), so the shim
+# and the deploy helper (D59) always come from the same commit as the server.
+COPY --from=build /src/target/release/pvault-whois /usr/local/libexec/pvault-whois
+COPY --from=build /src/target/release/pvault-admin /usr/local/libexec/pvault-admin
+# The static web app (api.md §1.10), served from `outbound.static_dir` (default /usr/share/pvault/web):
+# the web viewer at / (index.html + assets/viewer.<hash>.{js,css} + assets/pvault_wasm_bg.<hash>.wasm)
+# and the /ceremony page (ceremony.html + assets/ceremony.<hash>.{js,css}), with their hashed fonts.
+# No bundle-manifest.json (the owner's signed file, TM-R7; never generated here).
+COPY --from=web /out/web/ /usr/share/pvault/web/
+# The unit always passes --user <pvault uid>:<pvault gid>; this default only keeps a bare
+# `podman run` of the image from running as root (the server refuses root anyway).
+USER 65534:65534
+ENTRYPOINT ["/usr/local/bin/pvault-server", "--config", "/etc/password-vault/server.toml"]

@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Call-back request: combined name, phone split into a '+48' calling-code select (aria-label) and a 9-digit number input, city, and a call-time select (id none); a lead form, intent other.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko", "id": "name_full" },
+    "2": { "type": "other", "label": "Numer kierunkowy kraju", "id": "phone_cc" },
+    "3": { "type": "other", "label": "Numer telefonu", "id": "phone_national" },
+    "4": { "type": "other", "label": "Miejscowość montażu", "id": "city" },
+    "5": { "type": "other", "label": "Kiedy dzwonić?" }
+  },
+  "forms": { "a": "other" }
+}

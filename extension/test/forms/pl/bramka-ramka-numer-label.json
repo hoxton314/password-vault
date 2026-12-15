@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "A Polish gateway's card-number iframe with a visible label inside the frame and no placeholder.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Numer karty płatniczej",
+      "cc": "cc_number"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

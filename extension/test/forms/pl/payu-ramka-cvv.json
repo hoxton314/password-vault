@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "PayU-style iframe holding only the CVV.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

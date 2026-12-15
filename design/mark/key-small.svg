@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Password Vault key mark, small cut, used at 22 px and below: margin 5 -> 1, hole 11 -> 16, deeper cuts. One closed path at 45 degrees, even-odd, 64-unit grid.
+     Source: Claude Design artifact "Password Vault · system C v2" (2026-11-16), "C v2 · Mark". -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path fill="currentColor" fill-rule="evenodd" d="M12.64 1.0A13.02 13.02 0 0 1 31.05 1.0L38.28 8.23A3.32 3.32 0 0 1 38.28 12.93L35.46 15.74A1.99 1.99 0 0 0 35.46 18.56L62.56 45.66A1.59 1.59 0 0 1 63.0 47.1L60.56 59.31A1.59 1.59 0 0 1 59.31 60.56L47.1 63.0A1.59 1.59 0 0 1 45.66 62.56L44.31 61.21A1.06 1.06 0 0 1 44.02 60.27L45.98 49.66A1.06 1.06 0 0 0 44.74 48.42L34.14 50.39A1.06 1.06 0 0 1 33.19 50.09L31.63 48.53A1.06 1.06 0 0 1 31.33 47.6L32.87 38.34A1.06 1.06 0 0 0 31.65 37.12L22.39 38.66A1.06 1.06 0 0 1 21.46 38.36L18.56 35.46A1.99 1.99 0 0 0 15.74 35.46L12.93 38.28A3.32 3.32 0 0 1 8.23 38.28L1.0 31.05A13.02 13.02 0 0 1 1.0 12.64ZM22.32 22.32A7.97 7.97 0 1 0 11.05 11.05A7.97 7.97 0 1 0 22.32 22.32Z"/>
+</svg>

@@ -1,0 +1,182 @@
+# cargo-deny policy (crypto.md §1, CR-15). Run: cargo deny check
+# CI runs it on every push and pull request (.github/workflows/ci.yml).
+
+[graph]
+# Every platform a client can ship on (crypto.md §12): Linux (server, daemon, CLI, desktop), the
+# browser (wasm32), iOS/macOS, Android, Windows.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "wasm32-unknown-unknown",
+    "aarch64-apple-ios",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+# Optional client features whose trees must be checked too (they are off in the default build).
+# pvault-native/tpm: tss-esapi (crypto §8.1, §8.3).
+# pvault-native/ctap: fido2-rs -> libfido2-sys (bindgen), openssl (client-platforms OPEN B-3).
+# pvault-ffi/bindgen: the `uniffi-bindgen` tool (build time only); pvault-ffi/dev-server: dev builds.
+features = ["pvault-native/tpm", "pvault-native/ctap", "pvault-ffi/bindgen", "pvault-ffi/dev-server"]
+
+[advisories]
+# RustSec advisory DB. Unmaintained / unsound / yanked are all errors; an exception needs an
+# `ignore` entry with the advisory id and a reason.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # pvault-core (D56): chrono is pulled only by zxcvbn 3.1.1 (MP-strength estimator, date-pattern
+    # matching on the typed candidate password; local input only, no parsing of untrusted remote data).
+    # The advisory is "unmaintained", not a vulnerability. Drop when zxcvbn moves off chrono (or swap
+    # the estimator); re-check at every zxcvbn upgrade. Added 2026-11-17.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, via zxcvbn (D56): local MP-strength input only" },
+    # D57 (webauthn-rs, pvault-server only). rsa 0.10.0-rc.19 is pulled by crypto-glue 0.2.2
+    # (webauthn-rs-core 0.6.2), which needs the rc series' `sha2` feature, so it can't move to 0.10.0.
+    # The advisory is about private-key operations; webauthn-rs only verifies RS256 attestation
+    # signatures (public key, `RS256VerifyingKey`), and the rc series already uses crypto-bigint 0.7.
+    # Evidence: docs/spec/research/webauthn-spike.md §1.2. Drop when crypto-glue moves to rsa >= 0.10.0;
+    # re-check at every webauthn-rs upgrade.
+    # IP-2 (D84 GAP-ATT-3c, crypto §26.11): the server's TPM MakeCredential also uses this rsa, for
+    # one public-key operation only: RSA-OAEP *encryption* of the seed to an RSA EK (label
+    # "IDENTITY\0"). No private key is ever held or used (the EK's private half never leaves the TPM),
+    # so the Marvin timing attack on decryption/signing doesn't apply. The MDS JWS and TPM/Android
+    # chain checks are RS256/RS384 verification (public key) as above.
+    { id = "RUSTSEC-2023-0071", reason = "rsa via webauthn-rs: public-key ops only (verification; TPM MakeCredential OAEP encryption, D84)" },
+    # pvault-desktop only (iced 0.14, D9). `paste` is a proc-macro of `metal` (wgpu-hal's macOS
+    # backend): build-time only and not in the Linux build. Drop when wgpu-hal/metal move off it.
+    { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro via wgpu-hal -> metal (macOS), pvault-desktop only" },
+    # pvault-desktop and pvault-picker (both iced): ttf-parser via cosmic-text/fontdb parses the
+    # fonts fontconfig lists, which includes ~/.local/share/fonts. Same-uid code can write there,
+    # so a hostile font is possible, but such code already has easier paths (review P3B-17, C-1).
+    # No font comes from the network or the vault. Re-check at every iced upgrade (cosmic-text is
+    # moving to skrifa).
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser via iced/cosmic-text in pvault-desktop and pvault-picker: fonts from fontconfig dirs (incl. user-writable ~/.local/share/fonts), none from network or vault" },
+    # pvault-ffi's `uniffi-bindgen` bin only (feature `bindgen`, a build-time tool that writes the
+    # Swift/Kotlin bindings; never in the app libraries): basic-toml is a dependency of askama_derive
+    # (askama 0.16 renders the binding templates, uniffi_bindgen 0.32.2). It parses the askama config
+    # at compile time, input from askama itself. Drop when askama moves to `toml`.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml (unmaintained) via askama_derive in uniffi_bindgen: pvault-ffi bindgen tool only, build time" },
+]
+
+[licenses]
+# Only what the tree needs, all compatible with GPL-3.0-or-later (README of docs/spec, crypto.md §1).
+# Our own crates are GPL-3.0-or-later; pvault-core also embeds the Public Suffix List, MPL-2.0
+# (url-matching.md §9), so its licence expression is "GPL-3.0-or-later AND MPL-2.0".
+allow = [
+    "GPL-3.0-or-later",
+    "MPL-2.0",
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    # pvault-server: foldhash (rusqlite → hashlink → hashbrown). GPL-compatible permissive licence.
+    "Zlib",
+    # pvault-server outbound HTTPS (HIBP, Pushover): rustls-webpki, untrusted, aws-lc-rs/-sys (ISC);
+    # webpki-roots (the Mozilla root list as data, CDLA-Permissive-2.0). Both permissive.
+    "ISC",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+# Scoped licence exceptions (one crate each, with the reason). pvault-desktop's tree only (iced/wgpu,
+# D9) for the GUI ones, so the allow list above stays as it is for core, wasm and the server.
+exceptions = [
+    # Build-time only: tss-esapi-sys's build script uses it to check the target triple; nothing is
+    # linked into a binary. The LLVM exception only loosens Apache-2.0 (GPL-3.0-compatible).
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "target-lexicon" },
+    # iced -> tiny-skia (software renderer). Permissive, GPL-compatible.
+    { crate = "arrayref", allow = ["BSD-2-Clause"] },
+    # wgpu -> naga: hex float parsing. Public-domain dedication, GPL-compatible.
+    { crate = "hexf-parse", allow = ["CC0-1.0"] },
+    # iced -> window_clipboard, Windows target only (never in the Linux build). Boost licence,
+    # GPL-compatible.
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
+    { crate = "error-code", allow = ["BSL-1.0"] },
+]
+
+[bans]
+# crypto.md §1 / CR-15: never two versions of any crate (in particular rand_core, getrandom, aead,
+# digest, curve25519-dalek, sha2).
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+skip = [
+    # Build-time only (proc-macro parsers): serde_derive, zeroize_derive, curve25519-dalek-derive …
+    # are still on syn 2 while displaydoc (via url → idna → ICU4X) moved to syn 3. Nothing from syn is
+    # linked into a binary. Drop this entry once the ecosystem is on one major.
+    { crate = "syn@2", reason = "proc-macro build dependency; syn 2 and 3 coexist upstream" },
+
+    # D57: webauthn-rs 0.6.2's tree, **pvault-server only** (never pvault-core, pvault-wasm or a client;
+    # check with `cargo tree -i <crate>@<version>`). Targeted entries rather than `skip-tree`, because the
+    # subtree also holds crates we use at our own version (subtle, zeroize, base64ct) and a tree skip
+    # would hide a future second version of those. Re-check at every webauthn-rs upgrade
+    # (docs/spec/research/webauthn-spike.md §1.2).
+    # crypto-glue 0.2.2 depends on argon2 0.5, which drags in the previous RustCrypto generation;
+    # webauthn-rs never calls it (dead code in the server binary). Drop with crypto-glue's next release.
+    { crate = "argon2@0.5", reason = "D57: webauthn-rs -> crypto-glue, never called" },
+    { crate = "password-hash@0.5", reason = "D57: via argon2 0.5 (crypto-glue)" },
+    { crate = "blake2@0.10", reason = "D57: via argon2 0.5 (crypto-glue)" },
+    { crate = "digest@0.10", reason = "D57: via argon2 0.5 / blake2 0.10 (crypto-glue); server only" },
+    { crate = "block-buffer@0.10", reason = "D57: via digest 0.10 (crypto-glue)" },
+    { crate = "crypto-common@0.1", reason = "D57: via digest 0.10 (crypto-glue)" },
+    { crate = "cpufeatures@0.2", reason = "D57: via argon2 0.5 / blake2 0.10 (crypto-glue)" },
+    { crate = "rand_core@0.6", reason = "D57: via password-hash 0.5 (crypto-glue); server only" },
+    { crate = "base64@0.21", reason = "D57: webauthn-rs-core / webauthn-rs-proto" },
+    { crate = "thiserror@1", reason = "D57: webauthn-rs-core" },
+    { crate = "thiserror-impl@1", reason = "D57: webauthn-rs-core (proc-macro)" },
+    { crate = "synstructure@0.13", reason = "D57: proc-macro build dependency (asn1-rs-derive)" },
+
+    # pvault-desktop only (D9): iced 0.14 (winit, wgpu, cosmic-text and the per-OS backends) and the
+    # Wayland clipboard carry older generations of the windowing/graphics ecosystem. Targeted
+    # entries, not `skip-tree`, for the same reason as D57: the subtree also holds crates we use at
+    # our own version. None of these is in pvault-core's, pvault-wasm's or the server's tree (check
+    # with `cargo tree -i <crate>@<version>`). Re-check at every iced upgrade.
+    { crate = "bitflags@1.3.2", reason = "pvault-desktop: iced -> winit/wgpu backends" },
+    { crate = "calloop@0.13.0", reason = "pvault-desktop: iced -> winit -> smithay-client-toolkit 0.19" },
+    { crate = "calloop-wayland-source@0.3.0", reason = "pvault-desktop: iced -> winit -> smithay-client-toolkit 0.19" },
+    { crate = "smithay-client-toolkit@0.19.2", reason = "pvault-desktop: iced -> winit (0.20 via window_clipboard/smithay-clipboard)" },
+    { crate = "core-foundation@0.9.4", reason = "pvault-desktop: iced -> wgpu/winit, macOS only" },
+    { crate = "core-graphics-types@0.1.3", reason = "pvault-desktop: iced -> wgpu-hal metal, macOS only" },
+    { crate = "objc2@0.5.3", reason = "pvault-desktop: iced -> winit, macOS only" },
+    { crate = "objc2-foundation@0.2.2", reason = "pvault-desktop: iced -> winit, macOS only" },
+    { crate = "jni-sys@0.3.1", reason = "pvault-desktop: iced -> winit/ndk, Android only" },
+    { crate = "windows-core@0.58.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only" },
+    { crate = "windows-implement@0.58.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only (proc-macro)" },
+    { crate = "windows-interface@0.58.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only (proc-macro)" },
+    { crate = "windows-result@0.2.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only" },
+    { crate = "windows-strings@0.1.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only" },
+    { crate = "windows-sys@0.52.0", reason = "pvault-desktop: iced -> winit/wgpu, Windows only" },
+    { crate = "foldhash@0.1.5", reason = "pvault-desktop: iced -> cosmic-text/wgpu hash maps" },
+    { crate = "hashbrown@0.15.5", reason = "pvault-desktop: iced -> wgpu/naga" },
+    { crate = "hashbrown@0.16.1", reason = "pvault-desktop: iced -> cosmic-text/wgpu" },
+    { crate = "rustc-hash@1.1.0", reason = "pvault-desktop: iced -> cosmic-text/naga" },
+    { crate = "font-types@0.10.1", reason = "pvault-desktop: iced -> cosmic-text font stack" },
+    { crate = "read-fonts@0.35.0", reason = "pvault-desktop: iced -> cosmic-text font stack" },
+    { crate = "skrifa@0.37.0", reason = "pvault-desktop: iced -> cosmic-text font stack" },
+    { crate = "getrandom@0.3.4", reason = "pvault-desktop: iced tree (not pvault-core's, which stays on 0.4)" },
+    { crate = "nom@8.0.0", reason = "pvault-desktop: wl-clipboard-rs -> tree_magic_mini" },
+    { crate = "rustix@0.38.44", reason = "pvault-desktop: iced -> winit/wayland (ours is 1.x)" },
+    { crate = "linux-raw-sys@0.4.15", reason = "pvault-desktop: via rustix 0.38 (iced -> winit/wayland)" },
+
+    # pvault-picker only (iced_layershell 0.19.1, docs/linux-fill.md). Same rule as above; re-check
+    # at every iced_layershell upgrade.
+    { crate = "darling@0.20.11", reason = "pvault-picker: iced_layershell_macros (proc-macro, build only)" },
+    { crate = "darling_core@0.20.11", reason = "pvault-picker: iced_layershell_macros (proc-macro, build only)" },
+    { crate = "darling_macro@0.20.11", reason = "pvault-picker: iced_layershell_macros (proc-macro, build only)" },
+    { crate = "smol_str@0.3.7", reason = "pvault-picker: iced_layershell -> winit-core/-common 0.31 beta (iced's cosmic-text is on 0.2)" },
+
+    # pvault-native feature `ctap` only (fido2-rs 0.6.0 -> libfido2, client-platforms OPEN B-3). Same
+    # rule: targeted entries, none in pvault-core's, pvault-wasm's or the server's tree. Re-check at
+    # every fido2-rs upgrade.
+    { crate = "foreign-types@0.3.1", reason = "ctap: fido2-rs pins =0.3.1, openssl 0.10 uses it too (0.5 is the iced/metal tree)" },
+    { crate = "foreign-types-shared@0.1.1", reason = "ctap: via foreign-types 0.3 (fido2-rs, openssl)" },
+    { crate = "itertools@0.13.0", reason = "ctap: bindgen 0.72 build dependency of libfido2-sys (build only)" },
+    { crate = "shlex@1.3.0", reason = "ctap: bindgen 0.72 build dependency of libfido2-sys (build only)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

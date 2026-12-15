@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Wakacje z Mewą – dane podróżnego</title>
+<style>
+body{font-family:Arial,sans-serif;background:#e8f6fb;margin:0;font-size:14px}
+.top{background:#0096c7;color:#fff;padding:14px 30px;font-size:20px}
+form{width:700px;margin:22px auto;background:#fff;padding:20px 26px;border-radius:10px}
+h2{font-size:17px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+.it>div{font-size:12px;color:#333;margin-bottom:4px}
+.it input,.it select{width:100%;box-sizing:border-box;height:34px;border:1px solid #9cc;border-radius:5px;padding:0 6px}
+.dob{display:flex;gap:6px}.dob select{flex:1}
+button{margin-top:18px;background:#ff7f50;color:#fff;border:0;border-radius:5px;padding:11px 26px}
+</style></head><body>
+<div class="top">Wakacje z Mewą</div>
+<form data-fx-form="a" action="#" method="post">
+<h2>Podróżny 1 (dorosły)</h2>
+<div class="grid">
+<div class="it"><div>Tytuł</div><select name="p1_title" data-fx="1"><option>Pan</option><option>Pani</option></select></div>
+<div class="it"><div>Obywatelstwo</div><select name="p1_nat" data-fx="7"><option value="PL">polskie</option><option value="DE">niemieckie</option><option value="GB">brytyjskie</option></select></div>
+<div class="it"><div>Imię (jak w paszporcie)</div><input name="p1_fn" data-fx="2"></div>
+<div class="it"><div>Nazwisko (jak w paszporcie)</div><input name="p1_ln" data-fx="3"></div>
+<div class="it"><div>Data urodzenia</div><div class="dob">
+<select name="p1_dd" aria-label="Dzień" data-fx="4"><option value="">Dzień</option><option>01</option><option>02</option><option>03</option><option>15</option><option>31</option></select>
+<select name="p1_mm" aria-label="Miesiąc" data-fx="5"><option value="">Miesiąc</option><option value="1">styczeń</option><option value="2">luty</option><option value="3">marzec</option><option value="12">grudzień</option></select>
+<select name="p1_yy" aria-label="Rok" data-fx="6"><option value="">Rok</option><option>2008</option><option>1990</option><option>1975</option><option>1950</option></select></div></div>
+<div class="it"><div>Numer paszportu</div><input name="p1_passport" data-fx="8"></div>
+<div class="it"><div>Kraj zamieszkania</div><select name="p1_res" data-fx="9"><option value="PL">Polska</option><option value="DE">Niemcy</option><option value="IE">Irlandia</option></select></div>
+<div class="it"><div>E-mail do potwierdzenia rezerwacji</div><input type="email" name="p1_mail" data-fx="10"></div>
+<div class="it"><div>Telefon kontaktowy</div><input type="tel" name="p1_tel" data-fx="11"></div>
+</div>
+<button type="submit">Przejdź do podsumowania</button>
+</form>
+</body></html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bluewing Air - Passenger details</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#eaf1fb;font-size:14px}
+.bar{background:#1e3a8a;color:#fff;padding:14px 32px;font-size:19px}
+form{width:720px;margin:22px auto;background:#fff;padding:22px 28px;border-radius:8px}
+h2{font-size:17px;margin:0 0 4px}
+p.n{color:#555;margin:0 0 14px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 16px}
+.c label{display:block;font-size:12px;margin-bottom:3px;color:#333}
+.c input,.c select{width:100%;box-sizing:border-box;height:34px;border:1px solid #9fb3d1;border-radius:4px;padding:0 6px;background:#fff}
+.span2{grid-column:span 2}
+.dob{display:flex;gap:6px}
+.ph{display:flex;gap:6px}.ph select{width:110px}
+button{margin-top:18px;background:#f97316;color:#fff;border:0;border-radius:4px;padding:11px 26px}
+</style></head><body>
+<div class="bar">Bluewing Air</div>
+<form data-fx-form="a" action="#" method="post">
+<h2>Passenger 1 - Adult</h2>
+<p class="n">Enter names exactly as they appear in the passport.</p>
+<div class="grid">
+<div class="c"><label for="t">Title</label><select id="t" name="pax[0].title" data-fx="1"><option>Mr</option><option>Ms</option><option>Mrs</option><option>Mx</option><option>Dr</option></select></div>
+<div class="c"><label for="gn">Given names</label><input id="gn" name="pax[0].given" data-fx="2"></div>
+<div class="c"><label for="sn">Surname</label><input id="sn" name="pax[0].surname" data-fx="3"></div>
+<div class="c span2"><label>Date of birth</label><div class="dob">
+<select aria-label="Day" name="pax[0].dobDay" data-fx="4"><option value="">DD</option><option>01</option><option>09</option><option>17</option><option>28</option></select>
+<select aria-label="Month" name="pax[0].dobMonth" data-fx="5"><option value="">Month</option><option value="01">January</option><option value="02">February</option><option value="07">July</option><option value="12">December</option></select>
+<select aria-label="Year" name="pax[0].dobYear" data-fx="6"><option value="">YYYY</option><option>2010</option><option>1996</option><option>1983</option><option>1961</option></select></div></div>
+<div class="c"><label for="nat">Nationality</label><select id="nat" name="pax[0].nationality" data-fx="7"><option value="GB">British</option><option value="PL">Polish</option><option value="US">American</option><option value="IE">Irish</option></select></div>
+<div class="c"><label for="pp">Passport number</label><input id="pp" name="pax[0].docNumber" data-fx="8"></div>
+<div class="c"><label for="ppx">Passport expiry date</label><input id="ppx" type="date" name="pax[0].docExpiry" data-fx="9"></div>
+<div class="c"><label for="em">Email</label><input id="em" type="email" name="contact.email" data-fx="10"></div>
+<div class="c span2"><label for="mob">Mobile number</label><div class="ph"><select name="contact.dial" aria-label="Country code" data-fx="11"><option value="+44">UK +44</option><option value="+48">PL +48</option><option value="+1">US +1</option><option value="+353">IE +353</option></select><input id="mob" type="tel" name="contact.mobile" data-fx="12"></div></div>
+</div>
+<button type="submit">Continue to seats</button>
+</form>
+</body></html>

@@ -1,0 +1,1217 @@
+{
+ "construction": "mp-strength",
+ "spec": "crypto.md §2.5",
+ "version": 1,
+ "source": "tests/vectors/gen/strength_mp.py (own word count over the EFF list + Python zxcvbn 4.5.0)",
+ "vectors": [
+  {
+   "name": "dice7-0",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 42.73",
+   "inputs": {
+    "mp": "deserving sturdily nibble demeanor handyman thee slain"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-1",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 53.71",
+   "inputs": {
+    "mp": "unruffled-durably-pulsate-cesarean-unrented-sprawl-drinkable"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-2",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 51.92",
+   "inputs": {
+    "mp": "kinetic.gloater.cruelness.subsidize.massager.pamperer.denture"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-3",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 39.21",
+   "inputs": {
+    "mp": "dividers_mundane_jury_knelt_animator_operating_family"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-4",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 42.75",
+   "inputs": {
+    "mp": "bullseye outwit saucy undertow underline durably robotics"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-5",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 41.54",
+   "inputs": {
+    "mp": "charm-gangrene-skeptic-trimester-vaporizer-wow-padded"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-short-words",
+   "comment": "only 3-4 letter words; reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 28.96",
+   "inputs": {
+    "mp": "area dork only goon say raft mom"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-short-words-hyphen",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 32.49",
+   "inputs": {
+    "mp": "cage-cape-say-lily-gala-sled-coil"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-camelcase",
+   "comment": "runs split where upper case follows lower case; reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 34.18",
+   "inputs": {
+    "mp": "DejectedRetyingRetoldPennyTwistingStrayBotany"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-capitalised",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 45.90",
+   "inputs": {
+    "mp": "Frostbite Provided Important Elective Distill Epidemic Dimness"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-punctuated",
+   "comment": "reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 57.60",
+   "inputs": {
+    "mp": "(shorty, unveiling, repulsive, citable, refurnish, value, accustom)!"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice7-hyphenated-word",
+   "comment": "t-shirt under '-' counts once: 7 words; reference: 7 distinct EFF words, estimate 90.47 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 49.89",
+   "inputs": {
+    "mp": "chirping-payee-overstock-t-shirt-drearily-punctuate-maritime"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice8",
+   "comment": "reference: 8 distinct EFF words, estimate 103.39 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 49.59",
+   "inputs": {
+    "mp": "lumpish matchbook upcountry resemble atom jumble scored scrimmage"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 8,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice10",
+   "comment": "reference: 10 distinct EFF words, estimate 129.24 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 64.27",
+   "inputs": {
+    "mp": "colonize.underage.such.enviable.reprogram.casualty.perceive.bazooka.jailer.citation"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 10,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice6-0",
+   "comment": "the reference zxcvbn alone would say ~10^40; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 37.46",
+   "inputs": {
+    "mp": "manmade citrus donation ungraded sacred revolver"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-1",
+   "comment": "the reference zxcvbn alone would say ~10^40; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 36.82",
+   "inputs": {
+    "mp": "matter-singing-cringing-unrefined-overbite-colony"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-2",
+   "comment": "the reference zxcvbn alone would say ~10^40; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 34.71",
+   "inputs": {
+    "mp": "share.canopener.boss.pandemic.roving.common"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-3",
+   "comment": "the reference zxcvbn alone would say ~10^40; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 33.72",
+   "inputs": {
+    "mp": "underfoot_angles_dumping_frying_sponge_fender"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-short-words",
+   "comment": "reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 26.60",
+   "inputs": {
+    "mp": "swab plus evil shy blot walk"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-punctuated",
+   "comment": "reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 48.85",
+   "inputs": {
+    "mp": "'discount; unmapped; doable; tradition; outsell; relocate!?'"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-hyphenated-word",
+   "comment": "yo-yo is one word, so 6 in total; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 33.83",
+   "inputs": {
+    "mp": "turmoil-attendant-yo-yo-unstylish-chuck-payee"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-drop-down",
+   "comment": "drop-down is one word ('down' is listed too, never counted twice); reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 38.62",
+   "inputs": {
+    "mp": "bronchial-thorn-drop-down-garter-jackpot-landless"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-plus-repeat",
+   "comment": "a repeated word counts once; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 45.68",
+   "inputs": {
+    "mp": "plunder fanfare gatherer overhung reproduce playhouse plunder"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice5",
+   "comment": "reference: 5 distinct EFF words, estimate 64.62 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 27.37",
+   "inputs": {
+    "mp": "liberty yearly avalanche repaying stadium"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice1",
+   "comment": "reference: 1 distinct EFF words, estimate 12.92 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 3.87",
+   "inputs": {
+    "mp": "tweed"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-plus-digit",
+   "comment": "77.55 + log2(11) = 81.0; reference: 6 distinct EFF words, estimate 81.01 bits (rest: random 3.5 + patterns 0.0 bits), zxcvbn(MP) log10 = 34.66",
+   "inputs": {
+    "mp": "bottle-molehill-collapse-saint-amigo-yelp-7"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 6,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice2-plus-random",
+   "comment": "reference: 2 distinct EFF words, estimate 102.25 bits (rest: random 76.4 + patterns 0.0 bits), zxcvbn(MP) log10 = 35.62",
+   "inputs": {
+    "mp": "detract vertebrae Xq7#mV2$Lp9!Rz4&Kw8*Tn3^"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 2,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice3-plus-year",
+   "comment": "reference: 3 distinct EFF words, estimate 51.61 bits (rest: random 0.0 + patterns 12.8 bits), zxcvbn(MP) log10 = 20.26",
+   "inputs": {
+    "mp": "elephant mumbo ethics 2026!"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-plus-symbol",
+   "comment": "a lone symbol is a separator: 77.55; reference: 6 distinct EFF words, estimate 77.55 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 41.68",
+   "inputs": {
+    "mp": "remedial gonad rentable giggly outdoors unthread #"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-plus-digit-inside",
+   "comment": "a random digit between words counts like one at the end; reference: 6 distinct EFF words, estimate 81.01 bits (rest: random 3.5 + patterns 0.0 bits), zxcvbn(MP) log10 = 38.21",
+   "inputs": {
+    "mp": "flavored comprised wieldable 4 atrocious plod stout"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 6,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "dice6-plus-name",
+   "comment": "the rest is a dictionary word: its patterns outweigh its random part; reference: 6 distinct EFF words, estimate 89.43 bits (rest: random 0.0 + patterns 11.9 bits), zxcvbn(MP) log10 = 41.01",
+   "inputs": {
+    "mp": "upstate maximize feast outskirts supremacy shriek Alex"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice6-plus-keyboard",
+   "comment": "a keyboard pattern; reference: 6 distinct EFF words, estimate 100.54 bits (rest: random 0.0 + patterns 23.0 bits), zxcvbn(MP) log10 = 40.54",
+   "inputs": {
+    "mp": "small corny subwoofer province arson rule 2wsx3edc4rfv"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "dice7-plus-name",
+   "comment": "7 words reach 80 bits on their own; the guard doesn't apply; reference: 7 distinct EFF words, estimate 102.36 bits (rest: random 0.0 + patterns 11.9 bits), zxcvbn(MP) log10 = 47.30",
+   "inputs": {
+    "mp": "catfight motion thigh grudge degraded luckily matriarch Alex"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 7,
+    "method": "diceware"
+   },
+   "error": null
+  },
+  {
+   "name": "pattern-repeat-word",
+   "comment": "1 distinct word; reference: 1 distinct EFF words, estimate 12.92 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 10.05",
+   "inputs": {
+    "mp": "abacus abacus abacus abacus abacus abacus abacus"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "pattern-password-x7",
+   "comment": "'password' is on the EFF list; reference: 1 distinct EFF words, estimate 12.92 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 6.82",
+   "inputs": {
+    "mp": "password-password-password-password-password-password-password"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "pattern-two-words-repeated",
+   "comment": "reference: 2 distinct EFF words, estimate 25.85 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 16.97",
+   "inputs": {
+    "mp": "zoom secret zoom secret zoom secret zoom secret"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-0",
+   "comment": "reference: 1 distinct EFF words, estimate 12.92 bits (rest: random 0.0 + patterns 0.0 bits), zxcvbn(MP) log10 = 0.48",
+   "inputs": {
+    "mp": "password"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-1",
+   "comment": "reference: 1 distinct EFF words, estimate 16.38 bits (rest: random 3.5 + patterns 0.0 bits), zxcvbn(MP) log10 = 4.26",
+   "inputs": {
+    "mp": "Password1!"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-2",
+   "comment": "reference: 0 distinct EFF words, estimate 18.48 bits (patterns 18.5 > random 0.0 bits), zxcvbn(MP) log10 = 5.87",
+   "inputs": {
+    "mp": "P@ssw0rd2026"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-3",
+   "comment": "reference: 0 distinct EFF words, estimate 43.37 bits (patterns 43.4 > random 0.0 bits), zxcvbn(MP) log10 = 14.44",
+   "inputs": {
+    "mp": "correcthorsebatterystaple"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-4",
+   "comment": "reference: 0 distinct EFF words, estimate 36.54 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 11.00",
+   "inputs": {
+    "mp": "Tr0ub4dor&3"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-5",
+   "comment": "reference: 0 distinct EFF words, estimate 4.46 bits (patterns 4.5 > random 0.0 bits), zxcvbn(MP) log10 = 1.36",
+   "inputs": {
+    "mp": "qwertyuiop"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-6",
+   "comment": "reference: 0 distinct EFF words, estimate 12.72 bits (patterns 12.7 > random 0.0 bits), zxcvbn(MP) log10 = 3.83",
+   "inputs": {
+    "mp": "1qaz2wsx3edc4rfv"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-7",
+   "comment": "reference: 0 distinct EFF words, estimate 11.29 bits (patterns 11.3 > random 0.0 bits), zxcvbn(MP) log10 = 4.18",
+   "inputs": {
+    "mp": "123456789012"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-8",
+   "comment": "reference: 0 distinct EFF words, estimate 11.29 bits (patterns 11.3 > random 0.0 bits), zxcvbn(MP) log10 = 4.18",
+   "inputs": {
+    "mp": "iloveyou!!"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-9",
+   "comment": "reference: 0 distinct EFF words, estimate 8.39 bits (patterns 8.4 > random 0.0 bits), zxcvbn(MP) log10 = 2.53",
+   "inputs": {
+    "mp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-10",
+   "comment": "reference: 0 distinct EFF words, estimate 6.70 bits (patterns 6.7 > random 0.0 bits), zxcvbn(MP) log10 = 2.02",
+   "inputs": {
+    "mp": "abcdefghijklmnopqrstuvwxyz"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-11",
+   "comment": "reference: 0 distinct EFF words, estimate 13.27 bits (patterns 13.3 > random 0.0 bits), zxcvbn(MP) log10 = 3.99",
+   "inputs": {
+    "mp": "19900101"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-12",
+   "comment": "reference: 0 distinct EFF words, estimate 11.29 bits (patterns 11.3 > random 0.0 bits), zxcvbn(MP) log10 = 4.18",
+   "inputs": {
+    "mp": "letmein123"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-13",
+   "comment": "reference: 0 distinct EFF words, estimate 14.75 bits (patterns 11.3 > random 3.5 bits), zxcvbn(MP) log10 = 7.00",
+   "inputs": {
+    "mp": "dragon2024!"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-14",
+   "comment": "reference: 0 distinct EFF words, estimate 49.83 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 15.00",
+   "inputs": {
+    "mp": "zażółćgęśląjaźń"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-15",
+   "comment": "reference: 0 distinct EFF words, estimate 25.72 bits (patterns 25.7 > random 0.0 bits), zxcvbn(MP) log10 = 7.74",
+   "inputs": {
+    "mp": "Summer2026!Summer2026!"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-16",
+   "comment": "reference: 0 distinct EFF words, estimate 20.08 bits (patterns 20.1 > random 0.0 bits), zxcvbn(MP) log10 = 6.35",
+   "inputs": {
+    "mp": "monkey-monkey-monkey"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "common-17",
+   "comment": "reference: 0 distinct EFF words, estimate 20.67 bits (patterns 20.7 > random 0.0 bits), zxcvbn(MP) log10 = 6.52",
+   "inputs": {
+    "mp": "qwerty qwerty qwerty qwerty"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "empty",
+   "comment": "reference: 0 distinct EFF words, estimate 0.00 bits (empty), zxcvbn(MP) log10 = 0.00",
+   "inputs": {
+    "mp": ""
+   },
+   "rng": [],
+   "expected": null,
+   "error": "empty"
+  },
+  {
+   "name": "phrase-0",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 75.49 bits (rest: random 0.0 + patterns 49.6 bits), zxcvbn(MP) log10 = 38.95",
+   "inputs": {
+    "mp": "the quick brown fox jumps over the lazy dog"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-1",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 81.24 bits (rest: random 10.0 + patterns 45.4 bits), zxcvbn(MP) log10 = 30.88",
+   "inputs": {
+    "mp": "My name is Alex and this is my password"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-2",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 68.25 bits (rest: random 0.0 + patterns 42.4 bits), zxcvbn(MP) log10 = 39.37",
+   "inputs": {
+    "mp": "Never gonna give you up never gonna let you down"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-3",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 51.37 bits (patterns 41.4 > random 10.0 bits), zxcvbn(MP) log10 = 26.75",
+   "inputs": {
+    "mp": "All your base are belong to us"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-4",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 70.41 bits (patterns 70.4 > random 0.0 bits), zxcvbn(MP) log10 = 27.43",
+   "inputs": {
+    "mp": "thequickbrownfoxjumpsoverthelazydog"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-5",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 59.17 bits (patterns 59.2 > random 0.0 bits), zxcvbn(MP) log10 = 22.70",
+   "inputs": {
+    "mp": "tobeornottobethatisthequestion"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-6",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 90.92 bits (patterns 74.3 > random 16.6 bits), zxcvbn(MP) log10 = 47.17",
+   "inputs": {
+    "mp": "Jesus loves me this I know for the Bible tells me so"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-7",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 66.45 bits (rest: random 0.0 + patterns 53.5 bits), zxcvbn(MP) log10 = 34.60",
+   "inputs": {
+    "mp": "To be, or not to be, that is the question"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-8",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 82.99 bits (rest: random 16.6 + patterns 53.5 bits), zxcvbn(MP) log10 = 36.01",
+   "inputs": {
+    "mp": "Pack my box with five dozen liquor jugs"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-9",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 68.96 bits (rest: random 13.3 + patterns 29.8 bits), zxcvbn(MP) log10 = 31.33",
+   "inputs": {
+    "mp": "Sphinx of black quartz, judge my vow"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-10",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 74.46 bits (rest: random 19.9 + patterns 28.7 bits), zxcvbn(MP) log10 = 32.30",
+   "inputs": {
+    "mp": "How vexingly quick daft zebras jump"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-11",
+   "comment": "famous phrase; reference: 4 distinct EFF words, estimate 68.25 bits (rest: random 3.5 + patterns 13.1 bits), zxcvbn(MP) log10 = 27.96",
+   "inputs": {
+    "mp": "The five boxing wizards jump quickly"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-12",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 72.14 bits (rest: random 16.6 + patterns 42.6 bits), zxcvbn(MP) log10 = 31.53",
+   "inputs": {
+    "mp": "Jackdaws love my big sphinx of quartz"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-13",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 49.83 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 15.00",
+   "inputs": {
+    "mp": "zażółćgęśląjaźń"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-14",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 56.47 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 17.00",
+   "inputs": {
+    "mp": "Zażółć gęślą jaźń"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-15",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 81.13 bits (rest: random 0.0 + patterns 68.2 bits), zxcvbn(MP) log10 = 46.38",
+   "inputs": {
+    "mp": "It was the best of times, it was the worst of times"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-16",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 71.18 bits (patterns 71.2 > random 0.0 bits), zxcvbn(MP) log10 = 41.22",
+   "inputs": {
+    "mp": "In the beginning God created the heaven and the earth"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-17",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 86.63 bits (rest: random 3.5 + patterns 70.2 bits), zxcvbn(MP) log10 = 46.45",
+   "inputs": {
+    "mp": "Four score and seven years ago our fathers brought forth"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-18",
+   "comment": "famous phrase; reference: 4 distinct EFF words, estimate 92.10 bits (rest: random 0.0 + patterns 40.4 bits), zxcvbn(MP) log10 = 44.91",
+   "inputs": {
+    "mp": "One small step for man, one giant leap for mankind"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-19",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 60.96 bits (rest: random 0.0 + patterns 48.0 bits), zxcvbn(MP) log10 = 34.60",
+   "inputs": {
+    "mp": "Ask not what your country can do for you"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-20",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 82.78 bits (rest: random 0.0 + patterns 56.9 bits), zxcvbn(MP) log10 = 38.79",
+   "inputs": {
+    "mp": "The only thing we have to fear is fear itself"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-21",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 96.57 bits (rest: random 16.6 + patterns 54.1 bits), zxcvbn(MP) log10 = 47.47",
+   "inputs": {
+    "mp": "I have a dream that one day this nation will rise up"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-22",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 38.29 bits (patterns 38.3 > random 0.0 bits), zxcvbn(MP) log10 = 22.07",
+   "inputs": {
+    "mp": "May the Force be with you"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-23",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 61.29 bits (rest: random 10.0 + patterns 38.4 bits), zxcvbn(MP) log10 = 23.74",
+   "inputs": {
+    "mp": "Life is like a box of chocolates"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-24",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 69.35 bits (patterns 46.1 > random 23.3 bits), zxcvbn(MP) log10 = 30.29",
+   "inputs": {
+    "mp": "Frankly, my dear, I don't give a damn"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-25",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 40.46 bits (rest: random 6.6 + patterns 20.9 bits), zxcvbn(MP) log10 = 17.03",
+   "inputs": {
+    "mp": "Houston, we have a problem"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-26",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 33.26 bits (patterns 33.3 > random 0.0 bits), zxcvbn(MP) log10 = 16.46",
+   "inputs": {
+    "mp": "Elementary, my dear Watson"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-27",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 27.45 bits (patterns 27.5 > random 0.0 bits), zxcvbn(MP) log10 = 11.34",
+   "inputs": {
+    "mp": "Call me Ishmael"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-28",
+   "comment": "famous phrase; reference: 4 distinct EFF words, estimate 102.43 bits (rest: random 0.0 + patterns 50.7 bits), zxcvbn(MP) log10 = 51.13",
+   "inputs": {
+    "mp": "Hello darkness, my old friend, I've come to talk with you again"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-29",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 67.31 bits (rest: random 0.0 + patterns 41.5 bits), zxcvbn(MP) log10 = 38.51",
+   "inputs": {
+    "mp": "Is this the real life? Is this just fantasy?"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-30",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 40.65 bits (patterns 40.7 > random 0.0 bits), zxcvbn(MP) log10 = 22.82",
+   "inputs": {
+    "mp": "We are the champions, my friends"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-31",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 69.13 bits (rest: random 0.0 + patterns 43.3 bits), zxcvbn(MP) log10 = 33.17",
+   "inputs": {
+    "mp": "Imagine all the people living life in peace"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-32",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 47.36 bits (patterns 47.4 > random 0.0 bits), zxcvbn(MP) log10 = 26.76",
+   "inputs": {
+    "mp": "Somewhere over the rainbow way up high"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-33",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 86.99 bits (rest: random 10.0 + patterns 64.1 bits), zxcvbn(MP) log10 = 44.27",
+   "inputs": {
+    "mp": "Twinkle twinkle little star how I wonder what you are"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-34",
+   "comment": "famous phrase; reference: 2 distinct EFF words, estimate 92.23 bits (rest: random 10.1 + patterns 56.3 bits), zxcvbn(MP) log10 = 44.63",
+   "inputs": {
+    "mp": "Mary had a little lamb, its fleece was white as snow"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-35",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 62.84 bits (patterns 49.4 > random 13.4 bits), zxcvbn(MP) log10 = 21.30",
+   "inputs": {
+    "mp": "Let it be, let it be, let it be, let it be"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-36",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 52.43 bits (rest: random 0.0 + patterns 39.5 bits), zxcvbn(MP) log10 = 26.33",
+   "inputs": {
+    "mp": "Do or do not, there is no try"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-37",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 36.93 bits (patterns 36.9 > random 0.0 bits), zxcvbn(MP) log10 = 19.65",
+   "inputs": {
+    "mp": "Here's looking at you, kid"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-38",
+   "comment": "famous phrase; reference: 1 distinct EFF words, estimate 65.75 bits (rest: random 0.0 + patterns 52.8 bits), zxcvbn(MP) log10 = 24.42",
+   "inputs": {
+    "mp": "ThisIsMyPasswordAndNobodyWillGuessIt"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "phrase-39",
+   "comment": "famous phrase; reference: 0 distinct EFF words, estimate 7.58 bits (patterns 7.6 > random 0.0 bits), zxcvbn(MP) log10 = 2.29",
+   "inputs": {
+    "mp": "iloveyouiloveyouiloveyouiloveyou"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-all4-24",
+   "comment": "24 random characters of all four ASCII classes: 24 x log2 95 = 157.7 bits; reference: 0 distinct EFF words, estimate 157.68 bits (patterns 5.6 <= random 73.1 bits, OC-1 157.7 bits), zxcvbn(MP) log10 = 24.00",
+   "inputs": {
+    "mp": "Lbn$*1Vp}i9 |@I(}l9+/u|T"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 0,
+    "method": "charset"
+   },
+   "error": null
+  },
+  {
+   "name": "charset-all4-20",
+   "comment": "20 random characters, at the cap: 131.4 bits; reference: 0 distinct EFF words, estimate 131.40 bits (patterns 6.2 <= random 59.8 bits, OC-1 131.4 bits), zxcvbn(MP) log10 = 20.00",
+   "inputs": {
+    "mp": "iq'J3sR\\lHdm;qKUp2a'"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 0,
+    "method": "charset"
+   },
+   "error": null
+  },
+  {
+   "name": "charset-all4-14",
+   "comment": "14 random characters: 92.0 bits by classes, but zxcvbn is below its cap; reference: 0 distinct EFF words, estimate 46.51 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 14.00",
+   "inputs": {
+    "mp": ",^dP\\t9q&WD$F+"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-all4-13",
+   "comment": "13 random characters: 85.4 bits by classes, below the cap; reference: 0 distinct EFF words, estimate 43.19 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 13.00",
+   "inputs": {
+    "mp": "cFfBw-8qFqeqL"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-lower-22",
+   "comment": "22 random lower-case letters: 22 x log2 26 = 103.4 bits by classes, accepted before OC-1; one letter run, 44 bits under OC-1; reference: 0 distinct EFF words, estimate 44.00 bits (patterns 11.3 <= random 56.6 bits, OC-1 44.0 bits), zxcvbn(MP) log10 = 21.00",
+   "inputs": {
+    "mp": "tontmuldkzolvhxkwuhyzg"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "charset-lower-18",
+   "comment": "18 random lower-case letters: 84.6 bits by classes, but below the cap; reference: 0 distinct EFF words, estimate 59.79 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 18.00",
+   "inputs": {
+    "mp": "slqnptuloepazgjelx"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-digits-24",
+   "comment": "24 random digits: at the cap, but 24 x log2 10 = 79.7 bits; reference: 0 distinct EFF words, estimate 79.73 bits (patterns 28.2 <= random 36.7 bits, OC-1 79.7 bits), zxcvbn(MP) log10 = 22.48",
+   "inputs": {
+    "mp": "575555499574987841088746"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-digits-25",
+   "comment": "25 random digits: 83.0 bits; reference: 0 distinct EFF words, estimate 83.05 bits (patterns 28.5 <= random 37.0 bits, OC-1 83.0 bits), zxcvbn(MP) log10 = 23.52",
+   "inputs": {
+    "mp": "9586484954655597934619948"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 0,
+    "method": "charset"
+   },
+   "error": null
+  },
+  {
+   "name": "charset-non-ascii-22",
+   "comment": "Polish letters count as one class of 128: 22 x log2 154 = 159.9 bits by classes, accepted before OC-1; all letters, 44 bits under OC-1; reference: 0 distinct EFF words, estimate 44.00 bits (patterns 5.6 <= random 66.4 bits, OC-1 44.0 bits), zxcvbn(MP) log10 = 22.00",
+   "inputs": {
+    "mp": "ęażzhłęrfmśśfażmćhęłńl"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "charset-keyboard-walk",
+   "comment": "keyboard walk: a pattern, never at the cap; reference: 0 distinct EFF words, estimate 25.80 bits (patterns 25.8 > random 0.0 bits), zxcvbn(MP) log10 = 8.07",
+   "inputs": {
+    "mp": "1qaz2wsx3edc4rfv5tgb6yhn"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-repeat",
+   "comment": "a repeated block: a pattern; reference: 0 distinct EFF words, estimate 16.10 bits (patterns 16.1 > random 0.0 bits), zxcvbn(MP) log10 = 4.85",
+   "inputs": {
+    "mp": "Xq7#Xq7#Xq7#Xq7#Xq7#Xq7#Xq7#"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "charset-sequence",
+   "comment": "sequences; reference: 0 distinct EFF words, estimate 12.34 bits (patterns 12.3 > random 0.0 bits), zxcvbn(MP) log10 = 4.31",
+   "inputs": {
+    "mp": "abcdefghijklmnopqrstuvwxyz0123456789"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "oc1-polish-pangram",
+   "comment": "passed (b) before OC-1; phrase mode (letter-only words): 32 letters at 2 bits, 8 spaces at 0 = 64 bits; reference: 0 distinct EFF words, estimate 64.00 bits (patterns 11.8 <= random 119.7 bits, OC-1 64.0 bits), zxcvbn(MP) log10 = 40.00",
+   "inputs": {
+    "mp": "Pchnąć w tę łódź jeża lub ośm skrzyń fig"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "oc1-short-word-sentence",
+   "comment": "phrase mode: 22 letters at 2 bits = 44 bits; reference: 0 distinct EFF words, estimate 44.00 bits (patterns 25.8 <= random 59.8 bits, OC-1 44.0 bits), zxcvbn(MP) log10 = 28.00",
+   "inputs": {
+    "mp": "ala ma kota i psa oraz rybki"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "oc1-polish-pangram-joined",
+   "comment": "no spaces: one 32-letter run at 2 bits = 64 bits; reference: 0 distinct EFF words, estimate 64.00 bits (patterns 24.6 <= random 80.0 bits, OC-1 64.0 bits), zxcvbn(MP) log10 = 32.00",
+   "inputs": {
+    "mp": "Pchnąćwtęłódźjeżalubośmskrzyńfig"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "oc1-polish-short",
+   "comment": "reference: 0 distinct EFF words, estimate 56.47 bits (zxcvbn below its cap), zxcvbn(MP) log10 = 17.00",
+   "inputs": {
+    "mp": "Zażółć gęślą jaźń"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "too_weak"
+  },
+  {
+   "name": "oc1-lower-40",
+   "comment": "40 random lower-case letters: one run, 40 x 2 = exactly 80 bits, accepted (crypto.md §2.5); reference: 0 distinct EFF words, estimate 80.00 bits (patterns 39.6 <= random 86.5 bits, OC-1 80.0 bits), zxcvbn(MP) log10 = 40.00",
+   "inputs": {
+    "mp": "tatoajwzpiapvwfnaxqkwfmzyluepprpgyttqbkw"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 0,
+    "method": "charset"
+   },
+   "error": null
+  },
+  {
+   "name": "oc1-lower-30",
+   "comment": "30 random lower-case letters: 140.9 bits by classes, 60 bits under OC-1; reference: 0 distinct EFF words, estimate 60.00 bits (patterns 23.1 <= random 73.2 bits, OC-1 60.0 bits), zxcvbn(MP) log10 = 30.00",
+   "inputs": {
+    "mp": "ngdlkrjnbhsxpciaoxopufezvmycfa"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "letter_runs"
+  },
+  {
+   "name": "oc1-all4-26",
+   "comment": "26 random characters of all four ASCII classes: short letter runs, still accepted; reference: 0 distinct EFF words, estimate 138.83 bits (patterns 11.3 <= random 73.1 bits, OC-1 138.8 bits), zxcvbn(MP) log10 = 26.00",
+   "inputs": {
+    "mp": "_3hVdTYNo*HN2D!F=p\\cy_bEw?"
+   },
+   "rng": [],
+   "expected": {
+    "diceware_words": 0,
+    "method": "charset"
+   },
+   "error": null
+  }
+ ]
+}

@@ -1,0 +1,1034 @@
+{
+ "construction": "totp",
+ "spec": "data-model.md §2",
+ "version": 1,
+ "source": "RFC 4226 Appendix D, RFC 6238 Appendix B; others from tests/vectors/gen/otp_totp.py (Python hmac/hashlib/base64)",
+ "vectors": [
+  {
+   "name": "rfc4226-d-count-0",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 0
+   },
+   "rng": [],
+   "expected": {
+    "code": "755224"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-1",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 1
+   },
+   "rng": [],
+   "expected": {
+    "code": "287082"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-2",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 2
+   },
+   "rng": [],
+   "expected": {
+    "code": "359152"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-3",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 3
+   },
+   "rng": [],
+   "expected": {
+    "code": "969429"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-4",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 4
+   },
+   "rng": [],
+   "expected": {
+    "code": "338314"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-5",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 5
+   },
+   "rng": [],
+   "expected": {
+    "code": "254676"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-6",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 6
+   },
+   "rng": [],
+   "expected": {
+    "code": "287922"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-7",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 7
+   },
+   "rng": [],
+   "expected": {
+    "code": "162583"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-8",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 8
+   },
+   "rng": [],
+   "expected": {
+    "code": "399871"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc4226-d-count-9",
+   "comment": "RFC 4226 Appendix D",
+   "inputs": {
+    "op": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "counter": 9
+   },
+   "rng": [],
+   "expected": {
+    "code": "520489"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-59",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 59
+   },
+   "rng": [],
+   "expected": {
+    "code": "94287082"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-59",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 59
+   },
+   "rng": [],
+   "expected": {
+    "code": "46119246"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-59",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 59
+   },
+   "rng": [],
+   "expected": {
+    "code": "90693936"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-1111111109",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111109
+   },
+   "rng": [],
+   "expected": {
+    "code": "07081804"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-1111111109",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111109
+   },
+   "rng": [],
+   "expected": {
+    "code": "68084774"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-1111111109",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111109
+   },
+   "rng": [],
+   "expected": {
+    "code": "25091201"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-1111111111",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111111
+   },
+   "rng": [],
+   "expected": {
+    "code": "14050471"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-1111111111",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111111
+   },
+   "rng": [],
+   "expected": {
+    "code": "67062674"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-1111111111",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 1111111111
+   },
+   "rng": [],
+   "expected": {
+    "code": "99943326"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-1234567890",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 1234567890
+   },
+   "rng": [],
+   "expected": {
+    "code": "89005924"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-1234567890",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 1234567890
+   },
+   "rng": [],
+   "expected": {
+    "code": "91819424"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-1234567890",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 1234567890
+   },
+   "rng": [],
+   "expected": {
+    "code": "93441116"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-2000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 2000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "69279037"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-2000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 2000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "90698825"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-2000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 2000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "38618901"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha1-20000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 30,
+    "time": 20000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "65353130"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha256-20000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 8,
+    "period": 30,
+    "time": 20000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "77737706"
+   },
+   "error": null
+  },
+  {
+   "name": "rfc6238-b-sha512-20000000000",
+   "comment": "RFC 6238 Appendix B",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 8,
+    "period": 30,
+    "time": 20000000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "47863826"
+   },
+   "error": null
+  },
+  {
+   "name": "extra-sha1-6d-30s-1700000000",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "period": 30,
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "extra-sha256-7d-60s-1700000059",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930313233343536373839303132",
+    "algorithm": "sha256",
+    "digits": 7,
+    "period": 60,
+    "time": 1700000059
+   },
+   "rng": [],
+   "expected": {
+    "code": "7872983"
+   },
+   "error": null
+  },
+  {
+   "name": "extra-sha512-6d-15s-0",
+   "inputs": {
+    "op": "totp",
+    "secret": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "algorithm": "sha512",
+    "digits": 6,
+    "period": 15,
+    "time": 0
+   },
+   "rng": [],
+   "expected": {
+    "code": "550594"
+   },
+   "error": null
+  },
+  {
+   "name": "extra-sha1-8d-3600s-4102444800",
+   "inputs": {
+    "op": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 8,
+    "period": 3600,
+    "time": 4102444800
+   },
+   "rng": [],
+   "expected": {
+    "code": "67135099"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-minimal",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "48656c6c6f21deadbeef",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": null,
+    "label": "alice",
+    "period": 30,
+    "code": "324550"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-full-totp",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/Example%20Co:alice%40example.test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example%20Co&algorithm=SHA256&digits=8&period=60",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha256",
+    "digits": 8,
+    "issuer": "Example Co",
+    "label": "alice@example.test",
+    "period": 60,
+    "code": "34855935"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-sha512-7-digits",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?algorithm=sha512&digits=7&secret=ONSWG4TFORPXI33UOBPXIZLTORPWWZLZEEQSCIJB",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "7365637265745f746f74705f746573745f6b65792121212121",
+    "algorithm": "sha512",
+    "digits": 7,
+    "issuer": null,
+    "label": "x",
+    "period": 30,
+    "code": "4734012"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-case-insensitive-scheme-type-keys-secret",
+   "inputs": {
+    "op": "uri",
+    "uri": "OTPAuth://TOTP/x?SECRET=gezdgnbvgy3tqojqgezdgnbvgy3tqojq&Algorithm=Sha1",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": null,
+    "label": "x",
+    "period": 30,
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-25-byte-secret",
+   "comment": "25 bytes = 40 symbols, no padding needed",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=ONSWG4TFORPXI33UOBPXIZLTORPWWZLZEEQSCIJB",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "7365637265745f746f74705f746573745f6b65792121212121",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": null,
+    "label": "x",
+    "period": 30,
+    "code": "105808"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-padding",
+   "comment": "11 bytes; padding sent as %3D",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=MFRGGZDFMZTWQ2LKNM%3D%3D%3D%3D%3D%3D",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "6162636465666768696a6b",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": null,
+    "label": "x",
+    "period": 30,
+    "code": "407332"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-issuer-param-wins",
+   "comment": "query '+' is a space; spaces after the label colon are dropped",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/Old%20Name:%20bob?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=New+Name",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": "New Name",
+    "label": "bob",
+    "period": 30,
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-issuer-from-label",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/Prefix:carol?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": "Prefix",
+    "label": "carol",
+    "period": 30,
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-unknown-params-ignored",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&image=https%3A%2F%2Fexample.test%2Fi.png&color=00ff00",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": null,
+    "label": "x",
+    "period": 30,
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-hotp",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://hotp/Example:dave?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=7&issuer=Example",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "hotp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": "Example",
+    "label": "dave",
+    "counter": 7,
+    "code": "162583"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-empty-label",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Only",
+    "time": 1700000000
+   },
+   "rng": [],
+   "expected": {
+    "kind": "totp",
+    "secret": "3132333435363738393031323334353637383930",
+    "algorithm": "sha1",
+    "digits": 6,
+    "issuer": "Only",
+    "label": null,
+    "period": 30,
+    "code": "921300"
+   },
+   "error": null
+  },
+  {
+   "name": "uri-err-scheme",
+   "inputs": {
+    "op": "uri",
+    "uri": "https://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "malformed"
+  },
+  {
+   "name": "uri-err-no-label-slash",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "malformed"
+  },
+  {
+   "name": "uri-err-fragment",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ#x"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "malformed"
+  },
+  {
+   "name": "uri-err-param-without-value",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "malformed"
+  },
+  {
+   "name": "uri-err-type",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://motp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "unknown_type"
+  },
+  {
+   "name": "uri-err-missing-secret",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?issuer=Example"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "missing_secret"
+  },
+  {
+   "name": "uri-err-empty-secret",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret="
+   },
+   "rng": [],
+   "expected": null,
+   "error": "secret_length"
+  },
+  {
+   "name": "uri-err-short-secret",
+   "comment": "9 bytes",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOI"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "secret_length"
+  },
+  {
+   "name": "uri-err-bad-base32-symbol",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJ1"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_base32"
+  },
+  {
+   "name": "uri-err-bad-base32-length",
+   "comment": "17 symbols: 1 mod 8 is never Base32",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQG"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_base32"
+  },
+  {
+   "name": "uri-err-wrong-padding",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=MFRGGZDFMZTWQ2LKNM%3D%3D"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_base32"
+  },
+  {
+   "name": "uri-err-space-in-secret",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZD%20GNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_base32"
+  },
+  {
+   "name": "uri-err-duplicate-secret",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&secret=JBSWY3DPEHPK3PXP"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "duplicate_parameter"
+  },
+  {
+   "name": "uri-err-duplicate-digits",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=6&DIGITS=8"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "duplicate_parameter"
+  },
+  {
+   "name": "uri-err-algorithm",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=MD5"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_algorithm"
+  },
+  {
+   "name": "uri-err-algorithm-dash",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA-256"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_algorithm"
+  },
+  {
+   "name": "uri-err-digits-5",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=5"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_digits"
+  },
+  {
+   "name": "uri-err-digits-9",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=9"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_digits"
+  },
+  {
+   "name": "uri-err-digits-text",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=six"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_digits"
+  },
+  {
+   "name": "uri-err-period-0",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=0"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_period"
+  },
+  {
+   "name": "uri-err-period-huge",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=3601"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_period"
+  },
+  {
+   "name": "uri-err-period-negative",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=-30"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_period"
+  },
+  {
+   "name": "uri-err-hotp-no-counter",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "missing_counter"
+  },
+  {
+   "name": "uri-err-hotp-bad-counter",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1e3"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_counter"
+  },
+  {
+   "name": "uri-err-steam-encoder",
+   "comment": "Steam Guard's 5-character alphabet: refuse, never show wrong codes",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/Steam:x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&encoder=steam"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "unsupported_encoder"
+  },
+  {
+   "name": "uri-err-bad-escape",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/a%2?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_encoding"
+  },
+  {
+   "name": "uri-err-not-utf8",
+   "inputs": {
+    "op": "uri",
+    "uri": "otpauth://totp/%C3%28?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+   },
+   "rng": [],
+   "expected": null,
+   "error": "bad_encoding"
+  }
+ ]
+}

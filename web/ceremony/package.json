@@ -1,0 +1,24 @@
+{
+  "name": "pvault-ceremony",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Password Vault /ceremony page: the WebAuthn handoff page (api.md §4.5) for Android and the iOS fallback.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.e2e.json --noEmit",
+    "build": "node build.mjs",
+    "test": "npm run test:unit",
+    "test:unit": "node scripts/clean.mjs build/test && tsc -p tsconfig.test.json && node --test --test-reporter=spec build/test/test/unit/",
+    "test:e2e": "node scripts/clean.mjs build/e2e && tsc -p tsconfig.e2e.json && node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

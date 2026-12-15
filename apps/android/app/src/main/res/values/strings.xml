@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Password Vault</string>
+    <string name="autofill_search">Search Password Vault</string>
+    <string name="credential_provider_subtitle">Passkeys</string>
+</resources>

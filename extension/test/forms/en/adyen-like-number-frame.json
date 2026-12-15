@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Adyen-secured-field-style iframe: card number only, aria-label + placeholder.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_number"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

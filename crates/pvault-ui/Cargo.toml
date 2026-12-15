@@ -1,0 +1,21 @@
+[package]
+name = "pvault-ui"
+description = "Password Vault's design system for the iced UIs: tokens, bundled fonts, icons, styles and widget builders."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# The bundled fonts are under the SIL Open Font License 1.1 (fonts/OFL-*.txt, fonts/README.md).
+
+[dependencies]
+# `advanced`: the Kreatura look's two small wrapper widgets (`src/kreatura.rs`).
+iced = { workspace = true, features = ["advanced"] }
+pvault-core.workspace = true
+
+[dev-dependencies]
+# Reads design/themes.json in the palette test.
+serde_json.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

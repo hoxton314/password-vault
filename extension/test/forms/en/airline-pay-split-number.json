@@ -1,0 +1,40 @@
+{
+  "lang": "en",
+  "description": "Airline payment: number in four boxes under 'Credit card number', 'Valid thru' MM/YY, CVV2, cardholder.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "2": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "3": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "4": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "5": {
+      "type": "other",
+      "label": "Valid thru",
+      "cc": "cc_exp"
+    },
+    "6": {
+      "type": "other",
+      "label": "CVV2",
+      "cc": "cc_cvc"
+    },
+    "7": {
+      "type": "other",
+      "label": "Cardholder name",
+      "cc": "cc_name"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

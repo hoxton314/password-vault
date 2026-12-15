@@ -1,0 +1,8 @@
+{
+  "lang": "en",
+  "description": "Enterprise SSO first step: only a Work email field (named domain_hint, type=text) and a Continue with SSO button",
+  "fields": {
+    "1": { "type": "username", "label": "Work email" }
+  },
+  "forms": { "a": "login" }
+}

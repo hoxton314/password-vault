@@ -1,0 +1,11 @@
+{
+  "lang": "en",
+  "description": "Content page with no login at all: a search box outside any form and a newsletter signup (first name + e-mail, button says \"Sign me up\") with an off-screen honeypot",
+  "fields": {
+    "1": { "type": "other", "label": "Search 2,000 recipes" },
+    "2": { "type": "other", "label": "First name", "id": "name_given" },
+    "3": { "type": "other", "label": "Email address", "id": "email" },
+    "4": { "type": "hidden" }
+  },
+  "forms": { "a": "other", "document": "other" }
+}

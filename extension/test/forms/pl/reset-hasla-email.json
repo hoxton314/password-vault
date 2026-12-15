@@ -1,0 +1,8 @@
+{
+  "lang": "pl",
+  "description": "'Nie pamiętasz hasła?' request page: only the account e-mail (name contains 'password_reset'), no password field; the identifier is genuinely the username of an account but the form is not a login.",
+  "fields": {
+    "1": { "type": "username", "label": "Adres e-mail konta", "accept": ["other"], "id_accept": ["email"] }
+  },
+  "forms": { "a": "other" }
+}

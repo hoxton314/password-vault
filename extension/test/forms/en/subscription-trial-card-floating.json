@@ -1,0 +1,32 @@
+{
+  "lang": "en",
+  "description": "Trial sign-up card form with floating labels: number, expiry, CVC and ZIP.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Card number",
+      "cc": "cc_number"
+    },
+    "2": {
+      "type": "other",
+      "label": "Expiry",
+      "cc": "cc_exp"
+    },
+    "3": {
+      "type": "other",
+      "label": "CVC",
+      "cc": "cc_cvc"
+    },
+    "4": {
+      "type": "other",
+      "label": "ZIP code",
+      "id": "postcode",
+      "id_accept": [
+        "none"
+      ]
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

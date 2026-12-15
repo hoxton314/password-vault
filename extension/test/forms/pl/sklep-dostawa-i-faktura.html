@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Ogródek Pod Lipą – dostawa i płatność</title>
+<style>
+body{font-family:Verdana,sans-serif;margin:0;background:#f6f3ec;color:#2a2a2a;font-size:13px}
+header{background:#4b6b2f;color:#fff;padding:14px 32px;font-size:20px}
+form{width:760px;margin:24px auto}
+fieldset{background:#fff;border:1px solid #d8d2c2;padding:14px 20px;margin:0 0 18px}
+legend{font-weight:bold;font-size:15px;padding:0 6px}
+.r{display:flex;gap:12px}
+.c{flex:1;margin-bottom:10px}.c.s{flex:0 0 110px}
+label{display:block;font-size:12px;margin-bottom:3px;color:#555}
+input,select{width:100%;box-sizing:border-box;height:32px;border:1px solid #b9b19c;padding:0 7px;background:#fff}
+.chk{margin:4px 0 14px}.chk input{width:auto;height:auto}
+button{background:#4b6b2f;color:#fff;border:0;height:40px;padding:0 26px;font-size:14px}
+</style></head><body>
+<header>Ogródek Pod Lipą</header>
+<form data-fx-form="a" action="#" method="post">
+<fieldset><legend>Adres dostawy</legend>
+<div class="r"><div class="c"><label for="d_fn">Imię</label><input id="d_fn" name="delivery[first_name]" autocomplete="shipping given-name" data-fx="1"></div>
+<div class="c"><label for="d_ln">Nazwisko</label><input id="d_ln" name="delivery[last_name]" autocomplete="shipping family-name" data-fx="2"></div></div>
+<div class="r"><div class="c"><label for="d_st">Ulica</label><input id="d_st" name="delivery[street]" data-fx="3"></div>
+<div class="c s"><label for="d_hn">Nr domu</label><input id="d_hn" name="delivery[building]" data-fx="4"></div>
+<div class="c s"><label for="d_fl">Nr lokalu</label><input id="d_fl" name="delivery[apartment]" data-fx="5"></div></div>
+<div class="r"><div class="c s"><label for="d_pc">Kod pocztowy</label><input id="d_pc" name="delivery[zip]" placeholder="np. 00-950" maxlength="6" data-fx="6"></div>
+<div class="c"><label for="d_ci">Miejscowość</label><input id="d_ci" name="delivery[city]" data-fx="7"></div>
+<div class="c"><label for="d_co">Kraj</label><select id="d_co" name="delivery[country]" data-fx="8"><option value="PL">Polska</option><option value="CZ">Czechy</option><option value="DE">Niemcy</option><option value="SK">Słowacja</option><option value="LT">Litwa</option></select></div></div>
+<div class="r"><div class="c s"><label for="d_cc">Kierunkowy</label><select id="d_cc" name="delivery[phone_prefix]" data-fx="9"><option value="+48">+48</option><option value="+420">+420</option><option value="+49">+49</option><option value="+421">+421</option></select></div>
+<div class="c"><label for="d_ph">Telefon do kuriera</label><input id="d_ph" type="tel" name="delivery[phone]" maxlength="9" data-fx="10"></div>
+<div class="c"><label for="d_em">E-mail</label><input id="d_em" type="email" name="email" data-fx="11"></div></div>
+</fieldset>
+<div class="chk"><input type="checkbox" id="inv" name="want_invoice" checked> <label for="inv" style="display:inline">Chcę otrzymać fakturę VAT</label></div>
+<fieldset><legend>Dane do faktury</legend>
+<div class="r"><div class="c"><label for="f_co">Nazwa firmy</label><input id="f_co" name="invoice[company]" data-fx="12"></div>
+<div class="c"><label for="f_nip">NIP</label><input id="f_nip" name="invoice[vat_id]" maxlength="13" data-fx="13"></div></div>
+<div class="c"><label for="f_ad">Ulica i numer</label><input id="f_ad" name="invoice[address]" data-fx="14"></div>
+<div class="r"><div class="c s"><label for="f_pc">Kod pocztowy</label><input id="f_pc" name="invoice[zip]" data-fx="15"></div>
+<div class="c"><label for="f_ci">Miejscowość</label><input id="f_ci" name="invoice[city]" data-fx="16"></div></div>
+</fieldset>
+<button type="submit">Przejdź do płatności</button>
+</form>
+</body></html>

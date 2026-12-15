@@ -1,0 +1,39 @@
+{
+  "lang": "en",
+  "description": "Payment step: card-type select, name on card, number, month (names) and year selects, CVV.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Card type",
+      "cc": "cc_brand"
+    },
+    "2": {
+      "type": "other",
+      "label": "Name on card",
+      "cc": "cc_name"
+    },
+    "3": {
+      "type": "other",
+      "label": "Card number",
+      "cc": "cc_number"
+    },
+    "4": {
+      "type": "other",
+      "label": "Expiry month",
+      "cc": "cc_exp_month"
+    },
+    "5": {
+      "type": "other",
+      "label": "Expiry year",
+      "cc": "cc_exp_year"
+    },
+    "6": {
+      "type": "other",
+      "label": "CVV",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

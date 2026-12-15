@@ -1,0 +1,11 @@
+# Public Suffix List snapshot embedded by pvault-core (url-matching.md §9).
+# Read by humans and by the refresh check; the core embeds public_suffix_list.dat with include_str!.
+source_url = https://publicsuffix.org/list/public_suffix_list.dat
+upstream_repo = https://github.com/publicsuffix/list
+list_version = 2026-11-12_16-18-22_UTC
+repo_head_commit = 4b7a3042da7f7de9bf4600d2e0cf0026d7306fa0
+last_list_change_commit = 905c2f8950fc646b8df073321ea567dadefaa3a2
+last_list_change_date = 2026-11-11T16:02:25Z
+fetched = 2026-11-12
+sha256 = 4b65fc5843ae1245bce230b0ae41133439f1fc3c28fab7f6384ea0d63cde701a
+licence = MPL-2.0 (header kept unmodified in the vendored file)

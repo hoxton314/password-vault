@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Coffee-shop newsletter box: placeholder-only first name + e-mail and an opacity:0 1px honeypot; only two id types, not an identity group, intent other.",
+  "fields": {
+    "1": { "type": "other", "label": "Twoje imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Twój e-mail", "id": "email" },
+    "3": { "type": "hidden" }
+  },
+  "forms": { "a": "other" }
+}

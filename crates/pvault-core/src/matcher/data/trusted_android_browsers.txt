@@ -1,0 +1,14 @@
+# Bundled trusted Android browser list (url-matching.md §7.2, DC-29, OPEN-6, OPEN-7).
+#
+# Only a browser on this list may supply a web domain (ViewNode.getWebDomain()) to the matcher. Format,
+# one browser per line:
+#
+#   <package> <sha256 of a signing certificate, hex, colons allowed> [<sha256> ...] [folds_idna_deviations]
+#
+# Blank lines and lines starting with '#' are ignored. A malformed line is skipped (it never trusts
+# anything), and a unit test fails on it so a typo is caught in review.
+#
+# DELIBERATELY EMPTY in Phase 1. Entries need the measurements of Phase 8 (scheme reported, frame
+# behaviour, native autofill integration rather than compatibility mode, IDNA folding, DC-17/DC-29) and
+# the owner's choice of seed source (OPEN-7). An empty list fails safe: every web domain an app reports
+# is treated as web content in a non-browser app (DC-9), so nothing is filled from Android browsers.

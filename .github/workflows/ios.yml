@@ -1,0 +1,111 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# iOS gate (Phase 7, experimental): builds pvault-ffi for the simulator, generates the Xcode project and
+# runs the XCTest unit tests (apps/ios/Tests) on the iOS simulator. No signing anywhere
+# (CODE_SIGNING_ALLOWED=NO): no Apple identity is used by CI.
+#
+# NEEDS A MAC, so it is MANUAL ONLY (`workflow_dispatch`) and targets a SELF-HOSTED runner with the
+# labels `self-hosted` and `macOS` (a normal user account, PLAN D55). It does not run on pushes or pull
+# requests: a self-hosted runner must never build code from a fork's pull request. Host tools:
+#   - Rust: the toolchain installed in the runner user's ~/.cargo (1.100.0 + aarch64-apple-ios[-sim]),
+#     selected with RUSTUP_TOOLCHAIN; the job never installs or updates toolchains.
+#   - Xcode 27 + the iOS 18.3 simulator runtime (system-wide).
+#   - XcodeGen: downloaded into the job's temp dir every run and checked against the SHA-256 below
+#     (the GitHub release asset digest), never taken from the host.
+# Supply chain as ci.yml (TM-R30, DC-24): no Actions cache; the checkout action is pinned by SHA.
+# Disk: the Mac is tight. The cargo target dir and DerivedData live inside the job workspace and
+# are deleted at the end, pass or fail (about 1.5 GB while it runs).
+#
+# The dev-server end-to-end tests (apps/ios/scripts/dev-e2e.sh) need a Linux dev host with a dev server and run
+# by hand, not here.
+
+name: ios
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  RUSTUP_TOOLCHAIN: "1.100.0"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "4"
+  IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+  XCODEGEN_VERSION: "2.46.0"
+  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+  IOS_SIMULATOR: "iPhone 16"
+
+jobs:
+  simulator:
+    name: iOS simulator tests
+    # Self-hosted Mac (see the header): register a runner with these labels before starting the job.
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Tools
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version
+          for t in aarch64-apple-ios-sim; do
+            rustup target list --installed | grep -qx "$t" || { echo "missing Rust target $t on the runner"; exit 1; }
+          done
+          d="$RUNNER_TEMP/xcodegen-$GITHUB_RUN_ID"
+          rm -rf "$d" && mkdir -p "$d"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$d/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $d/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$d/xcodegen.zip" -d "$d"
+          "$d/xcodegen/bin/xcodegen" --version
+          echo "$d/xcodegen/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
+          df -h /System/Volumes/Data | tail -1
+
+      - name: Build the core for the simulator
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/.ci-target" nice -n 10 apps/ios/scripts/build-rust.sh --sim-only
+
+      - name: Generate the project
+        working-directory: apps/ios
+        run: xcodegen generate --quiet
+
+      - name: Release signs without get-task-allow (TM-R49)
+        working-directory: apps/ios
+        run: |
+          # CI never signs, so it checks the setting that keeps Xcode from injecting the entitlement;
+          # the weekly install script checks the signed app itself (scripts/weekly).
+          for t in PasswordVault AutoFill; do
+            v=$(xcodebuild -project PasswordVault.xcodeproj -target "$t" -configuration Release \
+                  -showBuildSettings 2>/dev/null | awk -F' = ' '$1 ~ /^ *CODE_SIGN_INJECT_BASE_ENTITLEMENTS$/ {print $2}')
+            echo "$t: CODE_SIGN_INJECT_BASE_ENTITLEMENTS=$v"
+            [ "$v" = NO ] || { echo "Release $t would get get-task-allow"; exit 1; }
+          done
+          for f in PasswordVault/PasswordVault.entitlements AutoFill/AutoFill.entitlements; do
+            ! /usr/libexec/PlistBuddy -c 'Print :get-task-allow' "$f" 2>/dev/null | grep -qx true \
+              || { echo "$f sets get-task-allow"; exit 1; }
+          done
+
+      - name: Simulator tests
+        working-directory: apps/ios
+        run: |
+          nice -n 10 xcodebuild -project PasswordVault.xcodeproj -scheme PasswordVault \
+            -destination "platform=iOS Simulator,name=$IOS_SIMULATOR" \
+            -derivedDataPath "$GITHUB_WORKSPACE/.ci-dd" CODE_SIGNING_ALLOWED=NO test
+
+      - name: Clean up
+        if: always()
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/.ci-target" "$GITHUB_WORKSPACE/.ci-dd" apps/ios/Rust apps/ios/PasswordVault.xcodeproj \
+            "$RUNNER_TEMP/xcodegen-$GITHUB_RUN_ID"
+          xcrun simctl shutdown "$IOS_SIMULATOR" 2>/dev/null || true

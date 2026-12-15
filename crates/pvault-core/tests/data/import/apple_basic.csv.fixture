@@ -1,0 +1,10 @@
+﻿"Title","URL","Username","Password","Notes","OTPAuth"
+"example.com (alice@example.com)","https://example.com/","alice@example.com","fake-apple-1","recovery hint:
+not a real code","otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+"Broken OTP","https://broken.example.org/","bo","fake-apple-2","","otpauth://totp/Broken?secret=!!notbase32!!"
+"passkey.example.org","https://passkey.example.org/","pat","","",""
+"Example Group","https://a.example.org/","grp","fake-apple-3","",""
+"Example Group","https://b.example.org/","grp","fake-apple-3","",""
+"Local NAS","","admin","fake-apple-4","",""
+"","","","","",""
+"example.com (alice@example.com)","https://example.com/","alice@example.com","fake-apple-1","","otpauth://totp/Example:alice@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example"

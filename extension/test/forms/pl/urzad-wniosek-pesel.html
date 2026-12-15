@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>e-Urząd – wniosek o kartę parkingową</title>
+<style>
+body{font-family:"Source Sans Pro",Arial,sans-serif;margin:0;background:#fff;color:#1b1b1b}
+.gov{background:#d4213d;height:6px}
+.bar{padding:14px 40px;border-bottom:1px solid #ddd;font-size:20px;font-weight:600;display:flex;justify-content:space-between}
+.bar small{font-size:14px;font-weight:400}
+main{width:560px;margin:30px auto}
+h1{font-size:26px;margin:0 0 20px}
+fieldset{border:1px solid #bbb;padding:14px 18px;margin-bottom:18px}
+legend{font-weight:600;padding:0 6px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 5px}
+input{width:100%;box-sizing:border-box;height:40px;border:2px solid #1b1b1b;padding:0 10px;font-size:15px}
+button{height:44px;padding:0 26px;background:#0052a5;color:#fff;border:0;font-size:15px}
+</style></head><body>
+<div class="gov"></div>
+<div class="bar">e-Urząd <small>Zalogowano: Jan Testowy · <a href="#">Wyloguj</a></small></div>
+<main>
+<h1>Wniosek o wydanie karty parkingowej</h1>
+<form data-fx-form="a" action="#" method="post">
+<fieldset><legend>Dane wnioskodawcy</legend>
+<label for="w_imie">Imię</label><input id="w_imie" name="firstName" autocomplete="given-name" data-fx="1">
+<label for="w_nazw">Nazwisko</label><input id="w_nazw" name="lastName" autocomplete="family-name" data-fx="2">
+<label for="w_pesel">PESEL</label><input id="w_pesel" name="login_id" inputmode="numeric" maxlength="11" data-fx="3">
+</fieldset>
+<fieldset><legend>Dane kontaktowe</legend>
+<label for="w_mail">Adres e-mail</label><input id="w_mail" type="email" name="username" data-fx="4">
+<label for="w_tel">Numer telefonu</label><input id="w_tel" type="tel" name="phone" data-fx="5">
+</fieldset>
+<fieldset><legend>Pojazd</legend>
+<label for="w_rej">Numer rejestracyjny</label><input id="w_rej" name="reg" data-fx="6">
+</fieldset>
+<button type="submit">Wyślij wniosek</button>
+</form>
+</main>
+</body></html>

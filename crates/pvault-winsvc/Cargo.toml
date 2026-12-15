@@ -1,0 +1,34 @@
+[package]
+name = "pvault-winsvc"
+description = "Windows background process (per-user, started at logon): session owner and named-pipe IPC server over the pvault-daemon library."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# The pure modules (events.rs, launch.rs) build and test everywhere.
+[dependencies]
+pvault-native = { path = "../pvault-native", features = ["ipc", "transport"] }
+pvault-win = { path = "../pvault-win" }
+
+# Everything else is Windows only; on other targets `main` says so and exits 2.
+[target.'cfg(windows)'.dependencies]
+pvault-core = { path = "../pvault-core" }
+pvault-daemon = { path = "../pvault-daemon" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+getrandom.workspace = true
+# keys.rs: the SecurityKeys seam's types (SecretString, serde_json::Value).
+serde_json.workspace = true
+# parts.rs: SHA-256 of the message for the PCP signer (crypto §8.1).
+sha2.workspace = true
+
+[features]
+# Accept the development `unix:` server from config.toml in a release build (it can't connect on
+# Windows anyway; kept for parity with pvault-daemon).
+dev-server = ["pvault-daemon/dev-server"]
+
+[lints.cargo]
+unused_dependencies = "warn"

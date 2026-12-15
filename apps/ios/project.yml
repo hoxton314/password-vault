@@ -1,0 +1,209 @@
+# XcodeGen spec (XcodeGen 2.46). The .xcodeproj is generated, never committed:
+#
+#   scripts/build-rust.sh            # Rust/PvaultFFI.xcframework + Rust/Generated/PvaultFFI.swift
+#   xcodegen generate                # PasswordVault.xcodeproj
+#
+# Targets:
+#   VaultKit        framework: the generated UniFFI Swift + the platform layer (Secure Enclave keys,
+#                   Keychain, WebAuthn, lock policy, clipboard, identity store). Linked by both.
+#   PasswordVault   the app (setup + management, D38), iPhone + iPad.
+#   AutoFill        the AutoFill credential provider extension (passwords, passkeys, iOS 18 one-time codes).
+#   VaultKitTests   XCTest unit tests, hosted by the app, run in the simulator.
+name: PasswordVault
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    Release:
+      # TM-R49 (review P78A-4): the build installed on the owner's phone carries no
+      # `get-task-allow`, so no Mac can attach a debugger to it. Development signing injects it by
+      # default; scripts/weekly/rebuild-install.sh checks the signed app and refuses otherwise.
+      CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+targets:
+  VaultKit:
+    type: framework
+    platform: iOS
+    preBuildScripts:
+      # A core built with --dev-server (scripts/dev-e2e.sh) has the dev transport: never let it
+      # into anything but a simulator build.
+      - name: Refuse a dev-server core outside the simulator
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Rust/build-info.txt
+        script: |
+          if grep -q '^dev_server=1' "$SRCROOT/Rust/build-info.txt" && [ "$PLATFORM_NAME" != "iphonesimulator" ]; then
+            echo "error: apps/ios/Rust was built with --dev-server; run scripts/build-rust.sh first"
+            exit 1
+          fi
+    sources:
+      - path: VaultKit
+      - path: Rust/Generated/PvaultFFI.swift
+        group: VaultKit/Generated
+      # System C's fonts (Space Grotesk, Fira Code; OFL, licences included), straight from
+      # crates/pvault-ui/fonts: VaultKit's bundle, registered once per process (PVFonts), so the
+      # app and the AutoFill extension share one copy.
+      - path: ../../crates/pvault-ui/fonts
+        buildPhase: resources
+        includes:
+          - "*.ttf"
+          - "OFL-*.txt"
+    dependencies:
+      - framework: Rust/PvaultFFI.xcframework
+        embed: false
+      - sdk: LocalAuthentication.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PVAULT_BUNDLE_PREFIX).kit
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: YES
+        # The generated bindings aren't ours to lint.
+        SWIFT_SUPPRESS_WARNINGS: NO
+  PasswordVault:
+    type: application
+    platform: iOS
+    sources:
+      - path: PasswordVault
+    dependencies:
+      - target: VaultKit
+      - target: AutoFill
+      - sdk: AVFoundation.framework
+    info:
+      path: PasswordVault/Info.plist
+      properties:
+        CFBundleDisplayName: Password Vault
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIUserInterfaceStyle: Dark
+        NSFaceIDUsageDescription: Unlock Password Vault and confirm sensitive entries with Face ID.
+        # M-iPhone "Scan QR" (app only; the AutoFill extension has no camera path). Asked only when
+        # the scanner opens.
+        NSCameraUsageDescription: Password Vault uses the camera only to read a one-time-code QR code while you scan one. Nothing is saved or sent.
+        # The quick-lookup / ceremony fallback scheme (api.md §4.5, only if the B-1 spike fails).
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PVAULT_BUNDLE_PREFIX).ceremony
+            CFBundleURLSchemes: [pvault-auth]
+        PvaultAppGroup: $(PVAULT_APP_GROUP)
+        PvaultKeychainGroup: $(AppIdentifierPrefix)$(PVAULT_KEYCHAIN_GROUP)
+        # The deployment profile (Config/Base.xcconfig + Rust/Profile.xcconfig): AppConfig.
+        PvaultServerHost: $(PVAULT_SERVER_HOST)
+        PvaultServerIPv4: $(PVAULT_SERVER_IPV4)
+        PvaultServerIPv6: $(PVAULT_SERVER_IPV6)
+        PvaultAppId: $(PVAULT_BUNDLE_PREFIX)
+        # TM-R49: the commit this build was made from (Rust/BuildInfo.xcconfig), shown in Settings.
+        PvaultBuildCommit: $(PVAULT_BUILD_COMMIT)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PVAULT_BUNDLE_PREFIX)
+        PRODUCT_NAME: PasswordVault
+        CODE_SIGN_ENTITLEMENTS: PasswordVault/PasswordVault.entitlements
+        # L-Icons: generated by scripts/make-app-icon.sh (PasswordVault/Assets.xcassets/AppIcon.appiconset).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks
+        # The entitlements section must be in the main executable, not Xcode's debug dylib.
+        ENABLE_DEBUG_DYLIB: NO
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": $(inherited) $(PVAULT_SIM_ENTITLEMENTS_$(CODE_SIGNING_ALLOWED))
+  AutoFill:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AutoFill
+    dependencies:
+      - target: VaultKit
+        embed: false
+      - sdk: AuthenticationServices.framework
+    info:
+      path: AutoFill/Info.plist
+      properties:
+        CFBundleDisplayName: Password Vault
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSFaceIDUsageDescription: Unlock Password Vault to fill a password.
+        PvaultAppGroup: $(PVAULT_APP_GROUP)
+        PvaultKeychainGroup: $(AppIdentifierPrefix)$(PVAULT_KEYCHAIN_GROUP)
+        # The deployment profile (Config/Base.xcconfig + Rust/Profile.xcconfig): AppConfig.
+        PvaultServerHost: $(PVAULT_SERVER_HOST)
+        PvaultServerIPv4: $(PVAULT_SERVER_IPV4)
+        PvaultServerIPv6: $(PVAULT_SERVER_IPV6)
+        PvaultAppId: $(PVAULT_BUNDLE_PREFIX)
+        # TM-R49: the commit this build was made from (Rust/BuildInfo.xcconfig), shown in Settings.
+        PvaultBuildCommit: $(PVAULT_BUILD_COMMIT)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              # iOS 18+: the one-time-code path (prepareOneTimeCodeCredentialList).
+              ProvidesOneTimeCodes: true
+              # Passkeys (iOS 17+, README "Passkeys"): create + sign in through the core.
+              ProvidesPasskeys: true
+            ASCredentialProviderExtensionShowsConfigurationUI: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PVAULT_BUNDLE_PREFIX).autofill
+        PRODUCT_NAME: AutoFill
+        CODE_SIGN_ENTITLEMENTS: AutoFill/AutoFill.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+  VaultKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      # The AutoFill extension's views, compiled into the tests too so they render in both themes
+      # (the extension target itself isn't linkable from a test bundle).
+      - path: AutoFill/CredentialProviderViewController.swift
+    dependencies:
+      - target: VaultKit
+      - target: PasswordVault
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PVAULT_BUNDLE_PREFIX).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/PasswordVault.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PasswordVault
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  PasswordVault:
+    build:
+      targets:
+        PasswordVault: all
+        AutoFill: all
+        VaultKitTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - VaultKitTests
+    run:
+      config: Debug
+    archive:
+      config: Release

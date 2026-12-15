@@ -1,0 +1,52 @@
+{
+  "lang": "pl",
+  "description": "Hotel booking: guest name, e-mail, phone, then a card guarantee block with card-type select, number, 'Właściciel karty' and MM/RRRR expiry.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Imię",
+      "id": "name_given"
+    },
+    "2": {
+      "type": "other",
+      "label": "Nazwisko",
+      "id": "name_family"
+    },
+    "3": {
+      "type": "other",
+      "label": "E-mail",
+      "id": "email",
+      "accept": [
+        "username"
+      ]
+    },
+    "4": {
+      "type": "other",
+      "label": "Telefon",
+      "id": "phone"
+    },
+    "5": {
+      "type": "other",
+      "label": "Typ karty",
+      "cc": "cc_brand"
+    },
+    "6": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "7": {
+      "type": "other",
+      "label": "Właściciel karty",
+      "cc": "cc_name"
+    },
+    "8": {
+      "type": "other",
+      "label": "Data ważności",
+      "cc": "cc_exp"
+    }
+  },
+  "forms": {
+    "a": "address"
+  }
+}

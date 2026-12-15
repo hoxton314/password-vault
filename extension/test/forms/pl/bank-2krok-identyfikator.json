@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Bank multi-step login, page 1: only the identifier field (JSF-style meaningless id, label is a span above, no <label>) and a 'Dalej' button; no password on the page.",
+  "fields": {
+    "1": { "type": "username", "label": "Identyfikator" },
+    "2": { "type": "hidden" }
+  },
+  "forms": { "a": "login" }
+}

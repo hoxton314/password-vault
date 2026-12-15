@@ -1,0 +1,12 @@
+{
+  "lang": "en",
+  "description": "Contact form with name, e-mail, topic select and message; includes a member-number field named \"username\" that is not a login",
+  "fields": {
+    "1": { "type": "other", "label": "Your name", "id": "name_full" },
+    "2": { "type": "other", "label": "Email", "id": "email" },
+    "3": { "type": "other", "label": "Member number (if you have one)" },
+    "4": { "type": "other", "label": "Topic" },
+    "5": { "type": "other", "label": "Message" }
+  },
+  "forms": { "a": "other" }
+}

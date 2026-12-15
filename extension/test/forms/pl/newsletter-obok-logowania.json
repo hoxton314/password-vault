@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Bookshop login next to a newsletter sign-up box (e-mail only, must be other); header search input named 'pass' with a display:none 'Hasło' span next to it that must not count; honeypot.",
+  "fields": {
+    "1": { "type": "username", "label": "E-mail" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "other", "label": "Twój e-mail", "id": "email" },
+    "4": { "type": "hidden" },
+    "5": { "type": "other" }
+  },
+  "forms": { "a": "login", "b": "other", "c": "other" }
+}

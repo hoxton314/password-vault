@@ -1,0 +1,38 @@
+/* Rotation side panel (Phase 6; board 19's card on the extension side, lead decision: no board of its
+   own, follows 19). Components and colours come from c2/base.css (tokens); this file lays them out.
+   Width: Edge's side panel, 320–500 px. */
+
+body.sidepanel { min-height: 100vh; }
+.sp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.sp-head svg { flex: 0 0 auto; color: var(--text); }
+.sp-tab { margin-left: auto; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sp-body { display: flex; flex-direction: column; gap: var(--sp-l); padding: var(--sp-l) 14px; }
+.sp-note { margin: 0; }
+.sp-note.att { color: var(--attention); }
+
+/* The card (board 19: initial tile, title, username · host, category badge; four numbered steps) */
+.sp-card { cursor: default; gap: var(--sp-m); }
+.sp-card-top { display: flex; align-items: center; gap: 10px; }
+.sp-badge { flex: 0 0 auto; padding: 2px 8px; border: 1px solid var(--attention-edge); border-radius: 999px; background: var(--attention-bg); color: var(--attention);
+  font: 500 11px/16px var(--f-mono); font-variant-ligatures: none; }
+.sp-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.sp-step { display: flex; gap: 10px; padding: 10px; border: 1px solid transparent; border-radius: var(--r-sm); }
+.sp-step.now { border-color: var(--accent); background: var(--rec-bg); }
+.sp-step.later { opacity: .72; }
+.sp-step-n { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--border-strong); font: 700 12px/1 var(--f-ui); color: var(--text-muted); }
+.sp-step.now .sp-step-n { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.sp-step.done .sp-step-n { border-color: var(--safe-edge); color: var(--safe); }
+.sp-step-b { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.sp-step-t { font-weight: 500; }
+.sp-plan { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--raised); }
+.sp-plan-t { font-size: 13px; }
+.sp-plan .c-row-s { white-space: normal; word-break: break-all; }
+.sp-wrap { flex-wrap: wrap; }
+.sp-never { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--border-strong); border-radius: var(--r-sm); }
+.sp-verify { display: flex; flex-direction: column; gap: 6px; }
+
+/* Up next (board 19 UP NEXT: "#n", title, the first why) */
+.sp-upnext { display: flex; flex-direction: column; gap: 4px; }
+.sp-upnext-row { cursor: default; }
+.sp-pos { flex: 0 0 auto; color: var(--text-muted); width: 28px; }

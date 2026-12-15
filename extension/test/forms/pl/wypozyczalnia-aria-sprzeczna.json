@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Bike-rental login with phone number as identifier and a 6-digit PIN as password; both <label for> point at nonexistent ids (labels are just above), and the aria-labels are swapped ('Hasło' on the phone field, 'Login' on the PIN).",
+  "fields": {
+    "1": { "type": "username", "label": "Numer telefonu" },
+    "2": { "type": "current_password", "label": "PIN" }
+  },
+  "forms": { "a": "login" }
+}

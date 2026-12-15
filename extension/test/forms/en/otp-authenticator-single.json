@@ -1,0 +1,8 @@
+{
+  "lang": "en",
+  "description": "Single TOTP field labelled Authenticator code, but its name is \"password\"; username only shown as bold text",
+  "fields": {
+    "1": { "type": "otp", "label": "Authenticator code" }
+  },
+  "forms": { "a": "otp_step" }
+}

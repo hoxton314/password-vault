@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pay your bill - Riverbend Water</title>
+<style>
+body{font-family:Verdana,sans-serif;font-size:13px;margin:0;background:#f0f6fa}
+.w{width:500px;margin:40px auto;background:#fff;border:1px solid #9cc3d9}
+.w h1{margin:0;background:#0b6fa4;color:#fff;font-size:16px;padding:10px 14px}
+table{margin:14px}
+th{text-align:left;font-weight:normal;padding:6px 10px 6px 0}
+td input{width:180px;padding:4px;border:1px solid #7aa7c0}
+.hint{color:#666;font-size:11px}
+</style></head><body>
+<div class="w">
+<h1>Customer login</h1>
+<form action="#" method="post" data-fx-form="a">
+<table>
+<tr><th><label for="acct">Account number</label></th><td><input id="acct" name="acct" inputmode="numeric" data-fx="1"><div class="hint">10 digits, top right of your bill</div></td></tr>
+<tr><th><label for="zip">Service ZIP code</label></th><td><input id="zip" name="zip" maxlength="5" data-fx="2"></td></tr>
+<tr><th><label for="pin">4-digit PIN</label></th><td><input id="pin" name="pin" type="password" maxlength="4" inputmode="numeric" data-fx="3"></td></tr>
+<tr><th></th><td><input type="submit" value="Log in"></td></tr>
+</table>
+</form>
+<p style="margin:0 14px 14px">No PIN yet? <a href="#">Register your account</a>.</p>
+</div>
+</body></html>

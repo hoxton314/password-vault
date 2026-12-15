@@ -1,0 +1,85 @@
+[package]
+name = "pvault-wasm"
+description = "WebAssembly bindings of pvault-core for the extension and the web viewer."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["matcher", "strength", "extension"]
+# For the size measurement in the Phase 1 report only: the URL matcher (url + ICU4X idna + the PSL
+# snapshot) and the MP strength estimator (zxcvbn) are the two big parts of the binary. pvault-core
+# always compiles them; turning a feature off drops its bindings, so the linker discards the code.
+# Shipped builds use the defaults.
+matcher = ["dep:serde", "dep:serde_json"]
+strength = []
+# The client internals (src/client): the JS transport, the promise glue, the WebCrypto signer and
+# the session logic. Exports no class on its own; `extension` and `web` choose which classes a build
+# exports. Needs the matcher.
+client = ["matcher", "dep:js-sys", "dep:wasm-bindgen-futures", "dep:p256"]
+# The extension's classes (`Enrolment`, `VaultSession`): enrolment, unlock, sync, matching over the
+# decrypted vault, fill values, saves. In the defaults, so extension/build.sh builds exactly these.
+extension = ["client"]
+# The web viewer's classes (src/web, Phase 5: `WebEnrolment`, `WebLogin`, `WebSession`): enrolment as
+# a `web` device, the MP + YubiKey sign-in, the cookie session, read-only views. Not in the defaults:
+# web/viewer/build-wasm.sh builds `--no-default-features --features web`, so the viewer's WASM holds
+# none of the extension's write-capable classes and the extension's holds none of these (D38, defence
+# in depth). Tests compile both (src/web's native e2e runs with the defaults).
+web = ["client"]
+
+[dependencies]
+pvault-core.workspace = true
+wasm-bindgen.workspace = true
+zeroize.workspace = true
+# The matcher's items go in, and its results come out, as JSON (Phase 1 sketch, src/matching.rs).
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+# The client's WebCrypto device key (src/client/signer.rs): P-256 signatures normalised to low-S and
+# checked before they are sent (crypto §8.1). Already in pvault-core's tree.
+p256 = { workspace = true, optional = true }
+
+# crypto.md §12: the browser's crypto.getRandomValues, enabled only here and only for wasm32.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+# The client's JS transport and promises (src/client/js.rs, wasm32 only).
+js-sys = { workspace = true, optional = true }
+wasm-bindgen-futures = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The same vector files as pvault-core's own tests (crypto.md §13); `test-vectors` gives the fixed RNG.
+# A dev-dependency only: CI's `cargo tree -e normal,features` check keeps it out of shipped builds.
+pvault-core = { workspace = true, features = ["test-vectors"] }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+# RFC 9106 §5.3 needs a secret and associated data, which pvault-core's Argon2id call never passes.
+argon2.workspace = true
+
+# crypto.md §13: the vectors run under wasm32, in Node and in a headless browser
+# (crates/pvault-wasm/run-wasm-tests.sh, .github/workflows/wasm.yml).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+
+# The client binding's end-to-end test (src/client/e2e.rs): the real server in-process, with the
+# server's own test harness (`pvault-server/tests/common`, `signup_webauthn_support`, included by
+# path) and its synthetic YubiKeys. Native only; nothing here is a new package.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pvault-server = { path = "../pvault-server", features = ["test-support"] }
+pvault-whois = { path = "../pvault-whois", features = ["test-support"] }
+tokio = { workspace = true, features = ["rt", "macros"] }
+axum = { workspace = true, features = ["tokio", "http1"] }
+http.workspace = true
+http-body-util.workspace = true
+tower = { workspace = true, features = ["util"] }
+tempfile.workspace = true
+rusqlite.workspace = true
+webauthn-rs.workspace = true
+sha2.workspace = true
+x509-cert.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+ciborium.workspace = true

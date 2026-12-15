@@ -1,0 +1,37 @@
+[package]
+name = "pvault-nm-host"
+description = "Native-messaging host: bridges the browser extension to pvault-daemon."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "pvault_nm_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pvault-nm-host"
+path = "src/main.rs"
+
+[dependencies]
+pvault-core.workspace = true
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
+tokio = { workspace = true, features = ["rt", "macros", "io-std", "io-util", "time", "sync"] }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+# Windows (Phase 9): `--register` (HKCU registry, %LOCALAPPDATA% paths) through pvault-win.
+[target.'cfg(windows)'.dependencies]
+pvault-win = { path = "../pvault-win" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "io-std", "io-util", "time", "sync", "net", "rt-multi-thread"] }
+tempfile.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

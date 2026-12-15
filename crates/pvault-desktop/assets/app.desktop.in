@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Password Vault
+GenericName=Password Manager
+Comment=Your passwords, passkeys and secrets, end-to-end encrypted
+# A template: scripts/install-desktop-remote.sh installs it as <app id>.desktop. @BIN@ becomes the
+# absolute install directory (/opt/pvault/bin, the root-owned prefix; not on the login PATH) and
+# @APP_ID@ the deployment profile's PVAULT_APP_ID (the window's app id, pvault_native::desktop::APP_ID).
+# A second start focuses the open window.
+Exec=@BIN@/pvault-desktop
+TryExec=@BIN@/pvault-desktop
+Icon=@APP_ID@
+StartupWMClass=@APP_ID@
+Categories=Utility;Security;
+Keywords=password;vault;keyring;passkey;totp;
+Terminal=false
+SingleMainWindow=true
+Actions=picker;lock;
+
+[Desktop Action picker]
+Name=Quick picker
+Exec=@BIN@/pvault-picker
+
+[Desktop Action lock]
+Name=Lock now
+Exec=@BIN@/pvault lock

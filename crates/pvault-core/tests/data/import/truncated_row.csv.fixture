@@ -1,0 +1,3 @@
+name,url,username,password,note
+t.example.com,https://t.example.com/,u,fake-t,
+u.example.com,https://u.ex

@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "PayU-style iframe holding only the expiry, placeholder MM/RR (Polish RR = year).",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_exp"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

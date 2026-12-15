@@ -1,0 +1,3 @@
+name,url,username,password
+a.example.com,https://a.example.com/,u1,fake-a
+b.example.com,https://b.example.com/,u2,fake-b

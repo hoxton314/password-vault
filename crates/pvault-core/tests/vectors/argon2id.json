@@ -1,0 +1,467 @@
+{
+  "construction": "argon2id",
+  "spec": "crypto.md \u00a72.2, \u00a72.3",
+  "version": 1,
+  "source": "RFC 9106 \u00a75.3; others: gen/kdf_vectors.py (argon2-cffi, unicodedata)",
+  "vectors": [
+    {
+      "name": "rfc9106-5.3-argon2id",
+      "comment": "RFC 9106 \u00a75.3 test vector, through the argon2 crate directly (K and X are not used by pvault, p = 4 is not allowed by KdfParams)",
+      "inputs": {
+        "op": "rfc9106",
+        "password": "0101010101010101010101010101010101010101010101010101010101010101",
+        "salt": "02020202020202020202020202020202",
+        "secret": "0303030303030303",
+        "ad": "040404040404040404040404",
+        "m_kib": 32,
+        "t": 3,
+        "p": 4
+      },
+      "expected": {
+        "tag": "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+      },
+      "error": null
+    },
+    {
+      "name": "encode-default",
+      "inputs": {
+        "op": "encode",
+        "m_kib": 65536,
+        "t": 3,
+        "salt": "ba9252a56f5064c7dac736a3e71cf386"
+      },
+      "expected": {
+        "kdf_params": "01000100000000000300000001ba9252a56f5064c7dac736a3e71cf386"
+      },
+      "error": null
+    },
+    {
+      "name": "encode-ceiling",
+      "inputs": {
+        "op": "encode",
+        "m_kib": 262144,
+        "t": 10,
+        "salt": "df3f7be5c61cc87977a934dcf3c0ce55"
+      },
+      "expected": {
+        "kdf_params": "01000400000000000a00000001df3f7be5c61cc87977a934dcf3c0ce55"
+      },
+      "error": null
+    },
+    {
+      "name": "encode-odd",
+      "inputs": {
+        "op": "encode",
+        "m_kib": 16909060,
+        "t": 168496141,
+        "salt": "a6aabf8a163c0a863682b3a0cf80f01d"
+      },
+      "expected": {
+        "kdf_params": "01010203040a0b0c0d00000001a6aabf8a163c0a863682b3a0cf80f01d"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-ascii",
+      "inputs": {
+        "op": "mk",
+        "mp": "correct horse battery staple synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "320e218c82546a32e402405c37920a28498df61194d257070500129fc907d2c6",
+        "nfc_utf8": "636f727265637420686f727365206261747465727920737461706c652073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-nfc-composed",
+      "comment": "composed and decomposed \u00e9 give the same MK",
+      "inputs": {
+        "op": "mk",
+        "mp": "caf\u00e9 cr\u00e8me synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "98c281370af1eef0fbd5bbfc5e53a2eeeab1516ffd18392fa3689c633a6e81d1",
+        "nfc_utf8": "636166c3a9206372c3a86d652073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-nfc-decomposed",
+      "comment": "decomposed input, same MK as mk-nfc-composed",
+      "inputs": {
+        "op": "mk",
+        "mp": "cafe\u0301 cre\u0300me synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "98c281370af1eef0fbd5bbfc5e53a2eeeab1516ffd18392fa3689c633a6e81d1",
+        "nfc_utf8": "636166c3a9206372c3a86d652073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-nfc-angstrom-sign",
+      "comment": "U+212B ANGSTROM SIGN \u2192 U+00C5 under NFC",
+      "inputs": {
+        "op": "mk",
+        "mp": "\u212b synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "61e0e72a6e1bbbc6c5e312c12f2dc443c72e85d0176b9d9a4a822d1782b34fa9",
+        "nfc_utf8": "c3852073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-nfc-a-ring",
+      "comment": "same MK as mk-nfc-angstrom-sign",
+      "inputs": {
+        "op": "mk",
+        "mp": "\u00c5 synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "61e0e72a6e1bbbc6c5e312c12f2dc443c72e85d0176b9d9a4a822d1782b34fa9",
+        "nfc_utf8": "c3852073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-nfc-hangul-jamo",
+      "comment": "conjoining jamo compose to U+D55C",
+      "inputs": {
+        "op": "mk",
+        "mp": "\u1112\u1161\u11ab synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "fd8189aea2dcfd8431849c1f45b49b92fb78308ec723f9e0e82ed739386327f3",
+        "nfc_utf8": "ed959c2073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-not-nfkc-ligature",
+      "comment": "NFC keeps U+FB01; MK differs from mk-not-nfkc-plain",
+      "inputs": {
+        "op": "mk",
+        "mp": "\ufb01le synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "904b4ba00d14b5344dc5a7b69be11d7ca542e7cfea599e52c43abf4a43eee6dc",
+        "nfc_utf8": "efac816c652073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-not-nfkc-plain",
+      "inputs": {
+        "op": "mk",
+        "mp": "file synthetic",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "4a1e38cd9ea1e651496a62d67837e94f6fd5aec1592daf9bcbfb882d07a5a5cf",
+        "nfc_utf8": "66696c652073796e746865746963"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-polish",
+      "inputs": {
+        "op": "mk",
+        "mp": "za\u017c\u00f3\u0142\u0107 g\u0119\u015bl\u0105 ja\u017a\u0144",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "c2351e68876ae167c5a414fab4cbc0639470760441102439149f6038455e7d31",
+        "nfc_utf8": "7a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-no-trim",
+      "comment": "no trimming",
+      "inputs": {
+        "op": "mk",
+        "mp": "  synthetic  ",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "edddc98e6324823912009dc14c6014baa39c76c3f2e87603eafc85ae8c1196c8",
+        "nfc_utf8": "202073796e7468657469632020"
+      },
+      "error": null
+    },
+    {
+      "name": "mk-empty",
+      "comment": "empty MP is a valid Argon2 input; the strength check refuses it elsewhere",
+      "inputs": {
+        "op": "mk",
+        "mp": "",
+        "kdf_params": "01000000400000000200000001321fd19c5f6d1a7030f95bcd57edc4cf"
+      },
+      "expected": {
+        "mk": "8ebc9f6b9c05258a13575e679c9dbac102088efbe72df0a84b9853a5e2a097af",
+        "nfc_utf8": ""
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-first-use-floor",
+      "comment": "fresh device: only the floor protects it; MK at 64 MiB / t=3",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": {
+        "notice": "first_use",
+        "mk": "f30e9597780d9ee4d70fe8081a8f79f92a82aec861a4bce26be28f269419f076"
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-unchanged",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": {
+        "notice": "unchanged"
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-salt-changed",
+      "comment": "MP changed on another device: allowed with the notice",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e60ed9986c7a31a247cd2e0d0dd25e49",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": {
+        "notice": "changed",
+        "mk": "686b88beeefd2b0fa5fe982ffd2cefb047df8c5fa6b0cdd095109dd5c2c55cab"
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-raised",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000200000000000400000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": {
+        "notice": "changed"
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-ceiling",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000400000000000a00000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": {
+        "notice": "first_use"
+      },
+      "error": null
+    },
+    {
+      "name": "prelogin-below-floor-m",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "010000ffff0000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_below_floor"
+    },
+    {
+      "name": "prelogin-below-floor-t",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000200000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_below_floor"
+    },
+    {
+      "name": "prelogin-below-floor-tiny",
+      "comment": "what a malicious server would serve for a cheap AuthKey",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000000400000000100000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": null,
+      "error": "kdf_below_floor"
+    },
+    {
+      "name": "prelogin-above-ceiling-m",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000400010000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_above_ceiling"
+    },
+    {
+      "name": "prelogin-above-ceiling-t",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000b00000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_above_ceiling"
+    },
+    {
+      "name": "prelogin-above-ceiling-huge",
+      "comment": "4 TiB: would abort if hashed, so it proves the check runs first",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01ffffffffffffffff00000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_above_ceiling"
+    },
+    {
+      "name": "prelogin-p2",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000002e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-p0",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000000e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-alg2",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "02000100000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-alg0",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "00000100000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-short",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-long",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a00",
+        "mp": "seven words of synthetic diceware for the vectors"
+      },
+      "expected": null,
+      "error": "kdf_unsupported"
+    },
+    {
+      "name": "prelogin-account-id-changed",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "fdcaf156a6f778da7b2b3da5ee4b23c8",
+        "kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": null,
+      "error": "account_id_changed"
+    },
+    {
+      "name": "prelogin-downgrade-m",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000100000000000300000001e60ed9986c7a31a247cd2e0d0dd25e49",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000200000000000300000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": null,
+      "error": "kdf_downgraded"
+    },
+    {
+      "name": "prelogin-downgrade-t",
+      "comment": "more memory doesn't excuse fewer iterations",
+      "inputs": {
+        "op": "prelogin",
+        "account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "kdf_params": "01000200000000000300000001e790b26866cd4b4bbcf547582d84be8a",
+        "mp": "seven words of synthetic diceware for the vectors",
+        "remembered_account_id": "ca726ac87647fd59ba39131a9b447a26",
+        "remembered_kdf_params": "01000100000000000400000001e790b26866cd4b4bbcf547582d84be8a"
+      },
+      "expected": null,
+      "error": "kdf_downgraded"
+    }
+  ]
+}

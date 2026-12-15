@@ -1,0 +1,27 @@
+[package]
+name = "pvault-admin"
+description = "Host-side admin helper for the deploy scripts: fixed, named operations only (D59)."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# deploy/setup.sh, backup.sh, restore.sh and verify.sh call this instead of Python helpers (D59). It
+# never takes SQL: every database operation is a named subcommand. Shipped in the server image next to
+# pvault-whois and copied out by setup.sh, so it always comes from the same commit as the server.
+[dependencies]
+pvault-core.workspace = true
+pvault-server = { path = "../pvault-server" }
+pvault-whois = { path = "../pvault-whois" }
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+# `mds fetch` drives the server's async downloader on a one-shot runtime.
+tokio = { workspace = true, features = ["rt", "time", "net"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

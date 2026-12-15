@@ -1,0 +1,38 @@
+/target/
+node_modules/
+# Web and extension build output only. Crates keep install files (manifests) in their own dist/.
+/web/**/dist/
+/web/viewer/wasm/
+/extension/**/dist/
+# Windows packages from scripts/windows-package.sh (repo-root dist/ only).
+/dist/
+*.wasm
+.env
+*.env
+*.sqlite
+*.sqlite-*
+*.db
+*.csv
+.DS_Store
+xcuserdata/
+DerivedData/
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+# Private keys and backup secrets are kept outside the repo; never commit one by accident
+# (audit run 1, hardening): PEM keys, age identities/archives, packed extensions.
+*.pem
+*.key
+*.age
+*.crx
+# Machine-local configuration (see the *.example files and docs/SELF-HOSTING.md): never committed.
+/local.env
+/deploy/profile.env
+/deploy/host.env
+/CLAUDE.local.md
+# Claude Code local state (agent worktrees, settings).
+.claude/

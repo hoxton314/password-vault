@@ -1,0 +1,38 @@
+{
+  "lang": "pl",
+  "description": "Card number split into four 4-digit boxes under one caption; expiry as MM / RR text boxes; type=password CVC.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "2": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "3": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "4": {
+      "type": "other",
+      "cc": "cc_number_part"
+    },
+    "5": {
+      "type": "other",
+      "cc": "cc_exp_month"
+    },
+    "6": {
+      "type": "other",
+      "cc": "cc_exp_year"
+    },
+    "7": {
+      "type": "other",
+      "label": "CVC",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

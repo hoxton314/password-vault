@@ -1,0 +1,15 @@
+{
+  "lang": "en",
+  "description": "UK-style delivery form (GOV.UK-like design, labels above, hint text between label and input): full name, postcode with a 'Find address' button, address lines 1/2, town, county (region), mobile, e-mail.",
+  "fields": {
+    "1": { "type": "other", "label": "Full name", "id": "name_full" },
+    "2": { "type": "other", "label": "Postcode", "id": "postcode" },
+    "3": { "type": "other", "label": "Address line 1", "id": "street_line1" },
+    "4": { "type": "other", "label": "Address line 2 (optional)", "id": "street_line2" },
+    "5": { "type": "other", "label": "Town or city", "id": "city" },
+    "6": { "type": "other", "label": "County (optional)", "id": "region" },
+    "7": { "type": "other", "label": "Mobile number", "id": "phone" },
+    "8": { "type": "other", "label": "Email address", "id": "email" }
+  },
+  "forms": { "a": "address" }
+}

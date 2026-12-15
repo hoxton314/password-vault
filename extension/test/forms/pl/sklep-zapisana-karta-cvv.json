@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "Saved-card confirmation: only the CVV is asked; a frame with one visible card field (§12.2 rule 2).",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Kod CVV",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

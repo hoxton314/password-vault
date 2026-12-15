@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Contact us - Northwind Bank</title>
+<style>
+body{font-family:Georgia,serif;margin:0;background:#eef1f4}
+.box{max-width:560px;margin:30px auto;background:#fff;padding:24px 30px}
+h1{color:#123a5c;font-size:22px}
+label{display:block;margin:14px 0 4px;font-size:14px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:7px;border:1px solid #8a96a3;font:inherit}
+textarea{height:120px}
+button{margin-top:16px;background:#123a5c;color:#fff;border:0;padding:9px 20px}
+</style></head><body>
+<div class="box">
+<h1>Contact us</h1>
+<p>Please don't include your passcode or full card number in this form.</p>
+<form action="#" method="post" data-fx-form="a">
+<label for="c_name">Your name</label><input id="c_name" name="name" data-fx="1">
+<label for="c_mail">Email</label><input id="c_mail" name="email" type="email" autocomplete="email" data-fx="2">
+<label for="c_acc">Member number (if you have one)</label><input id="c_acc" name="username" data-fx="3">
+<label for="c_topic">Topic</label><select id="c_topic" name="topic" data-fx="4"><option>General question</option><option>Cards</option><option>Mortgages</option></select>
+<label for="c_msg">Message</label><textarea id="c_msg" name="message" data-fx="5"></textarea>
+<button type="submit">Send message</button>
+</form>
+</div>
+</body></html>

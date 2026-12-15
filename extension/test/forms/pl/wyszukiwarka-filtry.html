@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Księgarnia Zakładka – szukaj</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;font-size:14px}
+.bar{background:#263238;padding:12px 30px;display:flex;gap:10px}
+.bar input{flex:1;height:36px;border:0;padding:0 10px;font-size:15px}
+.bar button{background:#ffca28;border:0;padding:0 18px}
+aside{float:left;width:220px;padding:20px 30px}
+aside h4{margin:12px 0 6px}
+aside select,aside input{width:100%;height:30px;box-sizing:border-box}
+.pr{display:flex;gap:6px}
+</style></head><body>
+<form data-fx-form="a" class="bar" action="#" method="get" role="search">
+<input type="search" name="q" placeholder="Tytuł, autor, ISBN" data-fx="1"><button>Szukaj</button>
+</form>
+<aside>
+<h4 id="lab-sort">Sortuj według</h4>
+<select aria-labelledby="lab-sort" data-fx="2"><option>Trafności</option><option>Ceny rosnąco</option><option>Ceny malejąco</option><option>Nowości</option></select>
+<h4>Cena (zł)</h4>
+<div class="pr"><input type="number" placeholder="od" aria-label="Cena od" data-fx="3"><input type="number" placeholder="do" aria-label="Cena do" data-fx="4"></div>
+<h4 id="lab-lang">Język</h4>
+<select aria-labelledby="lab-lang" data-fx="5"><option>Wszystkie</option><option>polski</option><option>angielski</option></select>
+</aside>
+</body></html>

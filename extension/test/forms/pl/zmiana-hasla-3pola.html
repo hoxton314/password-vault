@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Bank Wiślany – ustawienia</title>
+<style>
+body{font-family:"Segoe UI",Arial,sans-serif;background:#f6f7f9;margin:0;font-size:14px}
+.top{background:#0b3b60;color:#fff;padding:12px 24px}
+.lay{display:flex;width:900px;margin:20px auto;gap:24px}
+nav{width:200px}nav a{display:block;padding:8px 0;color:#0b3b60}
+.cnt{flex:1;background:#fff;padding:24px;border-radius:6px}
+h1{font-size:22px;margin:0 0 18px}
+fieldset{border:1px solid #d5dbe1;border-radius:6px;padding:16px 20px}
+legend{font-weight:600;padding:0 6px}
+.f{margin-bottom:14px}
+.f label{display:block;margin-bottom:5px}
+.f input{width:280px;height:36px;border:1px solid #aab;border-radius:4px;padding:0 10px}
+button{background:#d4731b;color:#fff;border:0;padding:10px 24px;border-radius:4px}
+</style></head><body>
+<div class="top">Bank Wiślany · Moje ustawienia</div>
+<div class="lay">
+<nav><a href="#">Dane osobowe</a><a href="#"><b>Bezpieczeństwo</b></a><a href="#">Powiadomienia</a></nav>
+<div class="cnt">
+<h1>Zmiana hasła</h1>
+<form data-fx-form="a" action="#" method="post">
+<fieldset><legend>Hasło do bankowości</legend>
+<div class="f"><label for="pwd_a">Obecne hasło</label><input type="password" id="pwd_a" name="newPassword" aria-label="Nowe hasło" data-fx="1"></div>
+<div class="f"><label for="pwd_b">Nowe hasło</label><input type="password" id="pwd_b" name="password" autocomplete="current-password" data-fx="2"></div>
+<div class="f"><label for="pwd_c">Potwierdź nowe hasło</label><input type="password" id="pwd_c" name="password_confirm" data-fx="3"></div>
+</fieldset>
+<p style="font-size:12px;color:#666">Hasło musi mieć od 10 do 32 znaków.</p>
+<button type="submit">Zmień hasło</button>
+</form>
+</div></div>
+</body></html>

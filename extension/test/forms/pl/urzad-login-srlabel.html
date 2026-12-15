@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>e-Urząd – logowanie</title>
+<style>
+body{font-family:"Source Sans Pro",Arial,sans-serif;margin:0;background:#fff;color:#1b1b1b}
+.gov{background:#d4213d;height:6px}
+.bar{padding:16px 40px;border-bottom:1px solid #ddd;font-size:22px;font-weight:600}
+main{width:440px;margin:40px auto}
+h1{font-size:28px;margin:0 0 24px}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+.vis{font-weight:600;font-size:15px;margin:16px 0 6px}
+input{width:100%;box-sizing:border-box;height:44px;border:2px solid #1b1b1b;padding:0 10px;font-size:16px}
+.links{margin:12px 0;font-size:14px}
+button{height:46px;width:100%;background:#0052a5;color:#fff;border:0;font-size:16px;font-weight:600}
+.alt{margin-top:28px;padding-top:16px;border-top:1px solid #ddd;font-size:14px}
+</style></head><body>
+<div class="gov"></div>
+<div class="bar">e-Urząd</div>
+<main>
+<h1>Logowanie</h1>
+<form data-fx-form="a" action="#" method="post">
+<label class="sr-only" for="pole1">Pole 1</label>
+<div class="vis" aria-hidden="true">Nazwa użytkownika lub adres e-mail</div>
+<input id="pole1" name="pole1" type="text" data-fx="1">
+<label class="sr-only" for="pole2">Pole 2</label>
+<div class="vis" aria-hidden="true">Hasło</div>
+<input id="pole2" name="pole2" type="password" data-fx="2">
+<div class="links"><a href="#">Nie pamiętasz hasła?</a> · <a href="#">Nie pamiętasz nazwy użytkownika?</a></div>
+<button type="submit">Zaloguj się</button>
+</form>
+<div class="alt">Możesz też zalogować się profilem zaufanym lub bankowością elektroniczną.</div>
+</main>
+</body></html>

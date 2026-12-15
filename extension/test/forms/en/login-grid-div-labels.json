@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "Government-portal login with labels in a two-column CSS grid of divs (no label elements), meaningless ctl00 names, and an opacity-0 1px decoy input between the two fields in DOM order",
+  "fields": {
+    "1": { "type": "username", "label": "User ID:" },
+    "2": { "type": "hidden" },
+    "3": { "type": "current_password", "label": "Password:" }
+  },
+  "forms": { "a": "login" }
+}

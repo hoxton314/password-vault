@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>My account - Fernleaf Shop</title>
+<style>
+body{font-family:Helvetica,Arial,sans-serif;margin:0;background:#fff;color:#222}
+.cols{display:flex;gap:40px;max-width:860px;margin:30px auto}
+.col{flex:1;border-top:3px solid #2f6b3a;padding-top:12px}
+h2{font-size:20px}
+label{display:block;font-size:14px;margin:12px 0}
+label input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:1px solid #bbb}
+button{background:#2f6b3a;color:#fff;border:0;padding:10px 20px;margin-top:8px}
+</style></head><body>
+<div class="cols">
+<div class="col">
+<h2>Returning customer</h2>
+<form action="#" method="post" data-fx-form="a">
+<label>Email address<input type="email" name="email" autocomplete="email" data-fx="1"></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" data-fx="2"></label>
+<button type="submit">Log in</button> <a href="#">Lost your password?</a>
+</form>
+</div>
+<div class="col">
+<h2>New customer</h2>
+<form action="#" method="post" data-fx-form="b">
+<label>First name<input name="reg_first" data-fx="3"></label>
+<label>Email address<input type="email" name="email" autocomplete="email" data-fx="4"></label>
+<label>Create password<input type="password" name="password" data-fx="5"></label>
+<label>Confirm password<input type="password" name="password2" data-fx="6"></label>
+<button type="submit">Register</button>
+</form>
+</div>
+</div>
+</body></html>

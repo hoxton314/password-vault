@@ -1,0 +1,23 @@
+{
+  "lang": "en",
+  "description": "Guest checkout in a CSS grid: contact e-mail, optional create-account password, shipping address with ZIP, promo code, card number/expiry and a CVC field of type=password",
+  "fields": {
+    "1": { "type": "username", "label": "Email address", "accept": ["other"], "id": "email" },
+    "2": { "type": "new_password", "label": "Create an account (optional) - choose a password" },
+    "3": { "type": "other", "label": "First name", "id": "name_given" },
+    "4": { "type": "other", "label": "Last name", "id": "name_family" },
+    "5": { "type": "other", "label": "Street address", "id": "street_line1" },
+    "6": { "type": "other", "label": "Apt, suite, etc. (optional)", "id": "street_line2" },
+    "7": { "type": "other", "label": "City", "id": "city" },
+    "8": { "type": "other", "label": "State", "id": "region" },
+    "9": { "type": "other", "label": "ZIP code", "id": "postcode" },
+    "10": { "type": "other", "label": "Phone", "id": "phone" },
+    "11": { "type": "other", "label": "Gift card or discount code" },
+    "12": { "type": "other", "label": "Card number", "cc": "cc_number" },
+    "13": { "type": "other", "label": "Expiration (MM/YY)", "cc": "cc_exp" },
+    "14": { "type": "other", "label": "Security code", "cc": "cc_cvc" },
+    "15": { "type": "other", "label": "Name on card", "cc": "cc_name" },
+    "16": { "type": "hidden" }
+  },
+  "forms": { "a": "address" }
+}

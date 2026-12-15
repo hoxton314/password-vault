@@ -1,0 +1,134 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# Android app (Phase 8, experimental): JVM unit tests, debug APK, lint. Runs on a GitHub-hosted Linux
+# runner (`ubuntu-latest`), inside the pinned container; uses no secrets, so it is safe on pull requests. No release
+# signing here (D14: the release APK is signed outside CI, apps/android/README.md "Release signing").
+#
+# Pinned like ci.yml: the action and the image by commit SHA / image digest (same pins as ci.yml; keep
+# the files in step), the Rust toolchain from rust-toolchain.toml (install-rust.sh pins rustup-init),
+# cargo-ndk by exact version with `cargo install --locked` (crates.io checksums). The JDK, the Android
+# command-line tools and the NDK are downloaded by URL and checked against the SHA-256 below (the same
+# versions as the local Android toolchain the README describes). The SDK platform and
+# build-tools come through the pinned sdkmanager, which checks each archive against the checksum in
+# Google's repository XML. Gradle checks its own distribution (distributionSha256Sum) and every
+# dependency (apps/android/gradle/verification-metadata.xml, SHA-256).
+#
+# Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all**; every run downloads and
+# verifies everything (slow, accepted).
+#
+# To refresh a pin: JDK: https://api.adoptium.net/v3/assets/release_name/eclipse/jdk-21.0.13+9 (and the
+# release's .sha256.txt); cmdline-tools: developer.android.com/studio#command-line-tools-only (SHA-256
+# column); NDK: download the zip and `sha256sum` it (developer.android.com/ndk/downloads lists SHA-1;
+# compare that too). Pinned 2026-11-17.
+
+name: android
+
+on:
+  push:
+    paths:
+      - "apps/android/**"
+      - "crates/pvault-ffi/**"
+      - "crates/pvault-core/**"
+      - "crates/pvault-native/**"
+      - "Cargo.lock"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "crates/pvault-ffi/**"
+      - "crates/pvault-core/**"
+      - "crates/pvault-native/**"
+      - "Cargo.lock"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "false"
+  JDK_URL: https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz
+  JDK_SHA256: d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c
+  CMDLINE_TOOLS_URL: https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+  CMDLINE_TOOLS_SHA256: 4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
+  NDK_URL: https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+  NDK_SHA256: dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f # SHA-1 a7b54a5d… matches Google repository2-3.xml
+  NDK_VERSION: 28.2.13676358
+  CARGO_NDK_VERSION: 4.1.2
+
+jobs:
+  android:
+    name: unit tests, debug APK, lint
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install unzip
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends unzip
+
+      - name: Install Rust + Android targets + cargo-ndk
+        run: |
+          .github/scripts/install-rust.sh
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install --locked "cargo-ndk@$CARGO_NDK_VERSION"
+          cargo ndk --version
+
+      - name: Install JDK 21, Android SDK and NDK (SHA-256 pinned)
+        run: |
+          set -eu
+          T="$HOME/toolchain"
+          rm -rf "$T"
+          mkdir -p "$T/android-sdk/cmdline-tools" "$T/android-sdk/ndk" "$T/dl"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$T/dl/jdk.tar.gz" "$JDK_URL"
+          echo "$JDK_SHA256  $T/dl/jdk.tar.gz" | sha256sum -c -
+          mkdir "$T/jdk" && tar -xzf "$T/dl/jdk.tar.gz" -C "$T/jdk" --strip-components=1
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$T/dl/cmdline-tools.zip" "$CMDLINE_TOOLS_URL"
+          echo "$CMDLINE_TOOLS_SHA256  $T/dl/cmdline-tools.zip" | sha256sum -c -
+          unzip -q "$T/dl/cmdline-tools.zip" -d "$T/dl/ct"
+          mv "$T/dl/ct/cmdline-tools" "$T/android-sdk/cmdline-tools/latest"
+          curl --proto '=https' --tlsv1.2 -sSfL -o "$T/dl/ndk.zip" "$NDK_URL"
+          echo "$NDK_SHA256  $T/dl/ndk.zip" | sha256sum -c -
+          unzip -q "$T/dl/ndk.zip" -d "$T/dl/ndk"
+          mv "$T/dl/ndk/android-ndk-r28c" "$T/android-sdk/ndk/$NDK_VERSION"
+          rm -rf "$T/dl"
+          export JAVA_HOME="$T/jdk" ANDROID_HOME="$T/android-sdk"
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;36.0.0"
+          {
+            echo "JAVA_HOME=$JAVA_HOME"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION"
+            echo "ANDROID_USER_HOME=$T/android-user-home"
+            echo "GRADLE_USER_HOME=$T/gradle-home"
+          } >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Unit tests (JVM, host libpvault_ffi.so)
+        working-directory: apps/android
+        run: ./gradlew --no-daemon --max-workers=4 :app:testDebugUnitTest
+
+      - name: Debug APK (cargo-ndk arm64-v8a + x86_64)
+        working-directory: apps/android
+        run: |
+          ./gradlew --no-daemon --max-workers=4 :app:assembleDebug
+          ls -l app/build/outputs/apk/debug/
+
+      - name: Lint
+        working-directory: apps/android
+        run: ./gradlew --no-daemon --max-workers=4 :app:lintDebug

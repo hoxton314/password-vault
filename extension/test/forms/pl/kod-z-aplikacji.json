@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "TOTP step 'Kod z aplikacji' where the visible code field is misleadingly name=username, and the real username sits in an off-screen (left:-9999px) text input that must be treated as hidden.",
+  "fields": {
+    "1": { "type": "otp", "label": "Kod z aplikacji" },
+    "2": { "type": "hidden" }
+  },
+  "forms": { "a": "otp_step" }
+}

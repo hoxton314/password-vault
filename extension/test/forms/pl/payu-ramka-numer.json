@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "PayU-style secure-form iframe holding only the card number: placeholder of grouped digits, aria-label only, no visible label.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_number"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# Release signing material never lives in the repo (README "Release signing").
+*.jks
+*.keystore
+signing.properties

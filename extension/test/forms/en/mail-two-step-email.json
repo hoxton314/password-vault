@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "First step of a two-step login: only an identifier field (placeholder-only) and a Next button; a help search box sits in the header",
+  "fields": {
+    "1": { "type": "other", "label": "Search help articles" },
+    "2": { "type": "username", "label": "Email or phone" },
+    "3": { "type": "hidden" }
+  },
+  "forms": { "a": "other", "b": "login" }
+}

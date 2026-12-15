@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Login and registration forms side by side with wrapping labels; both use name=email and name=password, so only headings/labels/field order tell them apart",
+  "fields": {
+    "1": { "type": "username", "label": "Email address" },
+    "2": { "type": "current_password", "label": "Password" },
+    "3": { "type": "other", "label": "First name", "id": "name_given" },
+    "4": { "type": "username", "label": "Email address", "id": "email" },
+    "5": { "type": "new_password", "label": "Create password" },
+    "6": { "type": "confirm_password", "label": "Confirm password" }
+  },
+  "forms": { "a": "login", "b": "signup" }
+}

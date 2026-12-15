@@ -1,0 +1,16 @@
+{
+  "lang": "en",
+  "description": "Job application with fieldset/legend sections: names, e-mail, phone, a 'Mailing address' textarea (street_line1), Social Security Number (national_id), then URL, hourly-rate number and a cover-letter textarea (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "First name", "id": "name_given" },
+    "2": { "type": "other", "label": "Last name", "id": "name_family" },
+    "3": { "type": "other", "label": "Email", "id": "email" },
+    "4": { "type": "other", "label": "Phone", "id": "phone" },
+    "5": { "type": "other", "label": "Mailing address", "id": "street_line1" },
+    "6": { "type": "other", "label": "Social Security Number", "id": "national_id" },
+    "7": { "type": "other", "label": "LinkedIn or portfolio URL" },
+    "8": { "type": "other", "label": "Desired hourly rate ($)" },
+    "9": { "type": "other", "label": "Cover letter" }
+  },
+  "forms": { "a": "address" }
+}

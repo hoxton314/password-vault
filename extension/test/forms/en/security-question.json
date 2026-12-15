@@ -1,0 +1,8 @@
+{
+  "lang": "en",
+  "description": "Security-question challenge after login: a single text field labelled \"Your answer\" whose name is \"password\"",
+  "fields": {
+    "1": { "type": "other", "label": "Your answer" }
+  },
+  "forms": { "a": "other" }
+}

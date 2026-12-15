@@ -1,0 +1,15 @@
+/* The passkey window (pages/passkey.html), board 14 C v2 classes; layout only. */
+body.page #root { max-width: 440px; }
+.pkw { gap: 12px; }
+.pkw-title { display: flex; align-items: center; gap: 10px; margin: 0; }
+.pkw-title .c-mark { width: 24px; height: 24px; }
+.pkw p { margin: 0; }
+.pkw-rp { color: var(--text-muted); }
+.pkw-rp .c-mono { color: var(--text); }
+.pkw-list { display: flex; flex-direction: column; gap: 2px; }
+.pkw-acct { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: var(--r-sm); cursor: pointer; }
+.pkw-acct:hover { background: var(--raised); }
+.pkw-acct input { min-height: 0; margin: 0; accent-color: var(--accent); }
+.pkw .c-input { min-height: 40px; }
+.pkw-confirm { width: 100%; }
+.pkw-actions { display: flex; gap: 8px; justify-content: flex-end; }

@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Change-password form in a fieldset under h1 'Zmiana hasła' with current/new/confirm fields; the current field has name=newPassword and aria-label 'Nowe hasło', the new field has autocomplete=current-password; visible labels are correct.",
+  "fields": {
+    "1": { "type": "current_password", "label": "Obecne hasło" },
+    "2": { "type": "new_password", "label": "Nowe hasło" },
+    "3": { "type": "confirm_password", "label": "Potwierdź nowe hasło" }
+  },
+  "forms": { "a": "change_password" }
+}

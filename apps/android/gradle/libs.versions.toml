@@ -1,0 +1,43 @@
+# Every dependency of the app, pinned (checked 2026-11-17 against Google Maven / Maven Central:
+# newest stable of each). Gradle dependency verification (gradle/verification-metadata.xml) pins
+# their SHA-256 too. Few on purpose: biometrics and the clipboard use platform APIs (minSdk 34),
+# navigation is plain Compose state, the QR scanner's camera is the platform Camera2 API. androidx.credentials (2026-11-17, newest stable) is the
+# documented Credential Manager provider API: its selector entries are Slices in a library-defined
+# format, which the platform API alone would mean re-implementing.
+[versions]
+agp = "9.5.1"
+kotlin = "2.4.21"
+composeBom = "2026.09.00"
+activityCompose = "1.13.0"
+browser = "1.10.0"
+autofill = "1.3.0"
+credentials = "1.6.0"
+coroutines = "1.11.0"
+jna = "5.19.1"
+zxing = "3.5.4"
+junit = "4.13.2"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+# Auth Tab (AuthTabIntent) + Custom Tab fallback for the WebAuthn handoff (api.md §4.5).
+browser = { module = "androidx.browser:browser", version.ref = "browser" }
+# InlineSuggestionUi for the keyboard's inline autofill chips.
+autofill = { module = "androidx.autofill:autofill", version.ref = "autofill" }
+# Credential Manager provider API (passkeys): entries, PendingIntentHandler, CallingAppInfo.
+credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+# JNA for the UniFFI bindings: the Android AAR in the app (`@aar` in app/build.gradle.kts), the
+# desktop jar (linux-x86-64 dispatch library) in the JVM unit tests.
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+# ZXing core (Apache-2.0, pure Java, no Android/Play dependencies): decodes the one-time-code QR
+# from the camera frames of the editor's scanner (platform Camera2, no CameraX, no ML Kit).
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

@@ -1,0 +1,16 @@
+{
+  "lang": "pl",
+  "description": "Tea shop checkout page: a login box (e-mail + password, login intent: the e-mail gets no id) beside a guest delivery form (names, single address line, postcode, city, phone, e-mail).",
+  "fields": {
+    "1": { "type": "username", "label": "E-mail" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "other", "label": "Imię", "id": "name_given" },
+    "4": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "5": { "type": "other", "label": "Adres (ulica, nr domu / lokalu)", "id": "street_line1" },
+    "6": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "7": { "type": "other", "label": "Miasto", "id": "city" },
+    "8": { "type": "other", "label": "Telefon", "id": "phone" },
+    "9": { "type": "other", "label": "E-mail", "id": "email" }
+  },
+  "forms": { "a": "login", "b": "address" }
+}

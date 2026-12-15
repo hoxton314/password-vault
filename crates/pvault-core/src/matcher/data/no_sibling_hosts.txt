@@ -1,0 +1,19 @@
+# Bundled no-sibling list (url-matching.md §8, DC-16, OPEN-11).
+#
+# Page hosts that serve content written by other people on a sibling of a login host (form, site and
+# document builders, user-upload hosts). On these page hosts the matcher lists no sibling hints;
+# explicit matches are unaffected. One entry per line: an exact host, or "*." + host for every host
+# strictly below it. Lines starting with '#' and blank lines are ignored. Entries are normalised to
+# A-labels when loaded; an entry that does not normalise is skipped.
+#
+# Review this file like the PSL (url-matching.md §9): its own PR, diff read by a reviewer. Adding a host
+# can only suppress hints (fails safe); removing one re-enables hints there.
+#
+# Initial seed, 2026-11-12 (Phase 1): document, form and site builders of the large providers whose
+# login host is a sibling on the same registrable domain.
+docs.google.com
+sites.google.com
+script.google.com
+forms.office.com
+forms.microsoft.com
+sway.office.com

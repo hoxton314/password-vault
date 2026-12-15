@@ -1,0 +1,253 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Throwaway spikes (own Cargo.lock, never shipped).
+exclude = ["spikes"]
+
+[workspace.package]
+edition = "2024"
+version = "0.0.0"
+publish = false
+license = "GPL-3.0-or-later"
+rust-version = "1.100"
+
+# Every third-party version lives here, so one generation is pinned in one place (crypto.md §1, CR-15).
+# Checked on crates.io 2026-11-12. `cargo deny check` bans a second major of any crate (deny.toml).
+[workspace.dependencies]
+pvault-core = { path = "crates/pvault-core" }
+# Shared look of the Linux UIs (pvault-desktop, pvault-picker): tokens, fonts, icons, widget builders.
+pvault-ui = { path = "crates/pvault-ui" }
+
+# --- crypto.md §1 ---
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize", "password-hash"] }
+hkdf = "0.13.0"
+sha2 = { version = "0.11.1", default-features = false, features = ["zeroize"] }
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+aead-stream = { version = "0.6.0", features = ["alloc"] }
+hpke = { version = "0.15.1", default-features = false, features = ["alloc", "mlkem", "x25519", "chacha", "hkdfsha2"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize", "rand_core"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "alloc"] }
+subtle = { version = "2.6.1", default-features = false }
+zeroize = { version = "1.9.1", features = ["alloc", "zeroize_derive"] }
+secrecy = "0.10.3"
+getrandom = { version = "0.4.3", default-features = false }
+rand_core = { version = "0.10.1", default-features = false }
+unicode-normalization = { version = "0.1.26", default-features = false }
+
+# --- data model (data-model.md §1) ---
+ciborium = "0.2.2"
+serde = { version = "1.0.229", features = ["derive"] }
+uuid = { version = "1.29.2", default-features = false }
+
+# --- URL matching (url-matching.md §11) ---
+url = "2.5.8"
+idna = "1.1.0"
+publicsuffix = { version = "2.3.0", default-features = false, features = ["punycode"] }
+regex = "1.13.1"
+
+# --- TOTP, encodings, strength, importers ---
+sha1 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+data-encoding = "2.11.1"
+zxcvbn = { version = "3.1.1", default-features = false }
+csv-core = "0.1.13"
+# Item icons (data-model §2.4 `icon`, pvault-core `icon`): PNG decode and re-encode, pure Rust
+# (image-rs; flate2/miniz_oxide/fdeflate/crc32fast/simd-adler32, MIT/Apache/Zlib). Checked on crates.io
+# 2026-11-18. No features.
+png = "0.18.1"
+# Paste image previews (paste.md §10, D72), pvault-daemon only: decoded in the daemon from the
+# verified file in RAM, sniffed by the magic bytes, header dimensions checked before decoding, every
+# decoder under a memory limit. Pure Rust, no unsafe C. Checked on crates.io 2026-11-22. Pinned
+# exactly: they parse untrusted bytes, so an upgrade is a deliberate act.
+# zune-jpeg 0.5.15 (MIT OR Apache-2.0 OR Zlib; the newest stable, 0.5.16 is a release candidate),
+# no default features (`std` only: no SIMD paths).
+zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
+# gif 0.14.2 (image-rs, MIT OR Apache-2.0): first frame only. No `color_quant` (encoder only).
+gif = { version = "=0.14.2", default-features = false, features = ["std"] }
+# image-webp 0.2.4 (image-rs, MIT OR Apache-2.0): lossy and lossless, first frame of an animation.
+image-webp = { version = "=0.2.4", default-features = false }
+thiserror = "2.0.21"
+
+# --- WASM wrapper ---
+wasm-bindgen = "0.2.130"
+# The extension's client binding (pvault-wasm `client`): JS promises and the transport function. The
+# versions wasm-bindgen 0.2.130 already pins in Cargo.lock (through wasm-bindgen-test).
+js-sys = "0.3.107"
+wasm-bindgen-futures = "0.4.80"
+# Pinned exactly: it pins wasm-bindgen, and wasm-bindgen-test-runner must match both.
+wasm-bindgen-test = "=0.3.80"
+
+# --- server (Phase 2, api.md §1, data-model.md §5) ---
+# Checked on crates.io 2026-11-13.
+tokio = { version = "1.54.1", default-features = false }
+axum = { version = "0.8.9", default-features = false }
+hyper = { version = "1.12.0", default-features = false }
+hyper-util = { version = "0.1.21", default-features = false }
+# Outbound HTTPS (HIBP range proxy, Pushover; api.md §7.1, §7.2): rustls on `aws-lc-rs` with the webpki
+# root set compiled in (the container has no CA bundle to trust); never OpenSSL.
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "tls12", "aws-lc-rs", "webpki-roots"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+bytes = "1.12.1"
+tower = { version = "0.5.3", default-features = false }
+tower-http = { version = "0.7.1", default-features = false }
+# SQLite with the bundled library: one known SQLite version (STRICT tables, secure_delete) whatever the
+# container image ships.
+rusqlite = { version = "0.42.0", features = ["bundled"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "env-filter"] }
+toml = { version = "1.2.1", default-features = false, features = ["parse", "serde"] }
+# geteuid / umask / statvfs without `unsafe` (the crates forbid it).
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process", "fs"] }
+tempfile = "3.27.0"
+# --- server: WebAuthn (research/webauthn-spike.md, D57) ---
+# `attestation` = the attested-passkey API (UV required, `direct` attestation, BE refused);
+# `danger-allow-state-serialisation` = serde on the ceremony state, which we keep server-side only
+# (`ceremonies.webauthn_state`). Never `danger-user-presence-only-security-keys` (turns UV off, D52).
+webauthn-rs = { version = "0.6.2", default-features = false, features = ["attestation", "danger-allow-state-serialisation"] }
+# --- server: paste WebSocket (api.md §18.5, D72) ---
+# RFC 6455 framing for `GET /v1/ws`; the HTTP upgrade itself goes through hyper on the axum request.
+# Only `handshake` (the `Sec-WebSocket-Accept` helper): axum's `ws` feature is not used because its
+# tree fails the duplicate-crate ban (base64/rand/sha1). Checked on crates.io 2026-11-22. MIT.
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+# The `Sink` trait tokio-tungstenite's stream implements for sending (it has no inherent send). Already
+# in the tree at this version through tokio-tungstenite and axum (futures-util), so it adds no crate.
+futures-sink = { version = "0.3.34", default-features = false }
+# --- server: FIDO metadata (api.md §20.2) and TPM EK chains (crypto §26.11) ---
+# X.509 chain checks and RSA/ECDSA verification, the code webauthn-rs-core verifies attestation chains
+# with (kanidm). Already in the tree at this version through webauthn-rs-core, so it adds no crate.
+# Pinned exactly: it parses untrusted certificates; an upgrade moves with webauthn-rs.
+crypto-glue = { version = "=0.2.2", default-features = false }
+# TPM EK revocation by OCSP (crypto §26.11.1, D87): RFC 6960 request/response structures (RustCrypto
+# formats; same der/x509-cert/spki as the tree). Pinned exactly: a release candidate.
+x509-ocsp = { version = "=0.3.0-rc.1", default-features = false, features = ["builder"] }
+# Server-side TPM MakeCredential (crypto §26.11, D84 GAP-ATT-3c): AES-CFB (RustCrypto block-modes,
+# cipher 0.5 as `aes` 0.9) and KDFa as SP 800-108 counter mode (RustCrypto `kbkdf`, already in the
+# tree through crypto-glue; pinned exactly: a release candidate).
+cfb-mode = { version = "0.9.1", default-features = false }
+kbkdf = { version = "=0.1.0-rc.1", default-features = false }
+
+# --- Linux client (Phase 3: pvault-native, pvault-daemon) ---
+# Checked on crates.io 2026-11-15. logind signals on the system bus (TM-R47), later the Secret Service
+# on the session bus. Pure Rust; no default runtime (we run it on tokio).
+zbus = { version = "6.3.0", default-features = false, features = ["tokio"] }
+# Secret Service `dh-ietf1024-sha256-aes128-cbc-pkcs7` sessions (pvault-daemon `secret_service/dh.rs`):
+# the same versions the tree already has through p256/rsa (crypto-bigint) and webauthn-rs (aes, cbc).
+# Constant-time Montgomery exponentiation for the 1024-bit DH group.
+crypto-bigint = { version = "0.7.11", default-features = false, features = ["zeroize"] }
+aes = { version = "0.9.4", default-features = false, features = ["zeroize"] }
+cbc = { version = "0.2.1", default-features = false, features = ["block-padding", "zeroize"] }
+# `Stream::poll_next` for zbus message streams; already in the tree through zbus and hyper.
+futures-core = { version = "0.3.34", default-features = false, features = ["std"] }
+# pvault-cli argument parsing. Checked on crates.io 2026-11-15 (4.6.7). Default features minus
+# `color`/`suggestions` trimming isn't worth it: help output is the CLI's UI.
+clap = { version = "4.6.7", features = ["derive"] }
+
+# TPM 2.0 device keys and quick unlock (crypto §8.1, §8.3), pvault-native feature `tpm` only. Checked on
+# crates.io 2026-11-15: 7.7.0 is the newest stable (8.0 is alpha). Apache-2.0. Links the system
+# tpm2-tss (`libtss2-esys`, `-sys`, `-mu`, `-tctildr`) through pkg-config, dynamically; ships
+# pre-generated bindings for x86_64/aarch64 Linux, so no bindgen/libclang.
+tss-esapi = { version = "7.7.0", default-features = false }
+# CTAP2 to YubiKeys (client-platforms OPEN B-3, closed 2026-11-15), pvault-native feature `ctap` only.
+# Checked on crates.io 2026-11-15: fido2-rs 0.6.0 (MIT) is the newest, over libfido2-sys 0.5.1 (MIT).
+# Links the system libfido2 (Yubico, BSD-2-Clause) dynamically through pkg-config, and OpenSSL
+# through the `openssl` crate (Apache-2.0); bindgen + libclang at build time (`libfido2-dev`,
+# `libclang-dev`).
+fido2-rs = { version = "0.6.0", default-features = false }
+
+# --- Linux desktop window (Phase 3: pvault-desktop, D9) ---
+# Checked on crates.io 2026-11-15. iced 0.14.0 (MIT): wgpu with the tiny-skia software fallback (a
+# GPU-less session still opens the window), Wayland + X11, tokio executor (the IPC client spawns on
+# tokio). No `linux-theme-detection` (dark only, D25), no `web-colors`, no `thread-pool`. `canvas`: the
+# design system's icons and glyphs (pvault-ui) are drawn as vector paths. Not `svg`: that pulls resvg
+# with its text shaper (rustybuzz, RUSTSEC-2026-0206 unmaintained), raster decoders (png, gif, webp,
+# jpeg) and three duplicate crates, all to parse our own built-in path strings; `canvas` adds only
+# lyon (measured 2026-11-16).
+iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "wayland", "x11", "tokio", "canvas"] }
+# Wayland clipboard through the data-control protocol (Hyprland supports it): lets the copy offer
+# `x-kde-passwordManagerHint: secret` (clipboard managers that honour it don't store the value) and
+# read back before the auto-clear. Data stays in memory (no temp file for `Source::Bytes`).
+wl-clipboard-rs = "0.9.5"
+# The printable recovery-kit page: QR as inline SVG (crypto §7.2: alphanumeric mode, ECC M).
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+# ssh-agent (D11, TM-R22), pvault-daemon only. Checked on crates.io 2026-11-15: 0.7.0-rc.12 (2026-11-09)
+# is the newest; the last stable (0.6.x) is on the previous RustCrypto generation (digest 0.10,
+# ed25519-dalek 2, p256 0.13), which would put a second copy of each into the client tree. The rc
+# series uses exactly the generation the workspace is on (sha2 0.11, signature 3, ed25519-dalek 3,
+# p256/p384/p521 0.14, rsa 0.10, bcrypt-pbkdf 0.11). Apache-2.0 OR MIT. Parses `openssh-key-v1`
+# private keys (incl. bcrypt-pbkdf + aes256-ctr encryption) and signs; p384/p521 only to verify
+# session-bind host-key signatures. Pinned exactly because it is a release candidate.
+ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521", "encryption"] }
+# The `Signer`/`Verifier` traits ssh-key implements (it does not re-export them). Checked on crates.io
+# 2026-11-15: 3.0.0, already in the tree at that version.
+signature = { version = "3.0.0", default-features = false }
+
+# --- hotkey fill + native messaging (Phase 3: pvault-picker, pvault-daemon `fill`, pvault-nm-host) ---
+# Checked on crates.io 2026-11-15. All MIT. The picker also uses `iced` (above).
+# The picker is a wlr-layer-shell overlay, not a window (docs/linux-fill.md: the target stays
+# Hyprland's active window while the picker is open). 0.19.1 (2026-07-12, waycrate) is built on
+# iced 0.14. No default features (`linux-theme-detection`: dark only, D25).
+iced_layershell = { version = "0.19.1", default-features = false }
+# Pinned exactly, pvault-picker only: iced_layershell 0.19.1 -> iced_exdevtools 0.19.1 matches on
+# winit-core's `NativeKeyCode` exhaustively, which 0.31.0-beta.3/.4 made `#[non_exhaustive]`, so
+# a plain `cargo update` would break the build (measured 2026-11-15). Drop with the next
+# iced_layershell release.
+winit-core = "=0.31.0-beta.2"
+winit-common = "=0.31.0-beta.2"
+# zwp_virtual_keyboard_v1 for typing (pvault-daemon `fill`). wayland-client 0.31.15,
+# wayland-protocols-misc 0.3.12 (the virtual-keyboard protocol lives there, not in wayland-protocols).
+wayland-client = "0.31.15"
+wayland-protocols-misc = { version = "0.3.12", features = ["client"] }
+
+# --- Windows client (Phase 9: pvault-win, pvault-winsvc) ---
+# Checked on crates.io 2026-11-17: windows-sys 0.61.2 is already in the tree (tokio, mio, …) and is
+# the newest; raw-dylib through windows-link, so the gnullvm cross build needs no import libraries.
+# MIT OR Apache-2.0. All Win32 calls go through `crates/pvault-win`.
+windows-sys = { version = "0.61.2", default-features = false }
+
+# --- iOS / Android bindings (Phases 7–8: pvault-ffi) ---
+# Checked on crates.io 2026-11-17: uniffi 0.32.2 (2026-09-23) is the newest release. MPL-2.0.
+# Proc-macro style (no UDL), bindings generated in library mode by pvault-ffi's own `uniffi-bindgen`
+# bin (feature `bindgen` = uniffi's `cli` + `cargo-metadata`, never in an app build). No default
+# features: `cargo-metadata` is a bindgen-only dependency.
+uniffi = { version = "0.32.2", default-features = false }
+
+# --- tests ---
+# pvault-ui tests only: parses every built-in icon SVG with the parser iced renders it with. Already in
+# the tree through iced's `svg` feature (resvg), so it adds no crate.
+serde_json = "1.0.154"
+hex = "0.4.3"
+# pvault-server tests only: a throwaway attestation CA for the synthetic WebAuthn authenticator. Already
+# in the server's tree through webauthn-rs (crypto-glue), so it adds no crate.
+x509-cert = { version = "0.3.0", default-features = false, features = ["builder"] }
+# pvault-native's HTTPS transport (P3A-1, api.md §2): the resolver that answers the server's name
+# with its compiled-in tailnet IPs (no DNS). 0.3.3 checked on crates.io 2026-11-15; already in the tree
+# through hyper-util, so it adds no crate.
+tower-service = "0.3.3"
+# pvault-native tests only: a local TLS server with a test CA. 0.23.46 checked on crates.io 2026-11-15
+# (newest 0.23; 0.24 is a pre-release); already in the tree through hyper-rustls.
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws-lc-rs", "tls12"] }
+
+[profile.dev]
+# Line tables only: panics and backtraces keep file:line, and debug target dirs shrink a lot
+# (full debuginfo was ~36 GB per target dir). Full debugger info: CARGO_PROFILE_DEV_DEBUG=full.
+debug = "line-tables-only"
+
+# Argon2id at the spec's 64 MiB floor takes seconds unoptimised; tests and debug builds of the clients
+# need it at release speed (the kdf module's vectors and benches).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.zxcvbn]
+opt-level = 3
+
+# bcrypt-pbkdf (passphrase-encrypted OpenSSH keys in the ssh-agent) takes seconds unoptimised.
+[profile.dev.package.bcrypt-pbkdf]
+opt-level = 3
+
+[profile.dev.package.blowfish]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

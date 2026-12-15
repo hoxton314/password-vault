@@ -1,0 +1,22 @@
+{
+  "lang": "pl",
+  "description": "Bank account application, caption divs to the left (no label elements): name parts incl. second name and mother's maiden name (id none), PESEL (national_id), ID-card 'Seria i numer dowodu' (id none), type=date birth date, citizenship select (id none), split residence address, mobile and e-mail.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Drugie imię" },
+    "3": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "4": { "type": "other", "label": "Nazwisko rodowe matki" },
+    "5": { "type": "other", "label": "PESEL", "id": "national_id" },
+    "6": { "type": "other", "label": "Seria i numer dowodu osobistego" },
+    "7": { "type": "other", "label": "Data urodzenia", "id": "birth_date" },
+    "8": { "type": "other", "label": "Obywatelstwo" },
+    "9": { "type": "other", "label": "Ulica", "id": "street_name" },
+    "10": { "type": "other", "label": "Nr domu", "id": "house_number" },
+    "11": { "type": "other", "label": "Nr mieszkania", "id": "flat_number" },
+    "12": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "13": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "14": { "type": "other", "label": "Telefon komórkowy", "id": "phone" },
+    "15": { "type": "other", "label": "Adres e-mail", "id": "email" }
+  },
+  "forms": { "a": "address" }
+}

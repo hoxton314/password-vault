@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Dark sales-contact form as a definition list (dt caption above dd control): name, work e-mail, phone, company, team size number and a message textarea (id none); contact form, intent other.",
+  "fields": {
+    "1": { "type": "other", "label": "Your name", "id": "name_full" },
+    "2": { "type": "other", "label": "Work email", "id": "email" },
+    "3": { "type": "other", "label": "Phone", "id": "phone" },
+    "4": { "type": "other", "label": "Company", "id": "company" },
+    "5": { "type": "other", "label": "Team size" },
+    "6": { "type": "other", "label": "How can we help?" }
+  },
+  "forms": { "a": "other" }
+}

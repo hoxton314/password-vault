@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Password Vault",
+  "version": "@VERSION@",
+  "description": "Password Vault: autofill and save for your self-hosted vault.",
+  "minimum_chrome_version": "122",
+  "key": "@KEY@",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Password Vault" },
+  "permissions": ["storage", "offscreen", "idle", "webRequest", "alarms", "clipboardWrite", "nativeMessaging", "activeTab", "tabs", "sidePanel", "contextMenus", "favicon"],
+  "optional_permissions": ["notifications"],
+  "host_permissions": "@HOST_PERMISSIONS@",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*/*"],
+      "js": ["passkey-main.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://*/*"],
+      "js": ["passkey-content.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["inline.html", "notify.html"],
+      "matches": ["http://*/*", "https://*/*"],
+      "use_dynamic_url": true
+    },
+    {
+      "resources": ["passkey-bubble.html"],
+      "matches": ["https://*/*"],
+      "use_dynamic_url": true
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; connect-src @CONNECT_SRC@; require-trusted-types-for 'script'; trusted-types 'none'"
+  }
+}

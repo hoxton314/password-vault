@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Bank Jantar – wniosek o konto osobiste</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#f2f4f7;font-size:14px;color:#1d2733}
+.hd{background:#0d3b66;color:#fff;padding:16px 36px;font-size:20px}
+.wrap{width:720px;margin:24px auto;background:#fff;padding:24px 32px;border-radius:6px}
+h1{font-size:20px;margin:0 0 4px}
+h3{font-size:15px;margin:22px 0 10px;color:#0d3b66;border-bottom:1px solid #dde3ea;padding-bottom:4px}
+.row{display:flex;align-items:center;margin-bottom:10px}
+.row .cap{width:230px;color:#3a4757}
+.row input,.row select{width:300px;height:32px;border:1px solid #a7b2c0;border-radius:4px;padding:0 8px;box-sizing:border-box}
+.row input.n{width:110px}
+button{margin-top:16px;background:#f4a261;border:0;border-radius:4px;padding:11px 28px;font-weight:bold}
+</style></head><body>
+<div class="hd">Bank Jantar</div>
+<div class="wrap">
+<h1>Wniosek o Konto Bursztynowe</h1>
+<p style="color:#56657a;margin:0 0 10px">Krok 2 z 4 · Twoje dane</p>
+<form data-fx-form="a" action="#" method="post">
+<h3>Dane osobowe</h3>
+<div class="row"><div class="cap">Imię</div><input name="applicant.firstName" data-fx="1"></div>
+<div class="row"><div class="cap">Drugie imię (jeśli posiadasz)</div><input name="applicant.secondName" data-fx="2"></div>
+<div class="row"><div class="cap">Nazwisko</div><input name="applicant.lastName" data-fx="3"></div>
+<div class="row"><div class="cap">Nazwisko rodowe matki</div><input name="applicant.motherName" data-fx="4"></div>
+<div class="row"><div class="cap">PESEL</div><input name="applicant.pesel" inputmode="numeric" maxlength="11" data-fx="5"></div>
+<div class="row"><div class="cap">Seria i numer dowodu osobistego</div><input name="applicant.idDoc" placeholder="np. ABC123456" data-fx="6"></div>
+<div class="row"><div class="cap">Data urodzenia</div><input type="date" name="applicant.birth" data-fx="7"></div>
+<div class="row"><div class="cap">Obywatelstwo</div><select name="applicant.citizenship" data-fx="8"><option value="PL">polskie</option><option value="UA">ukraińskie</option><option value="DE">niemieckie</option><option value="X">inne</option></select></div>
+<h3>Adres zamieszkania</h3>
+<div class="row"><div class="cap">Ulica</div><input name="addr.street" data-fx="9"></div>
+<div class="row"><div class="cap">Nr domu</div><input name="addr.house" class="n" data-fx="10"></div>
+<div class="row"><div class="cap">Nr mieszkania</div><input name="addr.flat" class="n" data-fx="11"></div>
+<div class="row"><div class="cap">Kod pocztowy</div><input name="addr.zip" class="n" data-fx="12"></div>
+<div class="row"><div class="cap">Miejscowość</div><input name="addr.city" data-fx="13"></div>
+<h3>Kontakt</h3>
+<div class="row"><div class="cap">Telefon komórkowy</div><input type="tel" name="contact.mobile" data-fx="14"></div>
+<div class="row"><div class="cap">Adres e-mail</div><input type="email" name="contact.email" data-fx="15"></div>
+<button type="submit">Dalej</button>
+</form>
+</div>
+</body></html>

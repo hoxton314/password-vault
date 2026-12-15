@@ -1,0 +1,64 @@
+# Installer warning texts (docs/spec/install-policy.md §6.1 step 4, api.md §21.3, §21.5).
+# deploy/setup.sh shows one line per matching row in its warning summary before it writes anything.
+# The texts live here, not in the script, so reviews see them.
+#
+# Format: LEVEL|CONDITION|TEXT
+#   LEVEL      2 = ⚠⚠ (red; confirmed with the word `relaxed` or `loosen`, or --accept-loosening=all)
+#              1 = ⚠  (confirmed with `yes`, or --accept-loosening)
+#              i = a note (no confirmation of its own)
+#   CONDITION  clauses joined by " && "; each is KEY OP VALUE with OP one of = != > >= < <=
+#              (durations compare in seconds, so `>14d` works), or KEY~empty / KEY~set.
+#              KEY is a policy.toml key (accounts.min_security_keys), a profile key
+#              (PVAULT_POLICY_IDLE_LOCK, PVAULT_SERVER_HOST, PVAULT_ROUTE_CHECK), or one computed
+#              by the installer: profile.pinned (yes when PVAULT_SERVER_IPV4 or _IPV6 is set),
+#              sources.open (yes when gate.sources is empty or admits all of IPv4 or of IPv6,
+#              e.g. 0.0.0.0/0), sources.server (yes when gate.sources contains a pinned server address).
+#   TEXT       {KEY} is replaced by the key's value as written.
+
+# §3.1 Accounts and security keys
+2|accounts.min_security_keys=0|Minimum security keys 0: anyone with your master password and one of your enrolled devices controls the account after a {keyless.delay_default} delay unless you cancel.
+1|accounts.min_security_keys=1|Minimum security keys 1: if that key is lost, the recovery kit is the only fallback.
+i|accounts.min_security_keys=0 && PVAULT_POLICY_ALLOW_KEYLESS=no|Keyless mode: the server allows it, but client builds with PVAULT_POLICY_ALLOW_KEYLESS=no refuse to sign up, recover or downgrade into it.
+i|accounts.min_security_keys>0 && PVAULT_POLICY_ALLOW_KEYLESS=yes|Keyless mode: client builds allow it, but this server requires {accounts.min_security_keys} security keys, so no account can use it.
+i|webauthn.mds_terms_accepted=false|FIDO metadata: the terms are not accepted, so nothing is downloaded; security-key registrations follow without_mds = {webauthn.without_mds}.
+i|webauthn.mds_block_compromised_existing=true|Blocking keys of a compromised model: such a key can no longer sign in (only adding and removing keys still work with it). Keep a second key of a different model, or a native app, at hand.
+
+# §3.2 Master password
+1|accounts.mp_max_age>14d|Master-password re-entry every {accounts.mp_max_age} (server): an enrolled device that has been unlocked once keeps opening the vault with quick unlock alone for up to {accounts.mp_max_age}.
+1|PVAULT_POLICY_MP_MAX_AGE>14d|Master-password re-entry every {PVAULT_POLICY_MP_MAX_AGE} (client builds): quick unlock keeps working that long without the master password.
+
+# §3.3 Step-up and keyless delays
+1|stepup.validity>5m|Step-up validity {stepup.validity}: a security-key step-up stays usable for {stepup.validity} before it is spent (default 5 minutes).
+2|keyless.delay_default<24h|Keyless delay {keyless.delay_default} for new keyless accounts: someone with your master password and an enrolled device changes the account after {keyless.delay_default}; that is all the time you have to notice and cancel.
+2|keyless.delay_min<1h|Lowest keyless delay {keyless.delay_min}: an account may lower its own delay to {keyless.delay_min}; at 0 an account change applies at once and nobody can cancel it.
+
+# §3.4 Approvals
+1|PVAULT_POLICY_APPROVAL=touch_or_biometric|Approvals by fingerprint: on keyed accounts a fingerprint (fprintd) can approve keyring, Secret Service, ssh-agent and secret-release requests instead of a security-key touch.
+
+# §3.5 Unlock
+1|PVAULT_POLICY_PIN_TRIES>5|Wrong PINs before the quick-unlock record is wiped: {PVAULT_POLICY_PIN_TRIES}. Someone holding your device gets {PVAULT_POLICY_PIN_TRIES} guesses at the PIN.
+
+# §3.6 Lock and clipboard
+1|PVAULT_POLICY_IDLE_LOCK>15m && PVAULT_POLICY_IDLE_LOCK<=60m|Idle lock {PVAULT_POLICY_IDLE_LOCK}: an unattended unlocked vault stays open that long.
+2|PVAULT_POLICY_IDLE_LOCK>60m|Idle lock {PVAULT_POLICY_IDLE_LOCK}: an unattended unlocked vault stays open for more than an hour.
+1|PVAULT_POLICY_CLIPBOARD_CLEAR>30s|Clipboard clear {PVAULT_POLICY_CLIPBOARD_CLEAR}: a copied password stays on the clipboard that long.
+1|PVAULT_POLICY_MOBILE_BG_LOCK>60s|Mobile background lock {PVAULT_POLICY_MOBILE_BG_LOCK}: a phone app in the background stays unlocked that long.
+1|sessions.web_max>12h|Web viewer session {sessions.web_max}: a forgotten browser tab keeps the vault readable that long.
+2|PVAULT_POLICY_LOCK_ON_SCREEN_LOCK=off|Lock on screen lock / suspend off: the vault stays unlocked behind a locked screen and through suspend; whoever gets into the session finds it open.
+
+# §3.7 Recovery
+1|recovery.cooldown<24h && recovery.cooldown>=12h|Recovery cool-down {recovery.cooldown}: someone holding your recovery kit takes over the account {recovery.cooldown} after starting a recovery unless you cancel it.
+2|recovery.cooldown<12h|Recovery cool-down {recovery.cooldown}: someone holding your recovery kit takes over the account {recovery.cooldown} after starting a recovery unless you cancel it.
+1|recovery.max_failures>3|Wrong recovery-key attempts: {recovery.max_failures} per network peer per 24 h (default 3).
+
+# §3.8 Alerts
+2|alerts.channel=none|Alert channel none: you won't hear about recoveries or delayed actions.
+i|alerts.channel=none|Keyless mode's delay protects nothing that nobody hears about: without an alert channel the in-app banner is the only notice of a delayed action.
+
+# §3.11 Network (api.md §21.3, §21.5)
+1|gate.mode=none|The server will accept requests from any address your proxy forwards. Make sure only your VPN or LAN can reach it; the vault's own sign-in and device enrolment are then the only protection.
+1|gate.mode=none && sources.open=yes|Rate-limit blocks follow the source address; an attacker who can change addresses gets more guesses before the alerts (the master password's 80 bits are the defence).
+1|gate.mode=none && sources.open=no && sources.server=yes|gate.sources admits the server's own pinned address: any process on the server passes the source check. List the client devices' addresses (one /32 or /128 each), not a subnet that includes the server.
+1|sessions.peer_binding=off|Session binding off: a session is no longer tied to the network address it was opened from.
+1|profile.pinned=no|Pinned server addresses empty: a stolen DNS/TLS certificate for {PVAULT_SERVER_HOST} lets an attacker receive your clients' sign-ins (TM-R34). A DNS or certificate attacker (for example whoever holds your DNS provider's API token) can receive your clients' sign-ins and AuthKeys.
+1|profile.pinned=yes && PVAULT_ROUTE_CHECK=none|Client route check none: clients connect to the pinned address over whatever route the operating system picks, not only through the VPN.

@@ -1,0 +1,28 @@
+{
+  "lang": "en",
+  "description": "ACH transfer: account holder name, routing number, account number, amount; no card field ('holder' is not a cardholder).",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Account holder name",
+      "id_accept": [
+        "name_full"
+      ]
+    },
+    "2": {
+      "type": "other",
+      "label": "Routing number"
+    },
+    "3": {
+      "type": "other",
+      "label": "Account number"
+    },
+    "4": {
+      "type": "other",
+      "label": "Amount"
+    }
+  },
+  "forms": {
+    "a": "other"
+  }
+}

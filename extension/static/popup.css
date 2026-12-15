@@ -1,0 +1,236 @@
+/* Toolbar popup, design v3 (board 14 E-Popup, 380 × 600). Built on c2/base.css (tokens, fonts, c-*
+   components); this file only lays the popup out. Prefix p-. Dark only (D25). */
+@import url("c2/base.css");
+
+html, body.popup { width: 380px; height: 600px; overflow: hidden; }
+body.popup #root { display: flex; flex-direction: column; height: 100%; }
+
+/* Header: mark, THIS TAB + host, status chip, Lock */
+.p-head { display: flex; align-items: center; gap: 10px; flex: 0 0 48px; padding: 0 8px 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.p-mark { color: var(--text); flex: 0 0 auto; }
+.p-mark.off { color: var(--text-muted); }
+.p-tab { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.p-tab-l { font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: 0.06em; color: var(--text-muted); }
+.p-tab-h { font: 400 13px/18px var(--f-mono); font-variant-ligatures: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text); cursor: pointer; }
+.p-icon-btn:hover { background: var(--raised); }
+
+/* Body: one screen, scrolls inside the fixed popup */
+.p-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.p-pad { padding: 24px 20px; }
+.p-stack { display: flex; flex-direction: column; gap: 14px; }
+.p-expand { flex: 1 1 auto; }
+.p-bottom { margin-top: auto; }
+.p-h { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
+.p-h .c-shape { width: 14px; height: 14px; }
+.p-h-att { font-size: 18px; color: var(--attention); }
+.p-h-dng { font-size: 18px; color: var(--danger); }
+.p-text { margin: 0; font-size: 14px; line-height: 1.5; }
+.p-msg:empty { display: none; }
+.p-note { margin: 0; }
+.c-hint.safe { color: var(--safe); }
+.p-end { align-self: flex-end; }
+.p-list-help { margin: 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.7; color: var(--text-muted); }
+.p-list-help li { overflow-wrap: anywhere; }
+.p-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: auto; padding: 12px 12px 10px; }
+.p-pad.p-meta { padding-top: 0; }
+.p-meta-line { margin: 0; font-size: 12px; line-height: 16px; }
+.p-meta:empty { display: none; }
+.p-meta .c-btn.quiet { padding: 0; height: 24px; font-size: 12px; }
+/* Settings → Theme (src/popup/theme.ts): label, then the two choices. */
+.p-theme { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0; }
+.p-theme .p-seg-btn { height: 24px; padding: 0 10px; font-size: 12px; }
+.p-theme > [role="alert"] { flex-basis: 100%; }
+
+/* Not set up: the two cards */
+.p-card { width: 100%; font: inherit; }
+.p-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.p-card-t { font-size: 15px; font-weight: 500; }
+.p-card-t.rec { font-weight: 700; }
+.p-card-s { font-size: 13px; line-height: 1.45; color: var(--text-muted); }
+.p-rec { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--accent-hover); }
+
+/* Banners (alert, cross-origin frame) */
+.p-ban { margin: 10px 10px 0; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+.p-ban .c-ban-t .c-shape { width: 12px; height: 12px; margin-top: 0; }
+.p-ban .c-mono { font-weight: 500; }
+.p-ban .c-btn { height: 30px; }
+.p-ban-btn { border-color: var(--attention-edge); background: transparent; }
+
+/* Home: section labels, rows with one selection, siblings, search */
+.p-sec { margin: 0; padding: 10px 12px 4px; }
+.p-list { padding: 0 6px; }
+.p-empty { margin: 0; padding: 4px 12px 8px; }
+.p-item { display: flex; flex-direction: column; }
+.p-row { gap: 6px; padding: 0 4px 0 0; }
+.p-row:hover { background: transparent; }
+.p-row.sel { background: var(--selection-busy); color: var(--sel-text); }
+.p-row.sel .c-row-s { color: var(--on-selection-muted); }
+.p-row-open { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 0 4px 0 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.p-row.sm .p-row-open { min-height: 40px; }
+.p-row-open:focus-visible { outline-offset: var(--ring-inset, -2px); }
+/* Focus rings inside a selected row are drawn over its fill. */
+.p-row.sel :focus-visible { outline-color: var(--sel-focus); }
+.p-row .c-btn.sm { height: 30px; padding: 0 6px 0 10px; font-size: 13px; }
+.p-row .c-btn[hidden] { display: none; }
+.p-reason { margin: 0 8px 4px 44px; color: var(--attention); }
+.p-row-note { margin: 0 8px 0 44px; }
+.p-row-note:empty, .p-slot:empty { display: none; }
+.p-slot { padding: 6px 8px; }
+.p-siblings { margin: 6px 10px; }
+.p-siblings > .c-rows { margin-top: 4px; }
+.p-dash { cursor: pointer; list-style: none; }
+.p-dash::-webkit-details-marker { display: none; }
+.p-dash-host { color: var(--text); font-size: 13px; }
+.p-link { color: var(--accent-hover); font-weight: 500; }
+.p-search-wrap { padding: 6px 10px; }
+.p-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--raised); color: var(--text-muted); }
+.p-search:focus-within { border-color: var(--accent); outline: var(--ring-w, 2px) var(--ring-style, solid) var(--accent); outline-offset: var(--ring-off, 2px); }
+.p-search-input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 14px var(--f-ui); }
+.p-search-input::placeholder { color: var(--text-subtle); }
+.p-search-input::-webkit-search-cancel-button { filter: invert(0.7); }
+
+/* Sheets (confirm dialogs, the D24 master password) */
+.p-sheet { gap: 8px; padding: 12px; border-color: var(--attention-edge); }
+.p-sheet p { margin: 0; }
+.p-sheet-t { color: var(--attention); font-weight: 700; }
+.p-sheet-p { font-size: 13px; line-height: 1.45; }
+.p-sheet-actions { justify-content: flex-end; }
+
+/* Pending save */
+.p-save:empty { display: none; }
+.p-save { padding: 10px 10px 0; }
+.p-save > .c-hint { margin: 0; }
+.p-save-card { gap: 6px; }
+.p-save-t { font-weight: 700; }
+.p-save-s { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.p-save-card .c-hint { margin: 0; }
+.p-select { height: 34px; }
+
+/* Item quick view */
+.p-item-view { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.p-item-head { display: flex; align-items: center; gap: 10px; flex: 0 0 52px; padding: 0 12px 0 6px; border-bottom: 1px solid var(--border); }
+.p-item-head .p-icon-btn { width: 28px; height: 28px; }
+.p-item-head .c-av { width: 28px; height: 28px; font-size: 14px; }
+.p-head-av, .p-head-icon { display: inline-flex; flex: none; }
+.p-head-av [hidden] { display: none; }
+.p-item-t { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-item-body { display: flex; flex-direction: column; flex: 1 1 auto; overflow-y: auto; padding: 6px; }
+.p-item-body > .p-reason { margin: 4px 8px 6px; }
+.p-fill { display: flex; flex: none; align-items: center; gap: 10px; height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent);
+  font: 700 14px var(--f-ui); text-align: left; cursor: pointer; }
+.p-fill:hover { background: var(--accent-hover); }
+.p-fill .c-kbd { background: var(--kbd-on-accent); color: inherit; }
+.p-copy { display: flex; flex: none; align-items: center; gap: 10px; min-height: 48px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text);
+  font: 400 14px var(--f-ui); text-align: left; cursor: pointer; }
+.p-copy:hover { background: var(--raised); }
+.p-copy.sel { background: var(--selection-busy); color: var(--sel-text); }
+.p-copy-text { display: flex; flex-direction: column; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.p-copy-l { font-size: 12px; color: var(--text-muted); }
+.p-copy.sel .p-copy-l { color: var(--sel-safe); }
+.p-copy-v { font: 400 15px var(--f-mono); font-variant-ligatures: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-copy-v.masked { letter-spacing: 0.16em; color: var(--text-muted); }
+.p-copy.sel .p-copy-v.masked { color: var(--selection-icon); }
+.p-copy-v.unavailable { font: 400 13px var(--f-ui); color: var(--text-muted); }
+.p-status { display: flex; align-items: center; gap: 10px; flex: 0 0 40px; margin-top: auto; padding: 0 6px 0 12px; border-top: 1px solid var(--border); background: var(--surface); }
+.p-status[hidden] { display: none; }
+.p-status-l { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font: 400 12px/16px var(--f-mono); color: var(--text-muted); font-variant-ligatures: none; }
+.p-status.dng .p-status-l { color: var(--danger); font-family: var(--f-ui); }
+.p-status .c-btn.quiet { color: var(--accent-hover); }
+.p-status .c-btn[hidden] { display: none; }
+.p-ring-track { stroke: var(--border); }
+.p-ring { stroke: var(--text-muted); }
+
+/* Generator */
+.p-gen { display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; padding: 14px 12px; }
+.p-gen-head { gap: 6px; margin-left: -6px; }
+.p-gen-head .p-icon-btn { width: 28px; height: 28px; }
+.p-gen-t { font-weight: 700; }
+.p-seg { display: flex; align-self: flex-start; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--sunken); }
+.p-seg-btn { height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-muted); font: 500 13px var(--f-ui); cursor: pointer; }
+.p-seg-btn[aria-pressed="true"] { background: var(--selection-busy); color: var(--on-selection); }
+.p-gen-value { display: block; min-height: 52px; font-size: 17px; line-height: 1.5; }
+.p-gen-line { display: flex; justify-content: space-between; font-size: 13px; }
+.p-bits { color: var(--safe); }
+.p-range { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; cursor: pointer; --pct: 50%; }
+.p-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--pct), var(--border) var(--pct)); }
+.p-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 8px; background: var(--text); }
+.p-spacer { flex: 1 1 auto; }
+.p-gen .p-status { margin: 0 -12px; border-bottom: 1px solid var(--border); }
+
+/* Footer */
+.p-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; flex: 0 0 auto; padding: 6px; border-top: 1px solid var(--border); background: var(--surface); }
+.p-foot.one { grid-template-columns: minmax(0, 1fr); }
+.p-foot-note { grid-column: 1 / -1; margin: 0 6px 2px; }
+.p-foot-note[hidden] { display: none; }
+.p-foot-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text);
+  font: 500 13px var(--f-ui); cursor: pointer; }
+.p-foot-btn:hover { background: var(--raised); }
+.p-foot-k { font: 500 11px var(--f-mono); color: var(--text-muted); }
+.p-cmd { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+
+/* Phase 6: "Continue rotating <title>" (lead decision Q1), at the top of the home screen. */
+.p-rot { padding: 12px 20px 0; }
+.p-rot-btn { width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* F2 fixed fields (form-fill.md §10.5): the item view's list with Remove, and "Fix fields on this page". */
+.p-fix-box { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
+.p-fixes { list-style: none; margin: 0; padding: 0; }
+.p-fix { min-height: 40px; gap: 8px; }
+.p-fix-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.p-fix-pick { align-self: flex-start; }
+/* F3 identities (form-fill.md §11): the section and the pending save's change ticks. */
+.p-identities { display: flex; flex-direction: column; gap: 4px; }
+.p-identities:empty { display: none; }
+.p-sec-t { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.p-id-row { display: flex; align-items: center; gap: 8px; }
+.p-id-row .c-row-text { flex: 1 1 auto; min-width: 0; }
+.p-id-change { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+/* D72 Paste tab (src/popup/paste.ts): tab bar, composer, list, settings. */
+/* The tab bar spans the popup with the search field's 10 px side padding; the two tabs share the track
+   equally, labels centred (owner 2026-12-11: "could be properly centered"). */
+.p-tabs { padding: var(--sp-s) 10px 0; }
+.p-tabs .p-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.p-tabs .p-seg-btn { min-width: 0; padding: 0 var(--sp-s); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-tabs .p-seg-btn[aria-selected="true"] { background: var(--selection-busy); color: var(--on-selection); }
+.p-paste { display: flex; flex-direction: column; flex: 1 1 auto; }
+.p-paste-composer { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 6px; }
+.p-paste-text { height: auto; min-height: 64px; padding: 8px 10px; resize: vertical; font: 400 13px/1.4 var(--f-mono); font-variant-ligatures: none; }
+.p-paste-text[disabled] { opacity: 0.5; }
+.p-paste-title { height: 32px; font-size: 13px; }
+.p-paste-opts, .p-paste-row, .p-paste-actions, .p-paste-fileline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.p-paste-actions { justify-content: flex-end; }
+.p-paste-fileline:has(> [hidden] + [hidden]) { display: none; }
+.p-paste-file { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.p-paste-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.p-paste-select { height: 30px; width: auto; padding: 0 8px; font-size: 13px; }
+.p-paste-target { max-width: 220px; }
+.p-paste-help { margin: 0; font-size: 12px; line-height: 1.4; }
+.p-paste-help[hidden] { display: none; }
+.p-paste-banner:empty { display: none; }
+.p-paste-banner > .c-hint { margin: 4px 12px; }
+.p-paste-list { padding: 0 8px; }
+.p-paste-item { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+.p-paste-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.p-paste-t { font-weight: 500; overflow-wrap: anywhere; }
+.p-paste-badge { padding: 0 6px; border: 1px solid var(--border); border-radius: var(--r-xs); font-size: 11px; }
+.p-paste-meta { margin: 0; white-space: normal; }
+.p-paste-pre { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; border-radius: var(--r-sm); background: var(--sunken);
+  font: 400 12px/1.4 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; font-variant-ligatures: none; }
+.p-paste-pre.masked { letter-spacing: 0.16em; color: var(--text-muted); }
+.p-paste-thumb { display: block; max-width: 240px; max-height: 240px; border-radius: var(--r-sm); }
+.p-paste-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.p-paste-acts .c-btn { height: 26px; padding: 0 8px; font-size: 12px; }
+.p-paste-lt { height: 26px; width: auto; font-size: 12px; }
+.p-paste-settings { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; margin-top: auto; }
+
+/* Kreatura look (c2/base.css): the 20 px screen title in Amatic SC (the 18 px warning titles stay Plex
+   Mono), the Fill button's cream fill cut like a primary button's, its key chip clipped, the slider's
+   2 px track corners square. */
+:root[data-theme="kreatura"] .p-h:not(.p-h-att, .p-h-dng) { font-family: var(--f-title); font-size: 31px; line-height: 0.95; letter-spacing: 0.02em; }
+:root[data-theme="kreatura"] .p-fill { position: relative; z-index: 0; background: transparent; }
+:root[data-theme="kreatura"] .p-fill::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--accent); clip-path: var(--cut); }
+:root[data-theme="kreatura"] .p-fill:hover::before { background: var(--accent-hover); }
+:root[data-theme="kreatura"] .p-range::-webkit-slider-runnable-track { border-radius: 0; }
+.p-actions:empty { display: none; }

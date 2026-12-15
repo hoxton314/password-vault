@@ -1,0 +1,17 @@
+{
+  "lang": "pl",
+  "description": "Loyalty-programme login by 'Numer karty klienta' + password: the card number here is the username, never a payment card.",
+  "fields": {
+    "1": {
+      "type": "username",
+      "label": "Numer karty klienta"
+    },
+    "2": {
+      "type": "current_password",
+      "label": "Hasło"
+    }
+  },
+  "forms": {
+    "a": "login"
+  }
+}

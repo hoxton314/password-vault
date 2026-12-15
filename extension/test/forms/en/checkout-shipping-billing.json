@@ -1,0 +1,26 @@
+{
+  "lang": "en",
+  "description": "Outdoor-shop checkout with 'Shipping address' and 'Billing address' fieldsets (label[for]): first/last name, company, address line 1/2, city, state select (shipping) vs State / Province text (billing), ZIP, country selects, phone, receipt e-mail.",
+  "fields": {
+    "1": { "type": "other", "label": "First name", "id": "name_given" },
+    "2": { "type": "other", "label": "Last name", "id": "name_family" },
+    "3": { "type": "other", "label": "Company (optional)", "id": "company" },
+    "4": { "type": "other", "label": "Address line 1", "id": "street_line1" },
+    "5": { "type": "other", "label": "Address line 2", "id": "street_line2" },
+    "6": { "type": "other", "label": "City", "id": "city" },
+    "7": { "type": "other", "label": "State", "id": "region" },
+    "8": { "type": "other", "label": "ZIP code", "id": "postcode" },
+    "9": { "type": "other", "label": "Country", "id": "country" },
+    "10": { "type": "other", "label": "Phone", "id": "phone" },
+    "11": { "type": "other", "label": "First name", "id": "name_given" },
+    "12": { "type": "other", "label": "Last name", "id": "name_family" },
+    "13": { "type": "other", "label": "Address line 1", "id": "street_line1" },
+    "14": { "type": "other", "label": "Address line 2", "id": "street_line2" },
+    "15": { "type": "other", "label": "City", "id": "city" },
+    "16": { "type": "other", "label": "State / Province", "id": "region" },
+    "17": { "type": "other", "label": "ZIP / Postal code", "id": "postcode" },
+    "18": { "type": "other", "label": "Country", "id": "country" },
+    "19": { "type": "other", "label": "Email for your receipt", "id": "email" }
+  },
+  "forms": { "a": "address" }
+}

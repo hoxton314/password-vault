@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Bank Zielony Gaj</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f2f5ef;margin:0;font-size:14px}
+.top{background:#2e6b2e;color:#fff;padding:12px 24px;font-size:18px}
+.lay{display:flex;gap:30px;width:880px;margin:30px auto}
+.login{width:330px;background:#fff;padding:22px;border:1px solid #c5d1bf}
+.promo{flex:1;background:#fff;padding:22px;border:1px solid #c5d1bf}
+h2{font-size:18px;margin:0 0 16px}
+.f{margin-bottom:14px}
+.f .t{margin-bottom:5px;font-weight:bold}
+.f input{width:100%;box-sizing:border-box;height:36px;border:1px solid #889;padding:0 8px}
+.calc{display:flex;gap:16px}
+.calc .f{flex:1}
+button{background:#2e6b2e;color:#fff;border:0;padding:9px 22px}
+</style></head><body>
+<div class="top">Bank Zielony Gaj</div>
+<div class="lay">
+<form data-fx-form="a" class="login" action="#" method="post">
+<h2>Bankowość internetowa</h2>
+<div class="f"><div class="t">NIK</div><input type="text" name="nik" maxlength="12" data-fx="1"><div style="font-size:11px;color:#777">Numer Identyfikacyjny Klienta</div></div>
+<div class="f"><div class="t">Hasło</div><input type="password" name="haslo" data-fx="2"></div>
+<button type="submit">Zaloguj</button>
+<p style="font-size:12px"><a href="#">Nie pamiętasz hasła?</a></p>
+</form>
+<form data-fx-form="b" class="promo" action="#">
+<h2>Kredyt gotówkowy – oblicz ratę</h2>
+<div class="calc">
+<div class="f"><div class="t">Kwota kredytu (zł)</div><input type="text" name="amount" value="20000" data-fx="3"></div>
+<div class="f"><div class="t">Okres (miesiące)</div><input type="text" name="months" value="36" data-fx="4"></div>
+</div>
+<div class="f"><div class="t">Twój e-mail – wyślemy ofertę</div><input type="email" name="login" data-fx="5"></div>
+<button type="submit">Oblicz</button>
+</form>
+</div>
+</body></html>

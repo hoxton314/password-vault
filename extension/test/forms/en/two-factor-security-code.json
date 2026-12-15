@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "2FA step labelled 'Security code': a one-time code, never a card security code.",
+  "fields": {
+    "1": {
+      "type": "otp",
+      "label": "Security code"
+    }
+  },
+  "forms": {
+    "a": "otp_step"
+  }
+}

@@ -1,0 +1,227 @@
+# Bundled category table for the rotation queue (rotation-agent.md §2.2 step 2, OPEN-6).
+#
+# Generic and hand-curated: this repository is public (D17), so the list holds only large, well-known
+# services (major mail providers, identity providers, big banks and payment providers, mobile
+# carriers, government portals, ...). Nothing personal: the owner's own banks and accounts are pinned
+# or given a category override per item.
+#
+# Format: one `<registrable domain> <category>` per line; `#` starts a comment. Keys are registrable
+# domains (Public Suffix List, both sections), lower case, A-labels. Categories: email, identity,
+# finance, carrier, government, health, developer, shopping, social, other.
+# Shipped with each release, never fetched at runtime.
+
+# --- email ---------------------------------------------------------------------------------------
+gmail.com email
+outlook.com email
+hotmail.com email
+live.com email
+yahoo.com email
+aol.com email
+icloud.com email
+proton.me email
+protonmail.com email
+tuta.com email
+tutanota.com email
+fastmail.com email
+zoho.com email
+gmx.com email
+gmx.net email
+gmx.de email
+web.de email
+mail.ru email
+yandex.com email
+yandex.ru email
+wp.pl email
+onet.pl email
+o2.pl email
+interia.pl email
+seznam.cz email
+orange.fr email
+laposte.net email
+libero.it email
+posteo.de email
+mailbox.org email
+hey.com email
+
+# --- identity providers --------------------------------------------------------------------------
+google.com identity
+microsoft.com identity
+microsoftonline.com identity
+apple.com identity
+github.com identity
+okta.com identity
+oktapreview.com identity
+auth0.com identity
+onelogin.com identity
+duosecurity.com identity
+jumpcloud.com identity
+pingidentity.com identity
+tailscale.com identity
+cloudflare.com identity
+1password.com identity
+bitwarden.com identity
+lastpass.com identity
+dashlane.com identity
+
+# --- finance -------------------------------------------------------------------------------------
+paypal.com finance
+stripe.com finance
+wise.com finance
+revolut.com finance
+n26.com finance
+monzo.com finance
+starlingbank.com finance
+chase.com finance
+bankofamerica.com finance
+wellsfargo.com finance
+citi.com finance
+capitalone.com finance
+americanexpress.com finance
+discover.com finance
+usbank.com finance
+schwab.com finance
+fidelity.com finance
+vanguard.com finance
+robinhood.com finance
+coinbase.com finance
+kraken.com finance
+binance.com finance
+hsbc.com finance
+hsbc.co.uk finance
+barclays.co.uk finance
+lloydsbank.com finance
+natwest.com finance
+santander.com finance
+bnpparibas.com finance
+deutsche-bank.de finance
+commerzbank.de finance
+ing.com finance
+ing.pl finance
+pkobp.pl finance
+ipko.pl finance
+mbank.pl finance
+santander.pl finance
+pekao.com.pl finance
+millenniumbank.pl finance
+aliorbank.pl finance
+bnpparibas.pl finance
+revolut.me finance
+klarna.com finance
+venmo.com finance
+cash.app finance
+blik.com finance
+przelewy24.pl finance
+payu.com finance
+visa.com finance
+mastercard.com finance
+
+# --- carriers ------------------------------------------------------------------------------------
+verizon.com carrier
+att.com carrier
+t-mobile.com carrier
+t-mobile.pl carrier
+vodafone.com carrier
+vodafone.co.uk carrier
+vodafone.de carrier
+orange.pl carrier
+play.pl carrier
+plus.pl carrier
+ee.co.uk carrier
+three.co.uk carrier
+o2.co.uk carrier
+telekom.de carrier
+telefonica.com carrier
+mintmobile.com carrier
+google.fi carrier
+
+# --- government ----------------------------------------------------------------------------------
+login.gov government
+irs.gov government
+ssa.gov government
+usa.gov government
+europa.eu government
+bund.de government
+elster.de government
+service-public.fr government
+impots.gouv.fr government
+ameli.fr health
+
+# --- health --------------------------------------------------------------------------------------
+mychart.com health
+epic.com health
+kaiserpermanente.org health
+healthcare.gov health
+pacjent.gov.pl health
+znanylekarz.pl health
+doctolib.fr health
+doctolib.de health
+
+# --- developer -----------------------------------------------------------------------------------
+gitlab.com developer
+bitbucket.org developer
+atlassian.com developer
+atlassian.net developer
+npmjs.com developer
+pypi.org developer
+crates.io developer
+docker.com developer
+digitalocean.com developer
+heroku.com developer
+vercel.com developer
+netlify.com developer
+amazonaws.com developer
+azure.com developer
+linode.com developer
+hetzner.com developer
+ovh.com developer
+namecheap.com developer
+godaddy.com developer
+porkbun.com developer
+gandi.net developer
+sentry.io developer
+anthropic.com developer
+openai.com developer
+
+# --- shopping ------------------------------------------------------------------------------------
+amazon.com shopping
+amazon.co.uk shopping
+amazon.de shopping
+amazon.pl shopping
+amazon.fr shopping
+ebay.com shopping
+ebay.de shopping
+ebay.co.uk shopping
+allegro.pl shopping
+aliexpress.com shopping
+etsy.com shopping
+walmart.com shopping
+target.com shopping
+bestbuy.com shopping
+ikea.com shopping
+zalando.com shopping
+zalando.pl shopping
+olx.pl shopping
+steampowered.com shopping
+epicgames.com shopping
+gog.com shopping
+
+# --- social --------------------------------------------------------------------------------------
+facebook.com social
+instagram.com social
+whatsapp.com social
+threads.net social
+x.com social
+twitter.com social
+linkedin.com social
+reddit.com social
+tiktok.com social
+snapchat.com social
+pinterest.com social
+discord.com social
+telegram.org social
+signal.org social
+bsky.app social
+mastodon.social social
+tumblr.com social
+twitch.tv social
+youtube.com social

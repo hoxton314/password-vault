@@ -1,0 +1,170 @@
+{
+  "construction": "kdf-split",
+  "spec": "crypto.md \u00a72.4",
+  "version": 1,
+  "source": "gen/kdf_vectors.py (cryptography HKDF, argon2-cffi)",
+  "vectors": [
+    {
+      "name": "split-a",
+      "inputs": {
+        "op": "split",
+        "mk": "2b9301ad15a587e47824c83841cd731642ed42be22c9f4b64cbd498140352743",
+        "account_id": "c16e309cdae27bb6086d22ef090e0b68"
+      },
+      "expected": {
+        "auth_key": "8627e72af6d48467e6c619727231cc99c3e5a0cff859b9ac0625edfb90c4ca4d",
+        "kek": "541ecaa7d1d357a80c64d8a3937849f6097e9c572a626516f815bf270c237b45"
+      },
+      "error": null
+    },
+    {
+      "name": "split-b",
+      "inputs": {
+        "op": "split",
+        "mk": "1520aba3754ec60ccff6cc4128817f1f111fd082e5f2aa9afe458f660d9ff0e0",
+        "account_id": "12f7178debe27047b0aee18fc5e2c75c"
+      },
+      "expected": {
+        "auth_key": "26fb4eab38b15ab7b6cbcda946eaeeaaec09f9fea80329a5254a8b49e6cee64d",
+        "kek": "0b224b64a091e63b271e7a2aebbac28eb09539d5484ea69d7948b27468898b93"
+      },
+      "error": null
+    },
+    {
+      "name": "split-other-account",
+      "inputs": {
+        "op": "split",
+        "mk": "2b9301ad15a587e47824c83841cd731642ed42be22c9f4b64cbd498140352743",
+        "account_id": "6d93d70ad685208974188328a80f67d8"
+      },
+      "expected": {
+        "auth_key": "aef61fc9652848c17cc774f1200e0913d6f145a89e22ec739b12210101d97cb9",
+        "kek": "ab49b9ff7e8e2196599b9e7376d17b18da7a3f55698a9819ca5c0739c05f5757"
+      },
+      "error": null
+    },
+    {
+      "name": "derive-floor-e2e",
+      "inputs": {
+        "op": "derive",
+        "mp": "another synthetic seven word master pass phrase",
+        "account_id": "391a6242ebd81bc65b0017fd7387bf5d",
+        "kdf_params": "01000100000000000300000001c80f326206302fe5c9b8519d950f7aa0"
+      },
+      "expected": {
+        "mk": "3fc2a3b97d4fe21fda72d54d766026b22731c25e23fe75d7000b631c15f17f8c",
+        "auth_key": "3ae1951f23c7170a10ad1b95424d4763d1407b4a3e7843cbaf57f5307c8f55c3",
+        "kek": "7bf846e113821fe8131de2d8115df5211f04b66c293a882527d8b050390c8432"
+      },
+      "error": null
+    },
+    {
+      "name": "auth-hash-a",
+      "inputs": {
+        "op": "auth_hash",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70"
+      },
+      "rng": [
+        "d4013b1b5671646ba9c3a490121f87df"
+      ],
+      "expected": {
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w$Qj7CriLWaqIfzDd3VKaabb5BK8LFmEWLs6TMwKGpLnY"
+      },
+      "error": null
+    },
+    {
+      "name": "auth-hash-b",
+      "inputs": {
+        "op": "auth_hash",
+        "auth_key": "7eeb94e0f00d42526d2c32a6b4aea4acf423832e2dd2b2f365901bc1951c468a"
+      },
+      "rng": [
+        "9ff2d9b211f95492b43be46e4835f4f7"
+      ],
+      "expected": {
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$n/LZshH5VJK0O+RuSDX09w$U0Rkk5eF44oWcuFy9Quu5ZkMxoPRArOn0F+cc9HHmKo"
+      },
+      "error": null
+    },
+    {
+      "name": "verify-wrong-key",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "8be8b73419d1aa67142c9367aa5b9c8eaffe9214f3dd7dcec37b2d8941110fc4",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w$Qj7CriLWaqIfzDd3VKaabb5BK8LFmEWLs6TMwKGpLnY"
+      },
+      "expected": null,
+      "error": "auth_hash_mismatch"
+    },
+    {
+      "name": "verify-argon2i",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2i$v=19$m=19456,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w$TrqLESIDJphV7XJIgMGik1TMndMa6K676nmGwA2q660"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-other-m",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2id$v=19$m=4096,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w$3pAAAvwtAAd7LvVPcpPDyxRqaCDMk+8+IeYhDKBnu2E"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-other-t",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2id$v=19$m=19456,t=1,p=1$1AE7G1ZxZGupw6SQEh+H3w$2xQAdmnxL/0ki6jss0lEjybMC2JKctBhLnInL9G7vAM"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-v16",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2id$v=16$m=19456,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w$fKJWUnthyA0JTuQo9yPu6GX5TkCjSTzQfj5MtlVfhds"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-short-salt",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$1AE7G1ZxZGs$hkUjMIPHCYq3YLo8LIYzOx6erWzy6tL8PqT4z7zoTo8"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-no-hash",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$1AE7G1ZxZGupw6SQEh+H3w"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    },
+    {
+      "name": "verify-garbage",
+      "inputs": {
+        "op": "verify",
+        "auth_key": "fec73074741ad0787474d4bd6561a84a80cc8debb37815b7de7af125b3b1ad70",
+        "phc": "not a phc string"
+      },
+      "expected": null,
+      "error": "auth_hash_malformed"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Forum sign-up with label-left rows where every <label for> is off by one (points at the previous field's id, first one at a nonexistent id); visible position, not the for attribute, is correct; anti-bot question field.",
+  "fields": {
+    "1": { "type": "username", "label": "Login" },
+    "2": { "type": "other", "label": "Adres e-mail", "accept": ["username"], "id": "email" },
+    "3": { "type": "new_password", "label": "Hasło" },
+    "4": { "type": "confirm_password", "label": "Powtórz hasło" },
+    "5": { "type": "other", "label": "Ile to jest dwa plus trzy?" }
+  },
+  "forms": { "a": "signup" }
+}

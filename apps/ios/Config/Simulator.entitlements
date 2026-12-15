@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Unsigned simulator builds only (CODE_SIGNING_ALLOWED=NO: CI and the tests): the simulator
+     reads entitlements from the binary's __TEXT,__entitlements section, which Xcode only writes
+     when it signs. Without these the keychain answers errSecMissingEntitlement. No team: the
+     simulator doesn't check. Never used for a device build (Config/Base.xcconfig). A template:
+     scripts/build-rust.sh writes Rust/Simulator.entitlements with the profile's bundle prefix. -->
+<plist version="1.0">
+<dict>
+	<key>application-identifier</key>
+	<string>@PVAULT_BUNDLE_PREFIX@</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>@PVAULT_BUNDLE_PREFIX@</string>
+	</array>
+</dict>
+</plist>

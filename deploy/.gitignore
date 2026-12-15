@@ -1,0 +1,2 @@
+# Backups setup.sh makes before it rewrites the profile's PVAULT_POLICY_* lines.
+/profile.env.bak-*

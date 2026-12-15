@@ -1,0 +1,11 @@
+{
+  "lang": "en",
+  "description": "ASP.NET-style bank logon with labels in table cells left of the fields; member number field is named \"email\", plus viewstate and off-screen honeypot",
+  "fields": {
+    "1": { "type": "hidden" },
+    "2": { "type": "username", "label": "Member number" },
+    "3": { "type": "current_password", "label": "Online banking passcode" },
+    "4": { "type": "hidden" }
+  },
+  "forms": { "a": "login" }
+}

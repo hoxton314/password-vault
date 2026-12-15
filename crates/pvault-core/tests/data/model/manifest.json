@@ -1,0 +1,734 @@
+{
+ "generator": "gen_golden.py",
+ "cbor2": "6.2.1",
+ "cases": [
+  {
+   "file": "login_overview.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_details.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_overview_min.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_details_min.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "secure_note_overview.cbor",
+   "item_type": 2,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "secure_note_details.cbor",
+   "item_type": 2,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "card_overview.cbor",
+   "item_type": 3,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "card_details.cbor",
+   "item_type": 3,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "identity_overview.cbor",
+   "item_type": 4,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "identity_details.cbor",
+   "item_type": 4,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "ssh_key_overview.cbor",
+   "item_type": 5,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "ssh_key_details.cbor",
+   "item_type": 5,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "folder_overview.cbor",
+   "item_type": 256,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "folder_details.cbor",
+   "item_type": 256,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "vault_settings_overview.cbor",
+   "item_type": 257,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "vault_settings_details.cbor",
+   "item_type": 257,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "rotation_log_overview.cbor",
+   "item_type": 258,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "rotation_log_details.cbor",
+   "item_type": 258,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_overview_future.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_details_future.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "ssh_key_overview_future.cbor",
+   "item_type": 5,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "keyring_secret_overview.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "keyring_secret_overview_min.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "keyring_secret_details.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "keyring_secret_details_min.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "login_overview_shuffled.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "canonical:login_overview.cbor"
+  },
+  {
+   "file": "login_details_shuffled.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "canonical:login_details.cbor"
+  },
+  {
+   "file": "login_overview_indefinite.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "canonical:login_overview.cbor"
+  },
+  {
+   "file": "login_details_indefinite.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "canonical:login_details.cbor"
+  },
+  {
+   "file": "login_overview_defaults_absent.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "canonical:login_overview_defaults_written.cbor"
+  },
+  {
+   "file": "login_overview_defaults_written.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "ssh_key_overview_agent_empty.cbor",
+   "item_type": 5,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "canonical:ssh_key_overview.cbor"
+  },
+  {
+   "file": "keyring_secret_overview_shuffled.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "canonical:keyring_secret_overview.cbor"
+  },
+  {
+   "file": "keyring_secret_details_default_written.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "canonical:keyring_secret_details_min.cbor"
+  },
+  {
+   "file": "login_overview_float.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "value"
+  },
+  {
+   "file": "login_overview_min_reader_2.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "read_only"
+  },
+  {
+   "file": "login_overview_v3.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "read_only"
+  },
+  {
+   "file": "unknown_type_overview.cbor",
+   "item_type": 32769,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "read_only"
+  },
+  {
+   "file": "unknown_type_details.cbor",
+   "item_type": 32769,
+   "part": "details",
+   "expect": "ok",
+   "roundtrip": "read_only"
+  },
+  {
+   "file": "login_overview_v2_long_title.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "encode_error:invalid_value"
+  },
+  {
+   "file": "overview_at_limit.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "ok",
+   "roundtrip": "identical"
+  },
+  {
+   "file": "neg_trailing.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "trailing_bytes",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_truncated.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_empty.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_not_a_map.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "not_a_map",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_dup_top.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "duplicate_key",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_dup_nested.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "duplicate_key",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_dup_int_key.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "duplicate_key",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_tag_title.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "tag_not_allowed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_bignum_in_extra.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "tag_not_allowed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_undefined.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "simple_not_allowed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_simple_16.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "simple_not_allowed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_deep_33.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "too_deep",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_deep_indefinite.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "too_deep",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_bad_utf8.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_reserved_ai.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_huge_count.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_huge_bstr.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "malformed",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_non_text_key.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "non_text_key",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_missing_v.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_v0.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "unsupported_version",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_missing_title.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_missing_has_password.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_created_at_text.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_created_at_negative.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_created_at_too_big.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_folder_id_15.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_title_257.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_tags_33.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_tags_case_dup.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_tag_untrimmed.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_urls_not_list.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_rotation_missing_state.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_card_exp_month_13.cbor",
+   "item_type": 3,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_card_missing_last4.cbor",
+   "item_type": 3,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_ssh_missing_agent.cbor",
+   "item_type": 5,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_retention_0.cbor",
+   "item_type": 257,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_retention_366.cbor",
+   "item_type": 257,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_overview_too_large.cbor",
+   "item_type": 1,
+   "part": "overview",
+   "expect": "too_large",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_blob_hash_31.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_attachment_too_big.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_chunk_size_0.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_custom_field_dup_id.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_history_101.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_attempts_51.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_otp_secret_text.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_password_bytes.cbor",
+   "item_type": 1,
+   "part": "details",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_hibp_key_31.cbor",
+   "item_type": 257,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_note_missing_body.cbor",
+   "item_type": 2,
+   "part": "details",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_card_missing_number.cbor",
+   "item_type": 3,
+   "part": "details",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_country_lower.cbor",
+   "item_type": 4,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_rotation_log_entry_not_map.cbor",
+   "item_type": 258,
+   "part": "details",
+   "expect": "not_a_map",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_ssh_private_key_text.cbor",
+   "item_type": 5,
+   "part": "details",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_missing_attributes.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attributes_list.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "not_a_map",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attr_value_int.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attr_int_key.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "non_text_key",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attrs_65.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attr_name_257.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_attr_value_1025.cbor",
+   "item_type": 6,
+   "part": "overview",
+   "expect": "invalid_value",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_missing_secret.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "missing_field",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_secret_text.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_content_type_bytes.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "wrong_type",
+   "roundtrip": null
+  },
+  {
+   "file": "neg_keyring_content_type_257.cbor",
+   "item_type": 6,
+   "part": "details",
+   "expect": "invalid_value",
+   "roundtrip": null
+  }
+ ]
+}

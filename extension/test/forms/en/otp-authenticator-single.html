@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Authenticate - Quarry Cloud Console</title>
+<style>
+body{font-family:"Segoe UI",sans-serif;background:#1d2330;color:#e9ecf2;margin:0}
+.card{width:360px;margin:90px auto;background:#262d3d;padding:28px;border-radius:8px}
+h1{font-size:20px;margin:0 0 6px}
+p{color:#aeb6c6;font-size:13px}
+label{display:block;font-size:13px;margin:16px 0 6px}
+input{width:100%;box-sizing:border-box;padding:10px;font-size:18px;letter-spacing:4px;background:#1d2330;color:#fff;border:1px solid #4b556b;border-radius:4px}
+button{width:100%;margin-top:18px;background:#4b8cf5;color:#fff;border:0;padding:10px;border-radius:4px}
+</style></head><body>
+<div class="card">
+<h1>Multi-factor authentication</h1>
+<p>Signed in as <b>ops-demo</b>. Open your authenticator app to continue.</p>
+<form action="#" method="post" data-fx-form="a">
+<label for="mfacode">Authenticator code</label>
+<input id="mfacode" name="password" type="text" inputmode="numeric" maxlength="6" autocomplete="off" data-fx="1">
+<label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" style="width:auto"> Don't ask again on this device</label>
+<button type="submit">Verify</button>
+</form>
+</div>
+</body></html>

@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "Passwordless phone login: country-code select + mobile number as the identifier, and a separate SMS verification-code form below on the same page",
+  "fields": {
+    "1": { "type": "other" },
+    "2": { "type": "username", "label": "Mobile number" },
+    "3": { "type": "otp", "label": "Verification code" }
+  },
+  "forms": { "a": "login", "b": "otp_step" }
+}

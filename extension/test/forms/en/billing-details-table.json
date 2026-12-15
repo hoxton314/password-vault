@@ -1,0 +1,16 @@
+{
+  "lang": "en",
+  "description": "ASP.NET-style billing panel in a table (right-aligned caption cells left, ctl00$ names): name, organization (company), street, city, 'State / County' (region), postal code, country select, telephone, and a VAT number (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Name:", "id": "name_full" },
+    "2": { "type": "other", "label": "Organization:", "id": "company" },
+    "3": { "type": "other", "label": "Street:", "id": "street_line1" },
+    "4": { "type": "other", "label": "City:", "id": "city" },
+    "5": { "type": "other", "label": "State / County:", "id": "region" },
+    "6": { "type": "other", "label": "Postal code:", "id": "postcode" },
+    "7": { "type": "other", "label": "Country:", "id": "country" },
+    "8": { "type": "other", "label": "Telephone:", "id": "phone" },
+    "9": { "type": "other", "label": "VAT number (EU businesses):" }
+  },
+  "forms": { "a": "address" }
+}

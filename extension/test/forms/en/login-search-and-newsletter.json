@@ -1,0 +1,11 @@
+{
+  "lang": "en",
+  "description": "Placeholder-only login form between a header product search and a footer newsletter e-mail box (which also has autocomplete=email)",
+  "fields": {
+    "1": { "type": "other", "label": "Search products" },
+    "2": { "type": "username", "label": "Email" },
+    "3": { "type": "current_password", "label": "Password" },
+    "4": { "type": "other", "label": "Your email", "id": "email" }
+  },
+  "forms": { "a": "other", "b": "login", "c": "other" }
+}

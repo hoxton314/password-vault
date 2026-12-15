@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>AutoDżungla – rezerwacja auta</title>
+<style>
+body{font-family:Tahoma,sans-serif;margin:0;background:#1d1f24;color:#eee;font-size:14px}
+.wrap{width:560px;margin:30px auto;background:#2a2d34;padding:24px 28px;border-radius:8px}
+h1{margin:0 0 16px;font-size:21px;color:#ffc93c}
+h2{font-size:15px;color:#ffc93c;margin:18px 0 8px}
+label.w{display:block;margin-bottom:12px;font-size:13px;color:#cfd2d8}
+label.w input,label.w select{display:block;width:100%;box-sizing:border-box;margin-top:4px;height:34px;background:#1d1f24;border:1px solid #555;color:#fff;padding:0 8px}
+button{background:#ffc93c;border:0;padding:11px 26px;font-weight:bold;border-radius:4px}
+</style></head><body>
+<div class="wrap">
+<h1>Rezerwacja: Kompakt, 3 dni</h1>
+<form data-fx-form="a" action="#" method="post">
+<h2>Dane kierowcy</h2>
+<label class="w">Imię i nazwisko kierowcy <input name="driver_name" data-fx="1"></label>
+<label class="w">Adres e-mail <input type="email" name="driver_mail" data-fx="2"></label>
+<label class="w">Telefon <input type="tel" name="driver_tel" data-fx="3"></label>
+<label class="w">Numer prawa jazdy <input name="dl_no" placeholder="np. 00000/00/0000" data-fx="4"></label>
+<label class="w">Data wydania prawa jazdy <input type="date" name="dl_issued" data-fx="5"></label>
+<h2>Szczegóły</h2>
+<label class="w">Miejsce odbioru <select name="pickup" data-fx="6"><option>Lotnisko</option><option>Dworzec Główny</option><option>Biuro w centrum</option></select></label>
+<label class="w">Kod promocyjny <input name="promo" data-fx="7"></label>
+<button type="submit">Rezerwuję</button>
+</form>
+</div>
+</body></html>

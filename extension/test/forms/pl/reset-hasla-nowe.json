@@ -1,0 +1,11 @@
+{
+  "lang": "pl",
+  "description": "Password reset page reached from an e-mail link: account e-mail shown as text and carried in a hidden input, then 'Nowe hasło' + 'Powtórz nowe hasło' with div captions above; no current-password field.",
+  "fields": {
+    "1": { "type": "new_password", "label": "Nowe hasło" },
+    "2": { "type": "confirm_password", "label": "Powtórz nowe hasło" },
+    "3": { "type": "hidden" },
+    "4": { "type": "hidden" }
+  },
+  "forms": { "a": "change_password" }
+}

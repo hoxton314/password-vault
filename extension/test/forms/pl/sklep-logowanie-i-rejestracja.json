@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "Shop 'Moje konto' page with login (left) and registration (right) side by side, both password fields named 'password'; headings decide which is which.",
+  "fields": {
+    "1": { "type": "username", "label": "Nazwa użytkownika lub adres e-mail" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "hidden" },
+    "4": { "type": "username", "label": "Adres e-mail", "id": "email" },
+    "5": { "type": "new_password", "label": "Hasło" },
+    "6": { "type": "confirm_password", "label": "Powtórz hasło" }
+  },
+  "forms": { "a": "login", "b": "signup" }
+}

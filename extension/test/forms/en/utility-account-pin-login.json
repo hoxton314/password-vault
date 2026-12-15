@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "Utility bill login in a table with <th> labels: account number as identifier, a ZIP code verification field in between, and a 4-digit PIN as the secret",
+  "fields": {
+    "1": { "type": "username", "label": "Account number" },
+    "2": { "type": "other", "label": "Service ZIP code", "id": "postcode" },
+    "3": { "type": "current_password", "label": "4-digit PIN" }
+  },
+  "forms": { "a": "login" }
+}

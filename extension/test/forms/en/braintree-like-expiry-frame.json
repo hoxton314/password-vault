@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Braintree-Hosted-Fields-style expiry iframe: screen-reader-only label (not visible), placeholder MM/YYYY.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_exp"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

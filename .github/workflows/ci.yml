@@ -1,0 +1,138 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# Gate for every push and pull request (CLAUDE.md: CI is the gate before merging). Runs on a
+# GitHub-hosted Linux runner (`ubuntu-latest`), inside the pinned container. Uses no secrets, so it is
+# safe on pull requests.
+#
+# The toolchain comes from rust-toolchain.toml (installed by .github/scripts/install-rust.sh, which
+# pins rustup-init by SHA-256). No `latest` anywhere.
+#
+# Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all** (no `actions/cache`, no
+# `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
+# installs its tools from a verified source, every time (slower, accepted). The action and the image
+# are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
+#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
+#             (the commit of the exact tag you want, e.g. v4.4.0)
+#   image:    the digest of the multi-arch index, e.g.
+#             T=$(curl -s 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull' | jq -r .token)
+#             curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+#               https://registry-1.docker.io/v2/library/node/manifests/20-bookworm | grep -i docker-content-digest
+#             (or `skopeo inspect --raw docker://node:20-bookworm | sha256sum`)
+# Pinned 2026-11-12: checkout v4.4.0; node:20-bookworm index digest as below.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: fmt, clippy, test, wasm32
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # The daemon's Secret Service tests start a private `dbus-daemon --session` and skip without it.
+      # From Debian (bookworm, as the image), not a download. Its dependency dbus-session-bus-common
+      # brings the session.conf that `--session` reads.
+      - name: Install dbus-daemon
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends dbus-daemon
+          dbus-daemon --version
+          test -f /usr/share/dbus-1/session.conf
+
+      # The hotkey picker (crates/pvault-picker: iced_layershell -> xkbcommon) finds libxkbcommon
+      # through pkg-config at build time.
+      - name: Install pkg-config and libxkbcommon-dev
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev
+          pkg-config --modversion xkbcommon
+
+      # YubiKeys (feature `ctap`): libfido2-sys runs bindgen over the system fido.h (libclang) and
+      # links libfido2 + OpenSSL. Bookworm ships libfido2 1.12; fido2-rs 0.6.0 uses nothing newer
+      # (checked against libfido2's NEWS, 2026-11-16).
+      - name: Install libfido2-dev and libclang-dev
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfido2-dev libclang-dev libssl-dev
+          pkg-config --modversion libfido2
+
+      - name: rustfmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: test
+        run: cargo test --workspace --locked
+
+      # The YubiKey path is off in the default build (like `tpm`); build, lint and test it here.
+      - name: clippy + test (ctap)
+        run: |
+          cargo clippy -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --all-targets --locked -- -D warnings
+          cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked
+
+      - name: rustdoc
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
+      # getrandom's `wasm_js` lives in pvault-wasm only (crypto.md §12), so pvault-core is built
+      # for wasm32 together with it; on its own it fails to compile there, by design.
+      - name: wasm32 build
+        run: cargo build -p pvault-core -p pvault-wasm --target wasm32-unknown-unknown --locked
+
+      # crypto.md §12: the deterministic test RNG must never reach a shipped artefact. Likewise the
+      # server's and the whois shim's `test-support` (fake whois, seeded RNG, manual clock, the test
+      # WebAuthn CA hook): dev-dependencies only, never a normal edge into a binary.
+      - name: No test-only features outside tests
+        run: |
+          tree=$(cargo tree --workspace -e normal,features --target all --locked)
+          for f in test-vectors test-support; do
+            if printf '%s\n' "$tree" | grep -F "feature \"$f\""; then
+              echo "a $f feature is enabled by a non-dev dependency" >&2
+              exit 1
+            fi
+          done
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 30
+    env:
+      CARGO_DENY_VERSION: 0.20.2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # From source on crates.io (checksummed by the index), exact version, its own lockfile.
+      - name: Install cargo-deny
+        run: |
+          cargo install cargo-deny --version "=$CARGO_DENY_VERSION" --locked
+          cargo deny --version
+
+      - name: cargo deny
+        run: cargo deny --locked check

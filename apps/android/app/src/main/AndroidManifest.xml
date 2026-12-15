@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The vault is reached over the Tailscale VPN (TM-R34: pinned to the deployment profile's tailnet addresses). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- api.md §2 check (3): is the Tailscale VPN the active network (VpnRouteCheck). Normal permission. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- "Scan one-time code QR" in the item editor only, asked at runtime when the scanner opens
+         (ui/QrScanScreen.kt). No frame is stored or sent. Phones without a camera can still type
+         the otpauth:// link, so the camera isn't required. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Window.setHideOverlayWindows(true): other apps' overlays are hidden over our windows, so the
+         app being filled can't relabel "Pin" / "Fill" (review P78B-6). Normal permission. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Autofill matches apps by package + signing certificate (url-matching §6 "Android apps"),
+         which needs PackageManager.getPackageInfo for the app being filled. Sideloaded app, no
+         Play policy applies; README notes it. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- D3: nothing of the vault may reach a backup or a device transfer. -->
+    <application
+        android:name=".PvaultApp"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Pvault"
+        tools:targetApi="36">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|navigation"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Return path of the WebAuthn handoff in a Custom Tab (Auth Tab returns by itself).
+             Anyone can fire this URI; it only makes the app re-check the ceremony with the server
+             (the id is not a bearer credential, api.md §4.5). -->
+        <activity
+            android:name=".ui.CeremonyReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pvault-auth" android:host="ceremony-done" />
+            </intent-filter>
+        </activity>
+
+        <!-- Unlock + pick for an autofill dataset (started only by the autofill framework through
+             the dataset's authentication IntentSender, so not exported). -->
+        <activity
+            android:name=".autofill.AutofillAuthActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|navigation"
+            android:theme="@style/Theme.Pvault" />
+
+        <service
+            android:name=".autofill.PvaultAutofillService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+
+        <!-- Passkeys (Credential Manager, Android 14+): use or make a passkey after the user picks one
+             of the provider's rows. Started only by Credential Manager through the rows'
+             PendingIntents, so not exported; the request is bound to its row by a nonce. -->
+        <activity
+            android:name=".passkey.PasskeyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|navigation"
+            android:theme="@style/Theme.Pvault" />
+
+        <!-- Passkeys: the Credential Manager provider (begin phase: selector rows, no secrets).
+             Only the system can bind it (BIND_CREDENTIAL_PROVIDER_SERVICE). -->
+        <service
+            android:name=".passkey.PvaultCredentialProviderService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/credential_provider" />
+        </service>
+    </application>
+
+    <!-- Auth Tab / Custom Tab support check (CustomTabsClient). -->
+    <queries>
+        <!-- "Open Tailscale" on the Tailscale-not-connected screen (a launch intent only). -->
+        <package android:name="com.tailscale.ipn" />
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+</manifest>

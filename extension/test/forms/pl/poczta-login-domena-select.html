@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Poczta Bursztyn – logowanie</title>
+<style>
+body{font-family:Verdana,Arial,sans-serif;background:#f0f0f0;margin:0;font-size:13px}
+.head{background:#fff;border-bottom:3px solid #c2780e;padding:10px 20px;font-size:18px;font-weight:bold;color:#c2780e}
+.panel{width:440px;margin:40px auto;background:#fff;border:1px solid #ccc;padding:20px 24px}
+h2{font-size:16px;margin:0 0 16px}
+.r{margin-bottom:12px}
+.r>div{margin-bottom:4px;font-weight:bold}
+.addr{display:flex;align-items:center;gap:4px}
+.addr input{width:170px;height:30px;border:1px solid #999;padding:0 6px}
+.addr select{height:34px;border:1px solid #999}
+input[type=password]{width:300px;height:30px;border:1px solid #999;padding:0 6px}
+button{background:#c2780e;color:#fff;border:0;padding:8px 20px;font-weight:bold}
+</style></head><body>
+<div class="head">Poczta Bursztyn</div>
+<div class="panel">
+<h2>Logowanie do poczty</h2>
+<form data-fx-form="a" action="#" method="post">
+<div class="r"><div>Login</div>
+<div class="addr"><input type="text" name="f_user" id="f_user" data-fx="1"><span>@</span>
+<select name="f_dom" data-fx="2"><option>poczta-bursztyn.pl</option><option>bursztyn.eu</option><option>amber-mail.pl</option></select></div></div>
+<div class="r"><div>Hasło</div><input type="password" name="f_pass" data-fx="3"></div>
+<div class="r"><label><input type="checkbox" name="ssl" checked> Bezpieczne logowanie (SSL)</label></div>
+<button type="submit">Zaloguj</button> &nbsp; <a href="#">Nie pamiętasz hasła?</a>
+</form>
+</div>
+</body></html>

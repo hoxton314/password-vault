@@ -1,0 +1,9 @@
+{
+  "lang": "en",
+  "description": "Login with caption divs above each field (no label elements), opaque names f_3/f_4 and autocomplete=off on the form and both fields",
+  "fields": {
+    "1": { "type": "username", "label": "Phone, email, or username" },
+    "2": { "type": "current_password", "label": "Password" }
+  },
+  "forms": { "a": "login" }
+}

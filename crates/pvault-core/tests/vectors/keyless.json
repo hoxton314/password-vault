@@ -1,0 +1,479 @@
+{
+  "construction": "keyless",
+  "spec": "crypto.md §26",
+  "version": 1,
+  "source": "tests/vectors/gen/keyless_vectors.py (pyca/cryptography ECDSA P-256 RFC 6979 / Ed25519, hashlib, base64)",
+  "vectors": [
+    {
+      "name": "device-approval approve",
+      "comment": "P-256 RFC 6979, P1363 low-S",
+      "inputs": {
+        "kind": "device-approval",
+        "op_code": 12,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b44227d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9"
+      },
+      "rng": [],
+      "expected": {
+        "message": "707661756c742f76312f6465766963652d617070726f76616c000ca9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000109c4c6047ac18e831629af0a525c8d57557bea2198233ed57c833f2e51b9ebe4440245f8aeb53cbe4a931a6783f03480b",
+        "signature": "4bbf60a10a3dfbf144b6e564b90fb179b8b43d2de9065f382010e8e51bf15b774fa79de71765d20f534816f9de1ea397104127a4303bca349ef62410bb07571e"
+      },
+      "error": null
+    },
+    {
+      "name": "device-approval cancel",
+      "comment": "P-256 RFC 6979, P1363 low-S",
+      "inputs": {
+        "kind": "device-approval",
+        "op_code": 13,
+        "challenge": "24555e0613264b7005b1626e9bee3079e6df6b4dabf97218637bc027b44e26c2",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "f544939ff28cf66c2bb5fa38bedec17f",
+        "body": "7b7d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9"
+      },
+      "rng": [],
+      "expected": {
+        "message": "707661756c742f76312f6465766963652d617070726f76616c000d24555e0613264b7005b1626e9bee3079e6df6b4dabf97218637bc027b44e26c2eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000010f544939ff28cf66c2bb5fa38bedec17f44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "signature": "aa7f25f1c905b220ee562c07d18b509faeb5c9904a292f87dacba6266202ab5d236e5b051bdeee6d418ac7aab4540c64f63ef288f7a34235475d2c6183425f68"
+      },
+      "error": null
+    },
+    {
+      "name": "approve signature on the deny route",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 14,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b44227d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "4bbf60a10a3dfbf144b6e564b90fb179b8b43d2de9065f382010e8e51bf15b774fa79de71765d20f534816f9de1ea397104127a4303bca349ef62410bb07571e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approve with another code",
+      "comment": "the body (the typed code) is signed",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 12,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b45227d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "4bbf60a10a3dfbf144b6e564b90fb179b8b43d2de9065f382010e8e51bf15b774fa79de71765d20f534816f9de1ea397104127a4303bca349ef62410bb07571e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approve under the device key",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 12,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b44227d",
+        "approval_pk": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "signature": "4bbf60a10a3dfbf144b6e564b90fb179b8b43d2de9065f382010e8e51bf15b774fa79de71765d20f534816f9de1ea397104127a4303bca349ef62410bb07571e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "device-op signature is not an approval",
+      "comment": "DeviceSignKP over device-op, presented as the approval signature (distinct tags)",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 12,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b44227d",
+        "approval_pk": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "signature": "7f6bb32064cfca02530bb8eb6bfcd515ebf4e6dae09a9a874cd56bee498e6d196990a389566f568770bc99d07b646ba35b6cf21db6990c2185ff1c8e3ad46adb"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approve high-S",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 12,
+        "challenge": "a9545987fbac35570468751767fd61bfe379c30a04129b9268bd410fa14248b9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b22636f6465223a223751324d39584b44227d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "4bbf60a10a3dfbf144b6e564b90fb179b8b43d2de9065f382010e8e51bf15b77b0586217e89a2df1acb7e90621e15c68aca5d30976dbd45054c3a6b2415bce33"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_high_s"
+    },
+    {
+      "name": "cancel on another action",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 13,
+        "challenge": "24555e0613264b7005b1626e9bee3079e6df6b4dabf97218637bc027b44e26c2",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "47bae231416cba3ff1b52cee75676c67",
+        "body": "7b7d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "aa7f25f1c905b220ee562c07d18b509faeb5c9904a292f87dacba6266202ab5d236e5b051bdeee6d418ac7aab4540c64f63ef288f7a34235475d2c6183425f68"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "cancel without a target",
+      "inputs": {
+        "kind": "device-approval-verify",
+        "op_code": 13,
+        "challenge": "24555e0613264b7005b1626e9bee3079e6df6b4dabf97218637bc027b44e26c2",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b7d",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "aa7f25f1c905b220ee562c07d18b509faeb5c9904a292f87dacba6266202ab5d236e5b051bdeee6d418ac7aab4540c64f63ef288f7a34235475d2c6183425f68"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "target_mismatch"
+    },
+    {
+      "name": "approval-key p256 device",
+      "inputs": {
+        "kind": "approval-key",
+        "challenge": "bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9"
+      },
+      "rng": [],
+      "expected": {
+        "message": "707661756c742f76312f617070726f76616c2d6b65790002bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d802f84df0f12ca738eee79f9d17af07af35b610581f8852f6f9adb22f1e04fc85f2000000410427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "7fa780b839641ae263bfa44b6a809a203f213bfb390eab3a63bf242c5ba64fd66d2e334a4762c30f7a0d98b09d1cdb9b05816a9cfbe0e4ae36bdf560057b6b37",
+        "device_signature": "27c5baf169c14fa2afcedf1758b542d3d39090fe50d2fe4484a2e9fbf3ceb167190969d7bcedaaaf9b2d0e7eaa9e60948d3652c940cc7bab871b006f609d4b9c"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-key other challenge",
+      "inputs": {
+        "kind": "approval-key-verify",
+        "challenge": "7de3c4323b358a09def44c386b8ff5d0b96efe4d1646f056085fb220c1921e86",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "7fa780b839641ae263bfa44b6a809a203f213bfb390eab3a63bf242c5ba64fd66d2e334a4762c30f7a0d98b09d1cdb9b05816a9cfbe0e4ae36bdf560057b6b37"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key other device",
+      "inputs": {
+        "kind": "approval-key-verify",
+        "challenge": "bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "0627188b38bfc9c90676e76f54632a04",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "7fa780b839641ae263bfa44b6a809a203f213bfb390eab3a63bf242c5ba64fd66d2e334a4762c30f7a0d98b09d1cdb9b05816a9cfbe0e4ae36bdf560057b6b37"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key other device key",
+      "inputs": {
+        "kind": "approval-key-verify",
+        "challenge": "bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "049883bf92c36016ee74517babbce97caead1a7d0a2eec42a53a8cc71323648fd5f41e02b9f0e7d676cb9ca4fdf42f2e2f7733167a39c0ed7c926a68da17e6bcc9",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "7fa780b839641ae263bfa44b6a809a203f213bfb390eab3a63bf242c5ba64fd66d2e334a4762c30f7a0d98b09d1cdb9b05816a9cfbe0e4ae36bdf560057b6b37"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key signed by the device key",
+      "inputs": {
+        "kind": "approval-key-verify",
+        "challenge": "bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "27c5baf169c14fa2afcedf1758b542d3d39090fe50d2fe4484a2e9fbf3ceb167190969d7bcedaaaf9b2d0e7eaa9e60948d3652c940cc7bab871b006f609d4b9c"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key device signature by the approval key",
+      "comment": "the approval key's proof presented as the device key's signature",
+      "inputs": {
+        "kind": "approval-key-device-verify",
+        "challenge": "bd524379642633eb1c20f0543bb1438ea9130232d446cddea26c1836251999f9",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "7fa780b839641ae263bfa44b6a809a203f213bfb390eab3a63bf242c5ba64fd66d2e334a4762c30f7a0d98b09d1cdb9b05816a9cfbe0e4ae36bdf560057b6b37"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key device signature other challenge",
+      "inputs": {
+        "kind": "approval-key-device-verify",
+        "challenge": "7de3c4323b358a09def44c386b8ff5d0b96efe4d1646f056085fb220c1921e86",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 2,
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "27c5baf169c14fa2afcedf1758b542d3d39090fe50d2fe4484a2e9fbf3ceb167190969d7bcedaaaf9b2d0e7eaa9e60948d3652c940cc7bab871b006f609d4b9c"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "approval-key ed25519 device",
+      "inputs": {
+        "kind": "approval-key",
+        "challenge": "6d8930491f385b150a71e18992700457a072b394787a6af5d584a71f804e8ca6",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "device_sign_alg": 1,
+        "device_public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "device_seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "message": "707661756c742f76312f617070726f76616c2d6b657900026d8930491f385b150a71e18992700457a072b394787a6af5d584a71f804e8ca6eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d801d385293351de54717d17a6a716592ede2683ef4e724f33e0c4295787fe5f1a66000000410427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9",
+        "signature": "4cbb23409c42f20990951f8bf7f28172a0b514903c91d2fc986d82dfde612e554ec37ae02bc2e91514f3740a75f32d737bb14e5278c18cc5c78749c5c2d0bbce",
+        "device_signature": "1373c4332d03460190b38fdd4212239400b8437d611ce6f26d06ef13986bfa05aa2bee8fa9bb215e359b63d744faacd0654f91666aa10d0b369257dcacc70602"
+      },
+      "error": null
+    },
+    {
+      "name": "app-attest client data hash",
+      "inputs": {
+        "kind": "app-attest",
+        "challenge": "c00db4ef27f6c1ef1f6ad7e345d9b73bd6b89bd019df2027f3e2cf94d69273f1",
+        "device_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "approval_pk": "0427ba367a548f538e14569d2c128828ff4ddde1f13dfa6bec2d68212b6a7ae350a1bb90403fd7226ab44a462cddc0d57a0c999e1b3e230309c13bcaae9ee7b7e9"
+      },
+      "rng": [],
+      "expected": {
+        "client_data_hash": "db3ccb480d3f2c7ad4e6f6740a5f7d0473525db9b70ee501cbdd7fd99e76a499"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code 0",
+      "inputs": {
+        "kind": "approval-code",
+        "bits": "0000000000",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "00000000",
+        "display": "0000-0000",
+        "code_hash": "83911c24eb3960cb743986d6a64f46becf2593d89646ad0837fed8e8a7caedbb"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code 1",
+      "inputs": {
+        "kind": "approval-code",
+        "bits": "ffffffffff",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "ZZZZZZZZ",
+        "display": "ZZZZ-ZZZZ",
+        "code_hash": "5883d7f02ba06a50d3a2c6a9609a0263ebfe094ff35152f475ce00124011128a"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code 2",
+      "inputs": {
+        "kind": "approval-code",
+        "bits": "7d2edf8770",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "FMQDZ1VG",
+        "display": "FMQD-Z1VG",
+        "code_hash": "81ae2d4830dbe19f87f1365fb32b53a9e96a03dd84140dc2f0389f86350e18a3"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code 3",
+      "inputs": {
+        "kind": "approval-code",
+        "bits": "f08a1ae17c",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "Y251NRBW",
+        "display": "Y251-NRBW",
+        "code_hash": "b07bb080db18e9f8408b12890ce03f1f5e6c33e73df833e268f0044766100936"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code typed 0",
+      "comment": "Crockford decoding: case, I/L = 1, O = 0, spaces and hyphens ignored",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "fmqdz1vg",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "FMQDZ1VG",
+        "code_hash": "81ae2d4830dbe19f87f1365fb32b53a9e96a03dd84140dc2f0389f86350e18a3"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code typed 1",
+      "comment": "Crockford decoding: case, I/L = 1, O = 0, spaces and hyphens ignored",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "FMQD - Z1VG",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "FMQDZ1VG",
+        "code_hash": "81ae2d4830dbe19f87f1365fb32b53a9e96a03dd84140dc2f0389f86350e18a3"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code typed 2",
+      "comment": "Crockford decoding: case, I/L = 1, O = 0, spaces and hyphens ignored",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "FMQDZlVG",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": {
+        "code": "FMQDZ1VG",
+        "code_hash": "81ae2d4830dbe19f87f1365fb32b53a9e96a03dd84140dc2f0389f86350e18a3"
+      },
+      "error": null
+    },
+    {
+      "name": "approval-code malformed 0",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "approval_code_malformed"
+    },
+    {
+      "name": "approval-code malformed 1",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "ABCDEFG",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "approval_code_malformed"
+    },
+    {
+      "name": "approval-code malformed 2",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "ABCDEFGHJ",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "approval_code_malformed"
+    },
+    {
+      "name": "approval-code malformed 3",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "ABCDEFGU",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "approval_code_malformed"
+    },
+    {
+      "name": "approval-code malformed 4",
+      "inputs": {
+        "kind": "approval-code-typed",
+        "typed": "ABCD_EFG",
+        "approval_id": "9c4c6047ac18e831629af0a525c8d575"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "approval_code_malformed"
+    }
+  ]
+}

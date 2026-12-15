@@ -1,0 +1,18 @@
+# UniFFI bindings config (read by the crate's own `uniffi-bindgen`, library mode).
+
+[bindings.kotlin]
+# The Android app and the JVM smoke test import `org.example.pvault.ffi.*`.
+package_name = "org.example.pvault.ffi"
+# JNA loads `libpvault_ffi.so` (jniLibs/<abi>/ on Android, jna.library.path on the JVM).
+cdylib_name = "pvault_ffi"
+# The JDK `java.lang.ref.Cleaner` (Android has it from API 33; the app's minimum is 34), so the same
+# generated file serves the app and the JVM smoke test.
+android = false
+kotlin_target_version = "2.2.0"
+
+[bindings.swift]
+# `import PvaultFFI` in the app; the C side is the `pvault_ffiFFI` module (header + modulemap).
+module_name = "PvaultFFI"
+# The C module (pvault_ffiFFI.h + .modulemap) the generated Swift imports.
+ffi_module_name = "pvault_ffiFFI"
+omit_argument_labels = false

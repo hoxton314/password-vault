@@ -1,0 +1,19 @@
+{
+  "lang": "pl",
+  "description": "Shop guest checkout: e-mail + optional 'Utwórz konto' password, address block with 'Kod pocztowy', card block with a type=password CVV field, and a separate 'Kod rabatowy' form; only the account password and its e-mail are credential fields.",
+  "fields": {
+    "1": { "type": "username", "label": "E-mail", "accept": ["other"], "id": "email" },
+    "2": { "type": "new_password", "label": "Hasło do nowego konta" },
+    "3": { "type": "other", "label": "Imię", "id": "name_given" },
+    "4": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "5": { "type": "other", "label": "Ulica i numer", "id": "street_line1" },
+    "6": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "7": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "8": { "type": "other", "label": "Telefon", "id": "phone" },
+    "9": { "type": "other", "label": "Numer karty", "cc": "cc_number" },
+    "10": { "type": "other", "label": "Data ważności", "cc": "cc_exp" },
+    "11": { "type": "other", "label": "CVV", "cc": "cc_cvc" },
+    "12": { "type": "other", "label": "Kod rabatowy" }
+  },
+  "forms": { "a": "address", "b": "other" }
+}

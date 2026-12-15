@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Cart page: header mini-login with placeholder-only fields (names 'code'/'pin' are misleading) and a promo-code field named otp_code with autocomplete=one-time-code that is visibly 'Kod rabatowy' and must be other, not otp; quantity number inputs.",
+  "fields": {
+    "1": { "type": "username" },
+    "2": { "type": "current_password" },
+    "3": { "type": "other" },
+    "4": { "type": "other" },
+    "5": { "type": "other", "label": "Kod rabatowy" }
+  },
+  "forms": { "a": "login", "b": "other" }
+}

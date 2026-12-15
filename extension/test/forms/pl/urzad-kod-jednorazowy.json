@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "Government e-mail OTP step: single 'Kod jednorazowy' field with correct autocomplete=one-time-code but a misleading name 'j_password'; hidden flow id.",
+  "fields": {
+    "1": { "type": "otp", "label": "Kod jednorazowy" },
+    "2": { "type": "hidden" }
+  },
+  "forms": { "a": "otp_step" }
+}

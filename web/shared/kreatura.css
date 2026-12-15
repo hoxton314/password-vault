@@ -1,0 +1,21 @@
+/* The Kreatura look for the web pages (docs/KREATURA-THEME-HANDOFF.md "The Kreatura look", owner
+ * decision 2026-11-25), the variables shared by the viewer and /ceremony; each page's own stylesheet
+ * has its title sizes and cut-paper fills under the same selector. Graphite and signal never match
+ * :root[data-theme="kreatura"], so they keep Space Grotesk + Fira Code, their radii and the 2 px solid
+ * focus ring (each ring rule falls back to those values when --ring-* is not set).
+ *   1. fonts: IBM Plex Mono for UI and exact text, Amatic SC 700 for titles (fonts.css);
+ *   2. every radius of 8 px or less is 0 (tokens.css r_sm 4, r_md 6);
+ *   3. the focus ring: 3 px dashed accent, 3 px offset;
+ *   4. cut paper: the polygon a cream fill is clipped to. */
+:root[data-theme="kreatura"] {
+  --font-ui: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-title: "Amatic SC", "IBM Plex Mono", ui-monospace, monospace;
+  --r-sm: 0px;
+  --r-md: 0px;
+  --ring-w: 3px;
+  --ring-style: dashed;
+  --ring-off: 3px;
+  --ring-c: var(--accent);
+  --cut: polygon(0.8% 6%, 99% 0%, 100% 94%, 0% 100%);
+}

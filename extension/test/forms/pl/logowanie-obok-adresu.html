@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Herbaciarnia Czajnik – kasa</title>
+<style>
+body{font-family:Verdana,sans-serif;background:#f4f1f8;margin:0;font-size:13px}
+.cols{display:flex;gap:26px;width:860px;margin:26px auto}
+.col{background:#fff;padding:18px 22px;border:1px solid #d9d0e6}
+.col.l{flex:0 0 260px}.col.r{flex:1}
+h2{font-size:16px;margin:0 0 12px;color:#5b3f8c}
+.f{margin-bottom:10px}
+.f label{display:block;margin-bottom:3px}
+.f input{width:100%;box-sizing:border-box;height:32px;border:1px solid #b7a9cc;padding:0 7px}
+.two{display:flex;gap:10px}.two .f{flex:1}
+button{background:#5b3f8c;color:#fff;border:0;padding:9px 20px}
+</style></head><body>
+<div class="cols">
+<div class="col l">
+<h2>Masz konto? Zaloguj się</h2>
+<form data-fx-form="a" action="#" method="post">
+<div class="f"><label for="lg_e">E-mail</label><input id="lg_e" type="email" name="login_email" data-fx="1"></div>
+<div class="f"><label for="lg_p">Hasło</label><input id="lg_p" type="password" name="login_pass" data-fx="2"></div>
+<button type="submit">Zaloguj</button>
+</form>
+</div>
+<div class="col r">
+<h2>…albo kup bez rejestracji</h2>
+<form data-fx-form="b" action="#" method="post">
+<div class="two"><div class="f"><label for="g_fn">Imię</label><input id="g_fn" name="guest_fn" data-fx="3"></div>
+<div class="f"><label for="g_ln">Nazwisko</label><input id="g_ln" name="guest_ln" data-fx="4"></div></div>
+<div class="f"><label for="g_ad">Adres (ulica, nr domu / lokalu)</label><input id="g_ad" name="guest_addr" data-fx="5"></div>
+<div class="two"><div class="f"><label for="g_pc">Kod pocztowy</label><input id="g_pc" name="guest_zip" data-fx="6"></div>
+<div class="f"><label for="g_ci">Miasto</label><input id="g_ci" name="guest_city" data-fx="7"></div></div>
+<div class="two"><div class="f"><label for="g_ph">Telefon</label><input id="g_ph" type="tel" name="guest_tel" data-fx="8"></div>
+<div class="f"><label for="g_em">E-mail</label><input id="g_em" type="email" name="guest_mail" data-fx="9"></div></div>
+<button type="submit">Dostawa i płatność</button>
+</form>
+</div>
+</div>
+</body></html>

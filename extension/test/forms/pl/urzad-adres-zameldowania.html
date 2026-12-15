@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>e-Urząd Gminy Brzozowa Wola – zgłoszenie</title>
+<style>
+body{font-family:'Lato',Arial,sans-serif;margin:0;background:#fff;color:#1b1b1b;font-size:15px}
+.gov{background:#d4213d;height:6px}
+.hd{padding:14px 40px;border-bottom:1px solid #ddd;font-size:19px;font-weight:bold}
+main{width:640px;margin:20px auto}
+fieldset{border:0;padding:0;margin:0 0 22px}
+legend{font-size:19px;font-weight:bold;margin-bottom:12px}
+.fg{margin-bottom:14px}
+.fg label{display:block;font-weight:bold;margin-bottom:4px}
+.fg input,.fg select{height:38px;border:2px solid #1b1b1b;padding:0 8px;box-sizing:border-box;width:360px;font-size:15px}
+.fg input.s{width:110px}
+.pc input{width:56px!important}.pc input+span+input{width:76px!important}
+.pc span{padding:0 6px;font-weight:bold}
+button{background:#00703c;color:#fff;border:0;padding:11px 22px;font-size:16px}
+</style></head><body>
+<div class="gov"></div>
+<div class="hd">e-Urząd · Gmina Brzozowa Wola</div>
+<main>
+<h1 style="font-size:26px">Zgłoszenie do podatku od nieruchomości</h1>
+<form data-fx-form="a" action="#" method="post">
+<input type="hidden" name="csrf" value="x">
+<fieldset><legend>Dane wnioskodawcy</legend>
+<div class="fg"><label for="pesel">Numer PESEL</label><input id="pesel" name="pesel" class="s" style="width:200px" inputmode="numeric" data-fx="1"></div>
+<div class="fg"><label for="imie">Imię (imiona)</label><input id="imie" name="imie" data-fx="2"></div>
+<div class="fg"><label for="nazw">Nazwisko</label><input id="nazw" name="nazwisko" data-fx="3"></div>
+</fieldset>
+<fieldset><legend>Adres zameldowania</legend>
+<div class="fg"><label for="woj">Województwo</label><select id="woj" name="wojewodztwo" data-fx="4"><option value="">Wybierz</option><option>dolnośląskie</option><option>kujawsko-pomorskie</option><option>lubelskie</option><option>lubuskie</option><option>łódzkie</option><option>małopolskie</option><option>mazowieckie</option><option>opolskie</option><option>podkarpackie</option><option>podlaskie</option><option>pomorskie</option><option>śląskie</option><option>świętokrzyskie</option><option>warmińsko-mazurskie</option><option>wielkopolskie</option><option>zachodniopomorskie</option></select></div>
+<div class="fg"><label for="miej">Miejscowość</label><input id="miej" name="miejscowosc" data-fx="5"></div>
+<div class="fg"><label for="ul">Ulica</label><input id="ul" name="ulica" data-fx="6"></div>
+<div class="fg"><label for="nrd">Nr domu</label><input id="nrd" name="nr_domu" class="s" data-fx="7"></div>
+<div class="fg"><label for="nrl">Nr lokalu</label><input id="nrl" name="nr_lokalu" class="s" data-fx="8"></div>
+<div class="fg pc"><label for="kod1">Kod pocztowy</label><input id="kod1" name="kod_1" maxlength="2" inputmode="numeric" data-fx="9"><span>–</span><input id="kod2" name="kod_2" maxlength="3" inputmode="numeric" data-fx="10"></div>
+</fieldset>
+<button type="submit">Dalej</button>
+</form>
+</main>
+</body></html>

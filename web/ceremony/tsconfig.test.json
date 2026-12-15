@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "noEmit": false,
+    "outDir": "build/test",
+    "rootDir": ".",
+    "sourceMap": false
+  },
+  "include": ["test/unit/**/*.ts", "src/logic.ts"]
+}

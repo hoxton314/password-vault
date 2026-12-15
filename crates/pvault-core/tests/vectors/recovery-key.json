@@ -1,0 +1,527 @@
+{
+  "construction": "recovery-key",
+  "spec": "crypto.md \u00a77.1\u2013\u00a77.4",
+  "version": 1,
+  "source": "gen/kdf_vectors.py (cryptography HKDF, argon2-cffi, PyNaCl XChaCha20-Poly1305, hashlib)",
+  "vectors": [
+    {
+      "name": "generate-gen1",
+      "inputs": {
+        "op": "generate",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1
+      },
+      "rng": [
+        "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748",
+        "35217ea7c88da879b7288b4077f97378"
+      ],
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748",
+        "printed": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "qr_payload": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "recovery_wrap_key": "ca91a59e7ee9d7919a53aaa00f662a0909c3af13995177acd2e5111048eec5ce",
+        "recovery_auth_key": "e0b33c7fc8f21996f314e3dfe15a5217e0bd701fa913f2bbf39f49128d9ca167",
+        "recovery_auth_hash": "$argon2id$v=19$m=19456,t=2,p=1$NSF+p8iNqHm3KItAd/lzeA$4QXUcRagUanRLGDtpax8tMd7i0saeGtVCCF3OC0XVkM"
+      },
+      "error": null
+    },
+    {
+      "name": "generate-gen2",
+      "comment": "same key, recovery_gen 2: both derived keys change",
+      "inputs": {
+        "op": "generate",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 2
+      },
+      "rng": [
+        "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748",
+        "4fec9915d56675891136d5b0b346133b"
+      ],
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748",
+        "printed": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "qr_payload": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "recovery_wrap_key": "6883651e0fb73e48c7d228818cab307a3fd7489e980f99f5d47f3364533ee5c4",
+        "recovery_auth_key": "82f3ce2746b1c168f97be3880ac37e9b998685774dced776923037af39806292",
+        "recovery_auth_hash": "$argon2id$v=19$m=19456,t=2,p=1$T+yZFdVmdYkRNtWws0YTOw$mHT8IQAGZKuuCJ0qAMyOqNEoSU+PQ9LJBeUzl8te7z4"
+      },
+      "error": null
+    },
+    {
+      "name": "generate-new-key-gen2",
+      "inputs": {
+        "op": "generate",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 2
+      },
+      "rng": [
+        "91a57f1f6427dd085c20aad8425303f814d348568cb895d66d1818ccabfe6403",
+        "b6f323308f3f7b7af045b11d40009ff0"
+      ],
+      "expected": {
+        "recovery_key": "91a57f1f6427dd085c20aad8425303f814d348568cb895d66d1818ccabfe6403",
+        "printed": "PV1-J6JQ-Y7V4-4ZEG-GQ10-NBC4-4MR3-Z0AD-6J2P-HJW9-BNKD-30CC-SAZY-CG1G-AN3K",
+        "qr_payload": "PV1-J6JQ-Y7V4-4ZEG-GQ10-NBC4-4MR3-Z0AD-6J2P-HJW9-BNKD-30CC-SAZY-CG1G-AN3K",
+        "recovery_wrap_key": "9dcde1204e56456d60a44ca69a0ca6b6b4670955a62be3c14e4e56e936ffdd5d",
+        "recovery_auth_key": "c303284eedfe7ca8b3b8096cdd8a4fd911bace94af284677c4656cc07e9b9708",
+        "recovery_auth_hash": "$argon2id$v=19$m=19456,t=2,p=1$tvMjMI8/e3rwRbEdQACf8A$KZLxIeMtUdWjJ0jTRYmgZzT1UfazuAlhQ0Kr35xaNmk"
+      },
+      "error": null
+    },
+    {
+      "name": "generate-all-zero",
+      "inputs": {
+        "op": "generate",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1
+      },
+      "rng": [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "d475f3e1947196c233d637e17a4193c8"
+      ],
+      "expected": {
+        "recovery_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "printed": "PV1-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-3TBY",
+        "qr_payload": "PV1-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-3TBY",
+        "recovery_wrap_key": "1253172ec0885834eac0c85612d6f0b7efb317d2dbb4e60b098124998e57877b",
+        "recovery_auth_key": "e7098dccdd8e86480725425d257dea9d0529f2d2681aed98100c16587f0aa226",
+        "recovery_auth_hash": "$argon2id$v=19$m=19456,t=2,p=1$1HXz4ZRxlsIz1jfhekGTyA$NXj+Sxl7OyjVT3BlWzL0WBMpz9AmrVWtINDf6g4SB78"
+      },
+      "error": null
+    },
+    {
+      "name": "generate-all-ff",
+      "comment": "last data symbol carries one key bit: G (16)",
+      "inputs": {
+        "op": "generate",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1
+      },
+      "rng": [
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "59ccb33595cb0f09d18ba325a5ff0d45"
+      ],
+      "expected": {
+        "recovery_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "printed": "PV1-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG-WGYX",
+        "qr_payload": "PV1-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG-WGYX",
+        "recovery_wrap_key": "33e3c4c36c4c27aaf26372c97893b3737ca87feca647a0e35df352bf0a5435f6",
+        "recovery_auth_key": "90ae64922f5b9b246b93649474b5e9f268837edd14f12112c1e5d8e9178340b9",
+        "recovery_auth_hash": "$argon2id$v=19$m=19456,t=2,p=1$WcyzNZXLDwnRi6Mlpf8NRQ$D9peO9FGKPyCVk2aOgeIdMgMOR/m180syW0gUT2opYI"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-canonical",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-lowercase",
+      "inputs": {
+        "op": "parse",
+        "kit": "pv1-89tn-g9wc-61zx-dcpm-n6nz-z8dw-zmjm-ksmn-e8de-h6t7-de65-kw1q-6x40-dhar"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-spaces",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1 89TN G9WC 61ZX DCPM N6NZ Z8DW ZMJM KSMN E8DE H6T7 DE65 KW1Q 6X40 DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-no-separators",
+      "inputs": {
+        "op": "parse",
+        "kit": "89TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-no-prefix-grouped",
+      "inputs": {
+        "op": "parse",
+        "kit": "89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-prefix-no-separators",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV189TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-mixed-whitespace",
+      "inputs": {
+        "op": "parse",
+        "kit": "  pv1 89TN\tG9WC\t61ZX\tDCPM\tN6NZ\tZ8DW\tZMJM\tKSMN\tE8DE\tH6T7\tDE65\tKW1Q\t6X40\tDHAR\r\n"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-ilo-mapping",
+      "comment": "I, L \u2192 1 and O \u2192 0 (Crockford), any case",
+      "inputs": {
+        "op": "parse",
+        "kit": "PVL-89TN-G9WC-6iZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KWlQ-6X4o-DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-prefix-pvl",
+      "comment": "prefix maps too: pvl \u2192 PV1",
+      "inputs": {
+        "op": "parse",
+        "kit": "pvl89TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR"
+      },
+      "expected": {
+        "recovery_key": "427558278c307fd6b2d4a9abffa1bcfd2549e695721ae89b476b8c59f0373748"
+      },
+      "error": null
+    },
+    {
+      "name": "parse-bad-checksum-group5",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N0NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "hint_group": 5
+      },
+      "expected": null,
+      "error": "recovery_bad_checksum"
+    },
+    {
+      "name": "parse-bad-checksum-swap-group3",
+      "comment": "two neighbours swapped",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-6Z1X-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "hint_group": 3
+      },
+      "expected": null,
+      "error": "recovery_bad_checksum"
+    },
+    {
+      "name": "parse-bad-checksum-group14",
+      "comment": "typo in the checksum group itself",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DH0R",
+        "hint_group": 14
+      },
+      "expected": null,
+      "error": "recovery_bad_checksum"
+    },
+    {
+      "name": "parse-bad-checksum-two-typos",
+      "comment": "two typos: no hint",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-890N-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSZN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "hint_group": null
+      },
+      "expected": null,
+      "error": "recovery_bad_checksum"
+    },
+    {
+      "name": "parse-nonzero-pad",
+      "comment": "key and checksum unchanged, only the 4 pad bits of symbol 52 set",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X41-DHAR"
+      },
+      "expected": null,
+      "error": "recovery_nonzero_padding"
+    },
+    {
+      "name": "parse-invalid-u",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZUJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "invalid_group": 7
+      },
+      "expected": null,
+      "error": "recovery_invalid_char"
+    },
+    {
+      "name": "parse-invalid-star",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-*9TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "invalid_group": 1
+      },
+      "expected": null,
+      "error": "recovery_invalid_char"
+    },
+    {
+      "name": "parse-invalid-non-ascii",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-\u00c9E65-KW1Q-6X40-DHAR",
+        "invalid_group": 11
+      },
+      "expected": null,
+      "error": "recovery_invalid_char"
+    },
+    {
+      "name": "parse-invalid-in-prefix",
+      "inputs": {
+        "op": "parse",
+        "kit": "PU1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "invalid_group": null
+      },
+      "expected": null,
+      "error": "recovery_invalid_char"
+    },
+    {
+      "name": "parse-invalid-and-short",
+      "comment": "length unknown, so no group",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHU",
+        "invalid_group": null
+      },
+      "expected": null,
+      "error": "recovery_invalid_char"
+    },
+    {
+      "name": "parse-too-short-55",
+      "inputs": {
+        "op": "parse",
+        "kit": "89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHA",
+        "symbols": 55
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-60",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR0",
+        "symbols": 60
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-57",
+      "inputs": {
+        "op": "parse",
+        "kit": "89TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR0",
+        "symbols": 57
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-58",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV89TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR",
+        "symbols": 58
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-empty",
+      "inputs": {
+        "op": "parse",
+        "kit": "",
+        "symbols": 0
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-only-separators",
+      "inputs": {
+        "op": "parse",
+        "kit": " - - ",
+        "symbols": 0
+      },
+      "expected": null,
+      "error": "recovery_wrong_length"
+    },
+    {
+      "name": "parse-bad-prefix",
+      "inputs": {
+        "op": "parse",
+        "kit": "PV2-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR"
+      },
+      "expected": null,
+      "error": "recovery_bad_prefix"
+    },
+    {
+      "name": "parse-bad-prefix-other",
+      "inputs": {
+        "op": "parse",
+        "kit": "ABC89TNG9WC61ZXDCPMN6NZZ8DWZMJMKSMNE8DEH6T7DE65KW1Q6X40DHAR"
+      },
+      "expected": null,
+      "error": "recovery_bad_prefix"
+    },
+    {
+      "name": "self-test-ok",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "c0c1264cbd7d64a7c43b353a374e60525ffca0aa7c041b37108ccc2685ee7fde",
+        "bundle_recovery_hash": "aaba11a5d501568f235820ed4e42d8b2c35b5b31c3120f3fb45a77eabf3a854c"
+      },
+      "expected": {
+        "ok": true
+      },
+      "error": null
+    },
+    {
+      "name": "self-test-ok-uncommitted",
+      "comment": "before the commit: no bundle_recovery_hash yet",
+      "inputs": {
+        "op": "self_test",
+        "kit": "pv1-89tn-g9wc-61zx-dcpm-n6nz-z8dw-zmjm-ksmn-e8de-h6t7-de65-kw1q-6x40-dhar",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "c0c1264cbd7d64a7c43b353a374e60525ffca0aa7c041b37108ccc2685ee7fde"
+      },
+      "expected": {
+        "ok": true
+      },
+      "error": null
+    },
+    {
+      "name": "self-test-ok-gen2",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-J6JQ-Y7V4-4ZEG-GQ10-NBC4-4MR3-Z0AD-6J2P-HJW9-BNKD-30CC-SAZY-CG1G-AN3K",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 2,
+        "user_key_epoch": 1,
+        "bundle_recovery": "f8c23bb6015e5671027e890f0cdc0331881ef72341cff65793adca909666933c03662e7a2ae99526848ebc735ab24af729acbe13db1e8a0948e74100cc7388e4b5f61eb6b4c03fe2d3a0b07431442386a4a5f9dc09d11383d5c17b2089c5e745c910d1fdf1827e7c82",
+        "user_ed25519_pk": "4cf13a91cdc16609823b05479ba2d10316cdd0a95db2d25c3fcea61ef7138ead",
+        "bundle_recovery_hash": "28ca73f3f1f6dee2196706417d322875c4a0e48f1e58ba1d3b8016ee21760310"
+      },
+      "expected": {
+        "ok": true
+      },
+      "error": null
+    },
+    {
+      "name": "self-test-old-kit",
+      "comment": "kit of recovery_gen 1 against the gen-2 bundle",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 2,
+        "user_key_epoch": 1,
+        "bundle_recovery": "f8c23bb6015e5671027e890f0cdc0331881ef72341cff65793adca909666933c03662e7a2ae99526848ebc735ab24af729acbe13db1e8a0948e74100cc7388e4b5f61eb6b4c03fe2d3a0b07431442386a4a5f9dc09d11383d5c17b2089c5e745c910d1fdf1827e7c82",
+        "user_ed25519_pk": "4cf13a91cdc16609823b05479ba2d10316cdd0a95db2d25c3fcea61ef7138ead",
+        "bundle_recovery_hash": "28ca73f3f1f6dee2196706417d322875c4a0e48f1e58ba1d3b8016ee21760310"
+      },
+      "expected": null,
+      "error": "kit_self_test_failed"
+    },
+    {
+      "name": "self-test-wrong-gen",
+      "comment": "right kit, but derived for another recovery_gen",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 2,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "c0c1264cbd7d64a7c43b353a374e60525ffca0aa7c041b37108ccc2685ee7fde",
+        "bundle_recovery_hash": "aaba11a5d501568f235820ed4e42d8b2c35b5b31c3120f3fb45a77eabf3a854c"
+      },
+      "expected": null,
+      "error": "kit_self_test_failed"
+    },
+    {
+      "name": "self-test-hash-mismatch",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "c0c1264cbd7d64a7c43b353a374e60525ffca0aa7c041b37108ccc2685ee7fde",
+        "bundle_recovery_hash": "28ca73f3f1f6dee2196706417d322875c4a0e48f1e58ba1d3b8016ee21760310"
+      },
+      "expected": null,
+      "error": "bundle_hash_mismatch"
+    },
+    {
+      "name": "self-test-pk-mismatch",
+      "comment": "bundle opens but its Ed25519 key isn't the head's",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N6NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "4cf13a91cdc16609823b05479ba2d10316cdd0a95db2d25c3fcea61ef7138ead",
+        "bundle_recovery_hash": "aaba11a5d501568f235820ed4e42d8b2c35b5b31c3120f3fb45a77eabf3a854c"
+      },
+      "expected": null,
+      "error": "kit_self_test_failed"
+    },
+    {
+      "name": "self-test-typo",
+      "inputs": {
+        "op": "self_test",
+        "kit": "PV1-89TN-G9WC-61ZX-DCPM-N0NZ-Z8DW-ZMJM-KSMN-E8DE-H6T7-DE65-KW1Q-6X40-DHAR",
+        "account_id": "089fd472a4d0e2bce7ac55ce9083acc7",
+        "recovery_gen": 1,
+        "user_key_epoch": 1,
+        "bundle_recovery": "b2b53d91cf07f4911bf023a884cbe1974f741e2e4e19205652b49f0cca938145c53e1b61b9abf06c7f01d1be8fb6165edb665232db8e8d7d1900b825fc9e86874a4954090964e31c8537fc110d148d022b2226068e84cd9437ef99077d2bfa538cd580726c152043b4",
+        "user_ed25519_pk": "c0c1264cbd7d64a7c43b353a374e60525ffca0aa7c041b37108ccc2685ee7fde",
+        "bundle_recovery_hash": "aaba11a5d501568f235820ed4e42d8b2c35b5b31c3120f3fb45a77eabf3a854c"
+      },
+      "expected": null,
+      "error": "recovery_bad_checksum"
+    }
+  ]
+}

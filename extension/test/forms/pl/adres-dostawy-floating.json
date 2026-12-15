@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "Parcel redirect page, Material-style floating labels (span after each control, positioned over it), hashed ids/names; one combined 'Imię i nazwisko' field, single street line, and a courier-notes textarea (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko odbiorcy", "id": "name_full" },
+    "2": { "type": "other", "label": "Ulica i numer domu", "id": "street_line1" },
+    "3": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "4": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "5": { "type": "other", "label": "Numer telefonu", "id": "phone" },
+    "6": { "type": "other", "label": "Wskazówki dla kuriera" }
+  },
+  "forms": { "a": "address" }
+}

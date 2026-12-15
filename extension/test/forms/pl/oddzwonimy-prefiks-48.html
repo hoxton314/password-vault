@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Panele Słoneczne Promyk – oddzwonimy</title>
+<style>
+body{font-family:Arial,sans-serif;background:#fffbea;margin:0}
+.box{width:380px;margin:50px auto;background:#fff;border:2px solid #f4c430;padding:22px 26px;border-radius:10px}
+h2{margin:0 0 14px;font-size:19px}
+label{display:block;font-size:13px;margin:0 0 4px}
+.in{width:100%;box-sizing:border-box;height:36px;border:1px solid #ccc;border-radius:5px;padding:0 8px;margin-bottom:12px}
+.ph{display:flex;gap:6px;margin-bottom:12px}
+.ph select{width:84px;height:36px;border:1px solid #ccc;border-radius:5px}
+.ph input{flex:1;height:36px;border:1px solid #ccc;border-radius:5px;padding:0 8px}
+button{width:100%;background:#f4c430;border:0;border-radius:5px;height:40px;font-weight:bold}
+</style></head><body>
+<div class="box">
+<h2>Zostaw numer – oddzwonimy</h2>
+<form data-fx-form="a" action="#" method="post">
+<label for="cb_n">Imię i nazwisko</label><input class="in" id="cb_n" name="cb_name" data-fx="1">
+<label for="cb_t">Numer telefonu</label>
+<div class="ph"><select name="cb_prefix" aria-label="Numer kierunkowy kraju" data-fx="2"><option value="48" selected>+48</option><option value="49">+49</option><option value="44">+44</option><option value="380">+380</option></select>
+<input id="cb_t" type="tel" name="cb_tel" maxlength="9" placeholder="123 456 789" data-fx="3"></div>
+<label for="cb_c">Miejscowość montażu</label><input class="in" id="cb_c" name="cb_city" data-fx="4">
+<label for="cb_h">Kiedy dzwonić?</label><select class="in" id="cb_h" name="cb_hour" data-fx="5"><option>8–12</option><option>12–16</option><option>16–20</option></select>
+<button type="submit">Proszę o kontakt</button>
+</form>
+</div>
+</body></html>

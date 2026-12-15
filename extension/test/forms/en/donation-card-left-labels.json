@@ -1,0 +1,33 @@
+{
+  "lang": "en",
+  "description": "Donation form with caption divs to the left in a grid: amount, cardholder, number, 'Expiry date' MM/YYYY, 'Security code'.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Amount"
+    },
+    "2": {
+      "type": "other",
+      "label": "Cardholder name",
+      "cc": "cc_name"
+    },
+    "3": {
+      "type": "other",
+      "label": "Card number",
+      "cc": "cc_number"
+    },
+    "4": {
+      "type": "other",
+      "label": "Expiry date",
+      "cc": "cc_exp"
+    },
+    "5": {
+      "type": "other",
+      "label": "Security code",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

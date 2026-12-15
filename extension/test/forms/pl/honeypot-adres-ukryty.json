@@ -1,0 +1,15 @@
+{
+  "lang": "pl",
+  "description": "Flower delivery form (caption spans above) with three honeypot address fields: a display:none 'address_2', an off-screen (-9999px) 'city_confirm', and an opacity:0 'postcode' with autocomplete=postal-code; only the five visible fields count.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko odbiorcy", "id": "name_full" },
+    "2": { "type": "other", "label": "Ulica i numer", "id": "street_line1" },
+    "3": { "type": "other", "label": "Kod pocztowy", "id": "postcode" },
+    "4": { "type": "other", "label": "Miejscowość", "id": "city" },
+    "5": { "type": "other", "label": "Telefon odbiorcy", "id": "phone" },
+    "6": { "type": "hidden" },
+    "7": { "type": "hidden" },
+    "8": { "type": "hidden" }
+  },
+  "forms": { "a": "address" }
+}

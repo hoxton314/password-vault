@@ -1,0 +1,38 @@
+/* The passkey bubble (passkey-bubble.html; board 14 E-InPage "Sign in with a passkey?" / "Save a
+   passkey?"): a fixed-size raised card at the top right of the calling frame (passkey/bubble-fit.ts).
+   The content script draws its border, radius and e1 shadow. */
+@import url("c2/base.css");
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--raised); }
+#root { height: 100%; }
+.pkb { display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 12px 14px 10px; overflow: hidden; }
+.pkb > * { flex: 0 0 auto; margin: 0; }
+.pkb-title { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 700; }
+.pkb-title svg { flex: 0 0 auto; }
+.pkb-sub { font-size: 13px; line-height: 18px; color: var(--text-muted); overflow-wrap: anywhere; }
+.pkb-sub .c-mono { color: var(--text); }
+/* The RP ID: its own line, before any page-chosen text, never clamped or cut (review DV3-1); a long one
+   wraps (the body area above the buttons shrinks instead). */
+.pkb-rp { font-size: 13px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; white-space: normal; }
+.pkb-site { font-size: 12px; line-height: 16px; color: var(--text-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkb > .pkb-list, .pkb > .pkb-body-text, .pkb > .pkb-status { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.pkb-list { display: flex; flex-direction: column; gap: 2px; }
+.pkb-acct { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 4px; border-radius: var(--r-sm); font-size: 13px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.pkb-acct:hover { background: var(--selection); color: var(--sel-text); }
+.pkb-acct:hover .pkb-item { color: var(--on-selection-muted); }
+.pkb-acct input { margin: 0; accent-color: var(--accent); }
+.pkb-acct .pkb-user { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.pkb-item { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
+.pkb-vault { height: 30px; width: 100%; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
+.pkb-status { font-size: 13px; line-height: 18px; }
+.pkb-status.muted { color: var(--text-muted); }
+.pkb-status.danger { color: var(--danger); }
+.pkb .c-btn.pri.pkb-primary { width: 100%; height: 34px; }
+.pkb-msg:empty { display: none; }
+.pkb-msg .pkb-status { overflow: visible; }
+.pkb-msg:not(:empty) + .pkb-cap { display: none; }
+.pkb-cap { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.pkb-actions { display: flex; gap: 4px; justify-content: flex-end; margin-top: auto !important; }
+.pkb-actions .c-btn.sm { height: 28px; font-size: 13px; }
+/* User name (page-chosen) and the login it joins: at most two lines, so the buttons stay in the fixed card. */
+.pkb-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }

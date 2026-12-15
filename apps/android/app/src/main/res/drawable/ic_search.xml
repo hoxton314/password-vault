@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- System C v2 "search" icon (crates/pvault-ui/src/icons.rs), link-colour stroke. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:pathData="M8.75,14.5a5.75,5.75 0,1 0,0 -11.5a5.75,5.75 0,0 0,0 11.5ZM13,13l4.25,4.25"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FFB3A5FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

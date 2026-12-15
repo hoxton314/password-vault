@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "Webmail sign-up with CSS-only floating <label for> after each input, the account name field has a visible '@poczta-bursztyn.pl' suffix; recovery phone must not be the identifier; display:none honeypot.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "3": { "type": "username", "label": "Nazwa konta" },
+    "4": { "type": "new_password", "label": "Hasło" },
+    "5": { "type": "confirm_password", "label": "Powtórz hasło" },
+    "6": { "type": "other", "label": "Numer telefonu do odzyskiwania konta", "id": "phone" },
+    "7": { "type": "hidden" }
+  },
+  "forms": { "a": "signup" }
+}

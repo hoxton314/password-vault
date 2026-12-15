@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Bank landing with a small login box ('NIK' identifier + 'Hasło', captions in divs above) next to a loan calculator form whose e-mail field is named 'login'; calculator fields are all other.",
+  "fields": {
+    "1": { "type": "username", "label": "NIK" },
+    "2": { "type": "current_password", "label": "Hasło" },
+    "3": { "type": "other", "label": "Kwota kredytu (zł)" },
+    "4": { "type": "other", "label": "Okres (miesiące)" },
+    "5": { "type": "other", "label": "Twój e-mail – wyślemy ofertę", "id": "email" }
+  },
+  "forms": { "a": "login", "b": "other" }
+}

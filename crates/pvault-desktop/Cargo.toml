@@ -1,0 +1,38 @@
+[package]
+name = "pvault-desktop"
+description = "Linux desktop window (iced), front end to the daemon."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Pure helpers only (D56 strength meter); every flow goes through the daemon.
+pvault-core.workspace = true
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
+# The design system shared with pvault-picker (tokens, fonts, icons, widget builders).
+pvault-ui.workspace = true
+iced.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
+zeroize.workspace = true
+qrcode.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Wayland clipboard (clipboard.rs) and the kit file's mode/open flags: Linux only. Windows
+# (Phase 9) gets its own clipboard and kit printing from the feature agents.
+[target.'cfg(unix)'.dependencies]
+wl-clipboard-rs.workspace = true
+rustix = { workspace = true }
+# D72: the XDG desktop portal's file dialogs (portal.rs: a paste's "Save as…", the composer's file).
+# Already in the tree through pvault-daemon, so it adds no crate.
+zbus.workspace = true
+
+# Windows (Phase 9): clipboard, kit file + browser, all Win32 calls through pvault-win.
+[target.'cfg(windows)'.dependencies]
+pvault-win = { path = "../pvault-win" }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync", "net"] }

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Biuro Rachmistrz – dane do faktury</title>
+<style>
+body{font-family:Georgia,serif;margin:0;background:#fff;color:#222}
+.top{border-bottom:3px double #333;padding:16px 40px;font-size:22px}
+form{width:620px;margin:26px auto}
+h2{font-size:18px;margin:0 0 14px}
+dl{display:grid;grid-template-columns:190px 1fr;gap:10px 14px;margin:0 0 20px;align-items:center}
+dt{font-size:14px;text-align:right}
+dd{margin:0}
+dd input,dd select{width:300px;height:30px;border:1px solid #888;padding:0 6px;font-family:inherit}
+dd input.sm{width:90px}
+button{margin-left:204px;background:#222;color:#fff;border:0;padding:9px 24px;font-family:inherit}
+</style></head><body>
+<div class="top">Biuro Rachmistrz · Panel klienta</div>
+<form data-fx-form="a" action="#" method="post">
+<h2>Dane do faktury</h2>
+<dl>
+<dt>Nazwa firmy</dt><dd><input name="nazwa" data-fx="1"></dd>
+<dt>NIP</dt><dd><input name="nip" class="sm" style="width:150px" data-fx="2"></dd>
+<dt>REGON</dt><dd><input name="regon" style="width:150px" data-fx="3"></dd>
+<dt>Ulica</dt><dd><input name="ul" data-fx="4"></dd>
+<dt>Nr budynku</dt><dd><input name="nr_b" class="sm" data-fx="5"></dd>
+<dt>Nr lokalu</dt><dd><input name="nr_l" class="sm" data-fx="6"></dd>
+<dt>Kod pocztowy</dt><dd><input name="kod" class="sm" placeholder="__-___" data-fx="7"></dd>
+<dt>Miejscowość</dt><dd><input name="miasto" data-fx="8"></dd>
+<dt>Kraj</dt><dd><select name="kraj" data-fx="9"><option value="">— wybierz —</option><option value="PL">Polska</option><option value="DE">Niemcy</option><option value="UA">Ukraina</option><option value="CZ">Czechy</option></select></dd>
+<dt>E-mail do wysyłki faktur</dt><dd><input type="email" name="email_fv" data-fx="10"></dd>
+</dl>
+<button type="submit">Zapisz dane</button>
+</form>
+</body></html>

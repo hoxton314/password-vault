@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Towarzystwo Ubezpieczeń Parasol – polisa</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#eef2f6;font-size:14px}
+.hd{background:#00507a;color:#fff;padding:14px 34px;font-size:19px}
+form{width:760px;margin:22px auto;background:#fff;padding:22px 28px}
+h2{margin:0 0 14px;font-size:18px}
+.g{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;row-gap:12px}
+.g label{display:block;font-size:12px;margin-bottom:4px;color:#33475b}
+.g input,.g select{width:100%;box-sizing:border-box;height:34px;border:1px solid #b5c3d1;padding:0 8px}
+.full{grid-column:1/3}
+button{margin-top:18px;background:#00507a;color:#fff;border:0;padding:10px 24px}
+</style></head><body>
+<div class="hd">Parasol · Ubezpieczenie mieszkania</div>
+<form data-fx-form="a" action="#" method="post">
+<h2>Dane ubezpieczającego</h2>
+<div class="g">
+<div><label for="u1">Imię</label><input id="u1" name="u1" data-fx="1"></div>
+<div><label for="u2">Nazwisko</label><input id="u2" name="u2" data-fx="2"></div>
+<div><label for="u3">PESEL</label><input id="u3" name="u3" maxlength="11" data-fx="3"></div>
+<div><label for="u4">Data urodzenia</label><input id="u4" name="u4" placeholder="DD.MM.RRRR" data-fx="4"></div>
+<div class="full"><label for="u5">Adres zamieszkania (ulica i numer)</label><input id="u5" name="u5" data-fx="5"></div>
+<div><label for="u6">Kod pocztowy</label><input id="u6" name="u6" data-fx="6"></div>
+<div><label for="u7">Miejscowość</label><input id="u7" name="u7" data-fx="7"></div>
+<div><label for="u8">Województwo</label><select id="u8" name="u8" data-fx="8"><option></option><option>mazowieckie</option><option>małopolskie</option><option>pomorskie</option><option>śląskie</option><option>wielkopolskie</option></select></div>
+<div><label for="u9">Adres e-mail</label><input id="u9" name="u9" type="email" data-fx="9"></div>
+<div><label for="u10">Telefon</label><input id="u10" name="u10" type="tel" data-fx="10"></div>
+<div><label for="u11">Powierzchnia mieszkania (m²)</label><input id="u11" name="u11" type="number" data-fx="11"></div>
+</div>
+<button type="submit">Oblicz składkę</button>
+</form>
+</body></html>

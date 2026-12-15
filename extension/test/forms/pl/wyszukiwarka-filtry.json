@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Bookshop search bar (type=search in a role=search form) and formless sidebar filters (sort and language selects via aria-labelledby, price from/to number inputs); no identity field at all.",
+  "fields": {
+    "1": { "type": "other", "label": "Tytuł, autor, ISBN" },
+    "2": { "type": "other", "label": "Sortuj według" },
+    "3": { "type": "other", "label": "Cena od" },
+    "4": { "type": "other", "label": "Cena do" },
+    "5": { "type": "other", "label": "Język" }
+  },
+  "forms": { "a": "other", "document": "other" }
+}

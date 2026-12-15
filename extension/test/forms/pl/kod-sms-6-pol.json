@@ -1,0 +1,14 @@
+{
+  "lang": "pl",
+  "description": "SMS code step with six separate one-digit boxes under heading 'Wpisz kod SMS' (no per-box labels), plus a hidden input that gets the joined code.",
+  "fields": {
+    "1": { "type": "otp", "label": "Kod SMS" },
+    "2": { "type": "otp" },
+    "3": { "type": "otp" },
+    "4": { "type": "otp" },
+    "5": { "type": "otp" },
+    "6": { "type": "otp" },
+    "7": { "type": "hidden" }
+  },
+  "forms": { "a": "otp_step" }
+}

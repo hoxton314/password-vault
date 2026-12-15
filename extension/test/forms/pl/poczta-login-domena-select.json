@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Old webmail login where the address is split: local-part text input + '@' + domain <select>; labels are bold divs above (no <label>), names f_user/f_dom/f_pass.",
+  "fields": {
+    "1": { "type": "username", "label": "Login" },
+    "2": { "type": "other" },
+    "3": { "type": "current_password", "label": "Hasło" }
+  },
+  "forms": { "a": "login" }
+}

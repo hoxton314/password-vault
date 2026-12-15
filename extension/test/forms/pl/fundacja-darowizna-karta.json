@@ -1,0 +1,51 @@
+{
+  "lang": "pl",
+  "description": "Donation: amount, given/family name, e-mail, then card number, labelled 'Miesiąc' / 'Rok' selects and CVV.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Kwota wpłaty"
+    },
+    "2": {
+      "type": "other",
+      "label": "Imię",
+      "id": "name_given"
+    },
+    "3": {
+      "type": "other",
+      "label": "Nazwisko",
+      "id": "name_family"
+    },
+    "4": {
+      "type": "other",
+      "label": "Adres e-mail",
+      "id": "email",
+      "accept": [
+        "username"
+      ]
+    },
+    "5": {
+      "type": "other",
+      "label": "Numer karty",
+      "cc": "cc_number"
+    },
+    "6": {
+      "type": "other",
+      "label": "Miesiąc",
+      "cc": "cc_exp_month"
+    },
+    "7": {
+      "type": "other",
+      "label": "Rok",
+      "cc": "cc_exp_year"
+    },
+    "8": {
+      "type": "other",
+      "label": "CVV",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

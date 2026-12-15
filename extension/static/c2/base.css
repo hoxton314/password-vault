@@ -1,0 +1,246 @@
+/* Password Vault extension: System C v2 base styles (design v3, board 14 E-Popup / E-Setup / E-InPage).
+   Dark only (D25), in three themes (data-model §2.9): graphite (default), signal and kreatura, chosen by
+   <html data-theme="…"> (src/shared/theme.ts). Kreatura also changes the look (docs/KREATURA-THEME-HANDOFF.md
+   "The Kreatura look"): IBM Plex Mono for all text, Amatic SC titles, square corners, a 3 px dashed focus
+   ring and cut-paper cream fills; see the "Kreatura look" block at the end. Colours come from tokens.css, which build.mjs copies from
+   design/tokens.css, and themes.css, generated from design/themes.json (web/shared/gen-themes-css.mjs;
+   both themes, graphite equal to tokens.css); fonts and the mark come from crates/pvault-ui/fonts/ and design/mark/ the same way
+   (into c2/fonts/, c2/mark.svg, c2/mark-small.svg). Nothing is loaded from a CDN (CSP, TM-R43).
+
+   Load it with <link rel="stylesheet" href="c2/base.css"> (pages/: "../c2/base.css"), or through
+   ui.css, which imports it. All URLs here are relative to this file.
+
+   Class list (prefix c-; variants are plain second classes):
+     Text      .c-title (22/28 700) .c-sub (16/22 500) .c-cap (12/16) .c-label (section label, caps)
+               .c-mono (host, Fira 13/18) .c-secret (Fira 500, ligatures off; children .sd digit, .ss symbol)
+               .c-muted .c-subtle
+     Mark      .c-mark (solid key mark in currentColor, mask of mark.svg; set width/height, default 20)
+               .c-mark.sm (small cut, 22 px and below)   .c-word (the "password vault" wordmark)
+               Outline mark / shadow DOM: markSvg() in src/shared/mark.ts.
+     Buttons   .c-btn (secondary: raised, border_strong) .c-btn.pri (accent) .c-btn.ghost (no fill)
+               .c-btn.quiet (ghost in text_muted, "Never here"/"Not now" style) .c-btn.dng (destructive)
+               sizes: default 36, .lg 40, .sm 30.   Key hint inside a button: <span class="c-kbd">Enter</span>
+               (also stand-alone, e.g. the "/" search hint). Disabled: [disabled].
+     Inputs    .c-field (label + control column) with <label> .c-field-l, hint .c-hint (.dng for errors)
+               .c-input (40 px, raised) .c-input.secret (sunken, Fira, spaced: MP, codes) .c-input.err
+     Lists     .c-rows (column) .c-row (48 px; .tall unused, .sm 40 px; .sel or [aria-selected=true] =
+               selection) .c-av (avatar tile 26 px; .sm 22/24 px; colours .id1 … .id6; canvas.c-av-icon = item icon) .c-row-text
+               > .c-row-t (title) + .c-row-s (mono subtitle)   .c-dash (dashed "1 login for …" row)
+     Banners   .c-ban (.att | .dng | .safe) > .c-shape + .c-ban-body (.c-ban-t coloured title line)
+     Shapes    .c-shape (8 px; .att triangle, .dng square, .safe/.ok/.idle circle) — shape + colour,
+               never colour alone
+     Status    .c-chip (.ok Connected, .idle Locked/Not set up, .att No session, .dng Unreachable)
+               containing a .c-shape and the text
+     Surfaces  .c-surf (dialog/bubble: raised, border_strong, e1, r_md, 14 px padding, column gap 10)
+               .c-card (choice card, surface + border) .c-card.rec (recommended: accent border)
+               .c-well (sunken box: generated password, code 1)
+     Layout    .c-stack (column gap 8) .c-hstack (row gap 8, centred) .c-grow
+*/
+@import url("tokens.css");
+@import url("themes.css");
+
+/* Fonts: unmodified OFL TTFs (crates/pvault-ui/fonts/README.md), licences in fonts/OFL-*.txt. */
+@font-face { font-family: "Space Grotesk"; font-weight: 400; font-style: normal; font-display: block; src: url("fonts/SpaceGrotesk-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 500; font-style: normal; font-display: block; src: url("fonts/SpaceGrotesk-Medium.ttf") format("truetype"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 700; font-style: normal; font-display: block; src: url("fonts/SpaceGrotesk-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Fira Code"; font-weight: 400; font-style: normal; font-display: block; src: url("fonts/FiraCode-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Fira Code"; font-weight: 500; font-style: normal; font-display: block; src: url("fonts/FiraCode-Medium.ttf") format("truetype"); }
+@font-face { font-family: "Fira Code"; font-weight: 600; font-style: normal; font-display: block; src: url("fonts/FiraCode-SemiBold.ttf") format("truetype"); }
+/* Kreatura only: no graphite or signal rule names these families, so the browser never fetches them there. */
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: block; src: url("fonts/IBMPlexMono-Regular.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: block; src: url("fonts/IBMPlexMono-Medium.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600; font-style: normal; font-display: block; src: url("fonts/IBMPlexMono-SemiBold.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 700; font-style: normal; font-display: block; src: url("fonts/IBMPlexMono-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Amatic SC"; font-weight: 700; font-style: normal; font-display: block; src: url("fonts/AmaticSC-Bold.ttf") format("truetype"); }
+
+:root {
+  color-scheme: dark;
+  --f-ui: "Space Grotesk", system-ui, sans-serif;
+  --f-mono: "Fira Code", ui-monospace, monospace;
+  /* The smallest radius (key chips, segment buttons); r_sm / r_md come from tokens.css. */
+  --r-xs: 3px;
+  /* Space, elevation, motion: C-Tokens board values that design/tokens.css doesn't carry (yet). */
+  --sp-xs: 4px; --sp-s: 8px; --sp-m: 12px; --sp-l: 16px; --sp-xl: 24px; --sp-xxl: 32px; --sp-3xl: 48px;
+  --e1: 0 4px 12px rgb(0 0 0 / 45%);
+  --e2: 0 16px 40px rgb(0 0 0 / 60%);
+  --fast: 90ms; --base: 140ms; --slow: 180ms; --ease: cubic-bezier(.2, 0, 0, 1);
+  /* Avatar letters (C-Tokens id_1 … id_6) and their tiles (E-Popup: sky, lime, rose, lilac; the
+     other two tiles are not on a board and are mixed the same way, 15 % of the hue on bg). */
+  --id-1: #6CB8FF; --id-1-bg: #1B2A3D;
+  --id-2: #B8E06A; --id-2-bg: #27321A;
+  --id-3: #FF8FC7; --id-3-bg: #3A2030;
+  --id-4: #56D4E8; --id-4-bg: color-mix(in srgb, var(--id-4) 15%, var(--bg));
+  --id-5: #E6C9A0; --id-5-bg: color-mix(in srgb, var(--id-5) 15%, var(--bg));
+  --id-6: #C4B5FF; --id-6-bg: #2C2347;
+  /* Board values not in design/tokens.css (banner edges, the recommended card, a disabled primary;
+     --kbd-on-accent and --link-hover come from themes.css under their own names): aliases of the
+     theme tokens, so they follow data-theme. */
+  --attention-edge: var(--attention-border); --danger-edge: var(--danger-border); --safe-edge: var(--safe-border);
+  --rec-bg: var(--touch-panel);
+  --disabled-bg: var(--disabled-fill);
+  /* Text inside a selected row. Graphite keeps what it always drew there (the ordinary text and status
+     colours on its dark selection); Signal's selection is orange or cream, so everything on it is its
+     dark on_selection (boards T-E-Popup, T-E-InPage, T-S-Web). Subtitles use on_selection_muted and
+     icons selection_icon directly (graphite values equal the old ones). */
+  --sel-text: var(--text);
+  --sel-safe: var(--safe);
+  /* The focus ring where it is drawn over a selection fill: graphite's accent shows on its dark
+     selection (5.5:1), Signal's orange accent would vanish on its orange/cream one. */
+  --sel-focus: var(--accent);
+}
+:root[data-theme="signal"] { --sel-text: var(--on-selection); --sel-safe: var(--on-selection); --sel-focus: var(--on-selection); }
+/* Kreatura look, the variables (rules 1-4 of docs/KREATURA-THEME-HANDOFF.md "The Kreatura look"): Plex Mono
+   for UI and exact text, Amatic SC for titles, every radius of 8 px or less square, the focus ring
+   3 px dashed at 3 px (--ring-*; graphite and signal use the fallbacks in each rule: 2 px solid), and
+   the cut-paper polygon. */
+:root[data-theme="kreatura"] {
+  --f-ui: "IBM Plex Mono", ui-monospace, monospace;
+  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --f-title: "Amatic SC", "IBM Plex Mono", ui-monospace, monospace;
+  --r-xs: 0px; --r-sm: 0px; --r-md: 0px;
+  --ring-w: 3px; --ring-style: dashed; --ring-off: 3px; --ring-inset: -3px;
+  --cut: polygon(0.8% 6%, 99% 0%, 100% 94%, 0% 100%);
+}
+
+/* Base elements */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/20px var(--f-ui); }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent-hover); text-decoration: none; }
+a:hover { color: var(--link-hover); }
+:focus-visible { outline: var(--ring-w, 2px) var(--ring-style, solid) var(--accent); outline-offset: var(--ring-off, 2px); }
+code, kbd, samp { font-family: var(--f-mono); font-variant-ligatures: none; }
+::selection { background: var(--highlight); color: var(--on-highlight); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Text */
+.c-title { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+.c-sub { font-size: 16px; line-height: 22px; font-weight: 500; margin: 0; }
+.c-cap { font-size: 12px; line-height: 16px; }
+.c-label { font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.c-muted { color: var(--text-muted); }
+.c-subtle { color: var(--text-subtle); }
+.c-mono { font-family: var(--f-mono); font-size: 13px; line-height: 18px; font-variant-ligatures: none; }
+/* Secrets: Fira 500, ligatures off so "->" or "0x" never change how a secret reads (fonts README). */
+.c-secret { font-family: var(--f-mono); font-weight: 500; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; word-break: break-all; }
+.c-secret .sd { color: var(--secret-digit); }
+.c-secret .ss { color: var(--secret-symbol); }
+
+/* Mark: a mask of the SVG so it takes currentColor (an <img> of a currentColor SVG would be black). */
+.c-mark { display: inline-block; flex: 0 0 auto; width: 20px; height: 20px; background: currentColor;
+  -webkit-mask: url("mark.svg") center / contain no-repeat; mask: url("mark.svg") center / contain no-repeat; }
+.c-mark.sm { -webkit-mask-image: url("mark-small.svg"); mask-image: url("mark-small.svg"); }
+.c-word { font-size: 17px; font-weight: 500; letter-spacing: -0.035em; }
+
+/* Buttons */
+.c-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-s); height: 36px; padding: 0 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); color: var(--text);
+  font: 500 14px/1 var(--f-ui); white-space: nowrap; cursor: pointer; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+.c-btn:hover { border-color: var(--text-subtle); }
+.c-btn.lg { height: 40px; padding: 0 16px; font-size: 15px; }
+.c-btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.c-btn.pri { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.c-btn.pri:hover { background: var(--accent-hover); }
+.c-btn.pri:active { background: var(--accent-pressed); }
+.c-btn.ghost { border-color: transparent; background: transparent; }
+.c-btn.ghost:hover { background: var(--raised); }
+.c-btn.quiet { border-color: transparent; background: transparent; color: var(--text-muted); padding: 0 8px; }
+.c-btn.quiet:hover { color: var(--text); }
+.c-btn.dng { border-color: transparent; background: var(--danger); color: var(--on-danger); font-weight: 700; }
+.c-btn:has(> .c-kbd:last-child) { padding-right: 8px; }
+.c-btn[disabled], .c-btn[disabled]:hover { border-color: transparent; background: var(--disabled-bg); color: var(--text-disabled); cursor: default; }
+.c-btn.ghost[disabled], .c-btn.quiet[disabled] { background: transparent; }
+.c-kbd { display: inline-block; padding: 0 4px; border-radius: var(--r-xs); background: var(--border); color: var(--text-muted);
+  font: 500 11px/16px var(--f-mono); font-variant-ligatures: none; }
+.c-btn.pri .c-kbd { background: var(--kbd-on-accent); color: inherit; }
+
+/* Inputs */
+.c-field { display: flex; flex-direction: column; gap: 6px; }
+.c-field-l { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.c-hint { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.c-hint.dng { color: var(--danger); }
+.c-input { height: 40px; width: 100%; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--raised); color: var(--text); font: 400 15px var(--f-ui); }
+.c-input:hover { border-color: var(--border-strong); }
+.c-input:focus, .c-input:focus-visible { border-color: var(--accent); outline: var(--ring-w, 2px) var(--ring-style, solid) var(--accent); outline-offset: var(--ring-off, 2px); }
+.c-input::placeholder { color: var(--text-subtle); }
+.c-input.secret { background: var(--sunken); font: 500 15px var(--f-mono); letter-spacing: 0.15em; font-variant-ligatures: none; }
+.c-input.err, .c-input.err:focus { border-color: var(--danger); outline-color: var(--danger); }
+.c-input[disabled] { color: var(--text-disabled); border-color: var(--border); }
+
+/* Lists */
+.c-rows { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.c-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 4px 0 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text); text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
+.c-row.sm { min-height: 40px; }
+.c-row:hover { background: var(--raised); }
+.c-row.sel, .c-row[aria-selected="true"] { background: var(--selection); color: var(--sel-text); }
+.c-row.sel .c-row-s, .c-row[aria-selected="true"] .c-row-s { color: var(--on-selection-muted); }
+.c-row-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.c-row-t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-row-s { font: 400 12px/16px var(--f-mono); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-ligatures: none; }
+.c-av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: var(--r-sm);
+  background: var(--id-1-bg); color: var(--id-1); font: 700 13px/1 var(--f-ui); }
+.c-av.sm { width: 22px; height: 22px; font-size: 12px; }
+.c-av.id1 { background: var(--id-1-bg); color: var(--id-1); }
+.c-av.id2 { background: var(--id-2-bg); color: var(--id-2); }
+.c-av.id3 { background: var(--id-3-bg); color: var(--id-3); }
+.c-av.id4 { background: var(--id-4-bg); color: var(--id-4); }
+.c-av.id5 { background: var(--id-5-bg); color: var(--id-5); }
+.c-av.id6 { background: var(--id-6-bg); color: var(--id-6); }
+/* Item icon (data-model §17): a 32×32 <canvas> in the tile's place, lists and item header only. */
+canvas.c-av.c-av-icon { display: block; background: transparent; }
+.c-dash { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: var(--r-sm);
+  font-size: 13px; line-height: 18px; color: var(--text-muted); }
+
+/* Shapes: status is shape + colour (attention triangle, danger square, safe/neutral circle). */
+.c-shape { display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; background: currentColor; border-radius: 50%; }
+.c-shape.att { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.c-shape.dng { border-radius: 0; }
+.c-ban .c-shape, .c-ban-t .c-shape { width: 14px; height: 14px; margin-top: 3px; }
+
+/* Banners */
+.c-ban { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid; border-radius: var(--r-sm);
+  font-size: 14px; line-height: 1.5; color: var(--text); }
+.c-ban > .c-shape { flex: 0 0 auto; }
+.c-ban.att { border-color: var(--attention-edge); background: var(--attention-bg); }
+.c-ban.att > .c-shape, .c-ban.att .c-ban-t { color: var(--attention); }
+.c-ban.dng { border-color: var(--danger-edge); background: var(--danger-bg); }
+.c-ban.dng > .c-shape, .c-ban.dng .c-ban-t { color: var(--danger); }
+.c-ban.safe { border-color: var(--safe-edge); background: var(--safe-bg); }
+.c-ban.safe > .c-shape, .c-ban.safe .c-ban-t { color: var(--safe); }
+.c-ban-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.c-ban-t { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+
+/* Status chip */
+.c-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--text-muted); }
+.c-chip.ok { color: var(--safe); }
+.c-chip.att { color: var(--attention); }
+.c-chip.dng { color: var(--danger); }
+.c-chip.idle { color: var(--text-muted); }
+
+/* Surfaces */
+.c-surf { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  background: var(--raised); box-shadow: var(--e1); color: var(--text); }
+.c-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.c-card:hover { border-color: var(--border-strong); color: var(--text); }
+.c-card.rec { border-color: var(--accent); background: var(--rec-bg); }
+.c-well { padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--sunken); }
+
+/* Layout helpers */
+.c-stack { display: flex; flex-direction: column; gap: var(--sp-s); }
+.c-hstack { display: flex; align-items: center; gap: var(--sp-s); }
+.c-grow { flex: 1 1 auto; min-width: 0; }
+
+/* ---- Kreatura look (docs/KREATURA-THEME-HANDOFF.md "The Kreatura look"; graphite and signal never match) ----
+   Titles: every bold heading of 20 px or more is Amatic SC 700 at round(1.55 x size), line height 0.95,
+   +0.02 em. Cut paper: the cream fill of a primary button is a ::before layer clipped to the polygon,
+   not the button itself, because clip-path would also cut away the button's own focus ring (rule 3);
+   the button keeps its box, text and ring. Key chips on it are translucent, not cream: not cut. */
+:root[data-theme="kreatura"] .c-title { font-family: var(--f-title); font-size: 34px; line-height: 0.95; letter-spacing: 0.02em; }
+:root[data-theme="kreatura"] .c-btn.pri { position: relative; z-index: 0; background: transparent; }
+:root[data-theme="kreatura"] .c-btn.pri::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: var(--accent); clip-path: var(--cut); }
+:root[data-theme="kreatura"] .c-btn.pri:hover::before { background: var(--accent-hover); }
+:root[data-theme="kreatura"] .c-btn.pri:active::before { background: var(--accent-pressed); }
+:root[data-theme="kreatura"] .c-btn.pri[disabled]::before { background: var(--disabled-bg); }

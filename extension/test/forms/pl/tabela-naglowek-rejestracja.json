@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "Library sign-up laid out as a 2-column table where each label row (<th>) sits ABOVE the input row; password and its confirmation are side by side; names t1..t6 carry no meaning.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "3": { "type": "username", "label": "Adres e-mail (będzie loginem)", "id": "email" },
+    "4": { "type": "other", "label": "Data urodzenia", "id": "birth_date" },
+    "5": { "type": "new_password", "label": "Hasło" },
+    "6": { "type": "confirm_password", "label": "Powtórz hasło" }
+  },
+  "forms": { "a": "signup" }
+}

@@ -1,0 +1,2 @@
+# manifest_gen.py: python3 -I manifest_gen.py ..  (writes manifest*.json next to gen/)
+cryptography==50.0.2

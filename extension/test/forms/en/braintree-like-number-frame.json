@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Braintree-style number iframe with an sr-only label and a test-number placeholder.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_number"
+    }
+  },
+  "forms": {
+    "a": "payment"
+  }
+}

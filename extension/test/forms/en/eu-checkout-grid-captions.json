@@ -1,0 +1,16 @@
+{
+  "lang": "en",
+  "description": "EU-style stationery checkout in a two-column grid with uppercase caption divs above (no label elements), one form with 'Contact' and 'Shipping address' h2 sections: e-mail, phone, names, 'Street and house number', apartment line, postal code, city, country select.",
+  "fields": {
+    "1": { "type": "other", "label": "Email", "id": "email" },
+    "2": { "type": "other", "label": "Phone", "id": "phone" },
+    "3": { "type": "other", "label": "First name", "id": "name_given" },
+    "4": { "type": "other", "label": "Last name", "id": "name_family" },
+    "5": { "type": "other", "label": "Street and house number", "id": "street_line1" },
+    "6": { "type": "other", "label": "Apartment, floor (optional)", "id": "street_line2" },
+    "7": { "type": "other", "label": "Postal code", "id": "postcode" },
+    "8": { "type": "other", "label": "City", "id": "city" },
+    "9": { "type": "other", "label": "Country", "id": "country" }
+  },
+  "forms": { "a": "address" }
+}

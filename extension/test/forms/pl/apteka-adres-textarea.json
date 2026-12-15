@@ -1,0 +1,12 @@
+{
+  "lang": "pl",
+  "description": "Pharmacy delivery form in a table (caption cell left): one 'Imię i nazwisko' field, a multi-line 'Adres' textarea (whole address, typed street_line1), phone, e-mail, and an order-notes textarea (id none).",
+  "fields": {
+    "1": { "type": "other", "label": "Imię i nazwisko", "id": "name_full" },
+    "2": { "type": "other", "label": "Adres", "id": "street_line1" },
+    "3": { "type": "other", "label": "Telefon", "id": "phone" },
+    "4": { "type": "other", "label": "E-mail", "id": "email" },
+    "5": { "type": "other", "label": "Uwagi do zamówienia" }
+  },
+  "forms": { "a": "address" }
+}

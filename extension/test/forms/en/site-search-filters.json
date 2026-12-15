@@ -1,0 +1,12 @@
+{
+  "lang": "en",
+  "description": "Real-estate search page: a type=search box in a form and formless filter controls (selects and a number input labelled via aria-labelledby spans); no identity fields.",
+  "fields": {
+    "1": { "type": "other", "label": "Neighborhood, school or keyword" },
+    "2": { "type": "other", "label": "Property type" },
+    "3": { "type": "other", "label": "Min. beds" },
+    "4": { "type": "other", "label": "Max. price ($)" },
+    "5": { "type": "other", "label": "Sort by" }
+  },
+  "forms": { "a": "other", "document": "other" }
+}

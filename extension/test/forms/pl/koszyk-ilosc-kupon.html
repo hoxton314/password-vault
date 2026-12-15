@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Sklep Rowerowy Szprycha – koszyk</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#fff;font-size:14px}
+h1{width:800px;margin:20px auto 10px;font-size:22px}
+table{width:800px;margin:0 auto;border-collapse:collapse}
+td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left}
+td input[type=number]{width:60px;height:28px}
+.bottom{width:800px;margin:20px auto;display:flex;justify-content:space-between}
+.bottom input{height:32px;width:180px;padding:0 6px}
+button{height:34px;background:#e63946;color:#fff;border:0;padding:0 16px}
+</style></head><body>
+<h1>Twój koszyk</h1>
+<form data-fx-form="a" action="#" method="post">
+<table>
+<tr><th>Produkt</th><th>Cena</th><th>Ilość</th></tr>
+<tr><td>Dętka 28" presta</td><td>24,99 zł</td><td><input type="number" name="qty[101]" value="2" min="1" aria-label="Ilość: Dętka 28&quot;" data-fx="1"></td></tr>
+<tr><td>Lampka tylna LED</td><td>39,00 zł</td><td><input type="number" name="qty[205]" value="1" min="1" aria-label="Ilość: Lampka tylna LED" data-fx="2"></td></tr>
+</table>
+<div class="bottom"><button type="submit" name="update">Przelicz koszyk</button></div>
+</form>
+<form data-fx-form="b" class="bottom" action="#" method="post">
+<div><label for="kup">Kod rabatowy</label> <input id="kup" name="coupon" data-fx="3"> <button>Użyj</button></div>
+<div><label for="bon">Karta podarunkowa</label> <input id="bon" name="giftcard" data-fx="4"> <button>Dodaj</button></div>
+</form>
+</body></html>

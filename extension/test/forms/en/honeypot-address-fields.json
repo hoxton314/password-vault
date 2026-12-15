@@ -1,0 +1,16 @@
+{
+  "lang": "en",
+  "description": "Shipping form with three honeypot address fields interleaved: display:none 'Address 2', off-screen (-9999px) 'Company' with autocomplete=organization, and an opacity:0 type=tel 'Phone' with autocomplete=tel; only the six visible fields count.",
+  "fields": {
+    "1": { "type": "other", "label": "First name", "id": "name_given" },
+    "2": { "type": "other", "label": "Last name", "id": "name_family" },
+    "3": { "type": "other", "label": "Street address", "id": "street_line1" },
+    "4": { "type": "other", "label": "City", "id": "city" },
+    "5": { "type": "other", "label": "ZIP code", "id": "postcode" },
+    "6": { "type": "other", "label": "Email", "id": "email" },
+    "7": { "type": "hidden" },
+    "8": { "type": "hidden" },
+    "9": { "type": "hidden" }
+  },
+  "forms": { "a": "address" }
+}

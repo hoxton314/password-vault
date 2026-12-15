@@ -1,0 +1,17 @@
+{
+  "lang": "en",
+  "description": "Gym member sign-in with a membership card number as the identifier.",
+  "fields": {
+    "1": {
+      "type": "username",
+      "label": "Membership card number"
+    },
+    "2": {
+      "type": "current_password",
+      "label": "Password"
+    }
+  },
+  "forms": {
+    "a": "login"
+  }
+}

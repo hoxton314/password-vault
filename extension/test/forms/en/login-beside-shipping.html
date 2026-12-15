@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Copperkettle Coffee - Checkout</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#faf6f1;font-size:14px}
+.cols{display:grid;grid-template-columns:280px 1fr;gap:24px;width:880px;margin:24px auto}
+section{background:#fff;padding:18px 22px;border:1px solid #e8dccb;border-radius:6px}
+h2{margin:0 0 12px;font-size:17px;color:#7c3f00}
+.f{margin-bottom:10px}
+.f label{display:block;margin-bottom:3px;font-size:13px}
+.f input,.f select{width:100%;box-sizing:border-box;height:34px;border:1px solid #cdb79e;border-radius:4px;padding:0 8px;background:#fff}
+.r{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+button{background:#7c3f00;color:#fff;border:0;border-radius:4px;padding:9px 20px}
+</style></head><body>
+<div class="cols">
+<section><h2>Returning customer</h2>
+<form data-fx-form="a" action="#" method="post">
+<div class="f"><label for="li_e">Email</label><input id="li_e" type="email" name="email" data-fx="1"></div>
+<div class="f"><label for="li_p">Password</label><input id="li_p" type="password" name="password" data-fx="2"></div>
+<button type="submit">Sign in</button>
+</form></section>
+<section><h2>Shipping address</h2>
+<form data-fx-form="b" action="#" method="post">
+<div class="f"><label for="sh_n">Full name</label><input id="sh_n" name="ship_name" data-fx="3"></div>
+<div class="f"><label for="sh_s">Street address</label><input id="sh_s" name="ship_street" data-fx="4"></div>
+<div class="r"><div class="f"><label for="sh_c">City</label><input id="sh_c" name="ship_city" data-fx="5"></div>
+<div class="f"><label for="sh_st">State</label><select id="sh_st" name="ship_state" data-fx="6"><option value=""></option><option value="AZ">Arizona</option><option value="IL">Illinois</option><option value="MA">Massachusetts</option><option value="MN">Minnesota</option><option value="NC">North Carolina</option><option value="VT">Vermont</option></select></div>
+<div class="f"><label for="sh_z">ZIP</label><input id="sh_z" name="ship_zip" data-fx="7"></div></div>
+<div class="f"><label for="sh_p">Phone (for delivery questions)</label><input id="sh_p" type="tel" name="ship_phone" data-fx="8"></div>
+<button type="submit">Continue as guest</button>
+</form></section>
+</div>
+</body></html>

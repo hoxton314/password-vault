@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Poczta Bursztyn – załóż konto</title>
+<style>
+body{font-family:Roboto,Arial,sans-serif;background:#fff8ee;margin:0}
+.wrap{width:460px;margin:30px auto;background:#fff;border-radius:12px;padding:30px 32px;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+h1{font-size:24px;font-weight:400;margin:0 0 22px}
+.two{display:flex;gap:12px}
+.fld{position:relative;margin-bottom:20px;flex:1}
+.fld input{width:100%;box-sizing:border-box;height:50px;border:1px solid #9a9a9a;border-radius:4px;padding:16px 12px 4px;font-size:15px}
+.fld label{position:absolute;left:12px;top:15px;color:#666;font-size:15px;pointer-events:none;transition:all .15s;background:#fff;padding:0 3px}
+.fld input:focus+label,.fld input:not(:placeholder-shown)+label{top:-9px;font-size:12px;color:#c2780e}
+.suffix{position:absolute;right:12px;top:16px;color:#555;font-size:15px}
+.help{font-size:12px;color:#777;margin:-14px 0 16px}
+button{background:#c2780e;color:#fff;border:0;border-radius:4px;padding:11px 26px;font-size:15px}
+</style></head><body>
+<div class="wrap">
+<h1>Załóż konto w Poczcie Bursztyn</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="two">
+<div class="fld"><input id="i1" name="firstName" placeholder=" " data-fx="1"><label for="i1">Imię</label></div>
+<div class="fld"><input id="i2" name="lastName" placeholder=" " data-fx="2"><label for="i2">Nazwisko</label></div>
+</div>
+<div class="fld"><input id="i3" name="username" placeholder=" " style="padding-right:170px" data-fx="3"><label for="i3">Nazwa konta</label><span class="suffix">@poczta-bursztyn.pl</span></div>
+<div class="fld"><input id="i4" type="password" name="passwd" placeholder=" " autocomplete="new-password" data-fx="4"><label for="i4">Hasło</label></div>
+<div class="help">Co najmniej 12 znaków, w tym cyfra.</div>
+<div class="fld"><input id="i5" type="password" name="passwd2" placeholder=" " autocomplete="new-password" data-fx="5"><label for="i5">Powtórz hasło</label></div>
+<div class="fld"><input id="i6" type="tel" name="recovery" placeholder=" " data-fx="6"><label for="i6">Numer telefonu do odzyskiwania konta</label></div>
+<input type="text" name="hp_field" tabindex="-1" autocomplete="off" style="display:none" data-fx="7">
+<button type="submit">Załóż konto</button>
+</form>
+</div>
+</body></html>

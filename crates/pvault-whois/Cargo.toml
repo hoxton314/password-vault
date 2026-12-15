@@ -1,0 +1,32 @@
+[package]
+name = "pvault-whois"
+description = "Host-side whois shim: answers one question (who is tailnet IP X?) for pvault-server."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# api.md §1.1, research/tailscale-gate.md §2(b): a small static-user service on the host. Only HTTP/1.1
+# over unix sockets (hyper, no TLS, no TCP), JSON, and the few syscalls rustix wraps.
+[features]
+default = []
+# A fake tailscaled LocalAPI for tests of this crate and of pvault-server; never in a release build.
+test-support = []
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "net", "time", "macros", "signal", "io-util"] }
+hyper = { workspace = true, features = ["http1", "server", "client"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http-body-util.workspace = true
+bytes.workspace = true
+serde = { workspace = true }
+serde_json.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+pvault-whois = { path = ".", features = ["test-support"] }
+tempfile.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

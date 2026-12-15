@@ -1,0 +1,34 @@
+{
+  "lang": "pl",
+  "description": "Phone top-up paid by BLIK (intent other: no visible card field): phone, amount select, a 6-digit 'Kod BLIK' (not a card or login code); the card fields are display:none (BLIK chosen).",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Numer telefonu",
+      "id": "phone",
+      "id_accept": [
+        "none"
+      ]
+    },
+    "2": {
+      "type": "other",
+      "label": "Kwota"
+    },
+    "3": {
+      "type": "other",
+      "label": "Kod BLIK"
+    },
+    "4": {
+      "type": "hidden"
+    },
+    "5": {
+      "type": "hidden"
+    },
+    "6": {
+      "type": "hidden"
+    }
+  },
+  "forms": {
+    "a": "other"
+  }
+}

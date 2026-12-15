@@ -1,0 +1,119 @@
+[package]
+name = "pvault-native"
+description = "Linux client plumbing shared by the daemon, CLI and desktop: HTTPS transport, IPC, paths."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["ipc", "transport"]
+# The daemon protocol and its async client. Light: the desktop app needs only this.
+ipc = ["dep:tokio", "dep:ciborium", "tokio/net", "tokio/io-util", "tokio/sync", "tokio/rt", "tokio/time", "tokio/macros"]
+# HTTPS to the server (hyper + rustls) and the unix-socket dev transport.
+transport = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:http", "dep:tower-service", "tokio/net", "tokio/time", "tokio/rt"]
+# The paste socket (`GET /v1/ws`, D72) over the transports above: tokio-tungstenite's handshake only.
+ws = ["transport", "dep:tokio-tungstenite", "dep:futures-sink", "dep:futures-core", "tokio/io-util"]
+# Accept the development `unix:` server in `config.toml` in a release build (debug builds always do).
+# Never for the binaries installed on the desktop: `scripts/install-desktop-remote.sh` doesn't set it (P3A-1).
+dev-server = []
+# `clipboard`: wl-copy / wl-paste with the fingerprint-checked clear (CLI, picker, daemon).
+clipboard = ["dep:sha2"]
+# Raw CTAP2 to YubiKeys through libfido2 (client-platforms OPEN B-3). Needs the system libfido2
+# (libfido2-dev + libclang-dev to build, libfido2.so.1 at run time).
+ctap = ["dep:fido2-rs", "dep:ciborium", "dep:serde_json", "dep:sha2"]
+# TPM 2.0 device keys and quick unlock (crypto §8.1, §8.3). Needs the system tpm2-tss (libtss2-dev
+# to build, libtss2-esys + libtss2-tctildr + a TCTI at run time).
+tpm = ["dep:tss-esapi", "dep:p256", "dep:sha2", "dep:x509-cert"]
+
+[dependencies]
+pvault-core.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+toml.workspace = true
+serde.workspace = true
+tokio = { workspace = true, optional = true }
+ciborium = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true, features = ["http1", "client"] }
+hyper-util = { workspace = true, optional = true, features = ["tokio", "client-legacy", "http1"] }
+hyper-rustls = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+tower-service = { workspace = true, optional = true }
+tss-esapi = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+fido2-rs = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
+futures-sink = { workspace = true, optional = true }
+futures-core = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+x509-cert = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["stdio"] }
+
+# Windows (Phase 9): named-pipe IPC, paths, the Tailscale source bind. All Win32 calls live there.
+[target.'cfg(windows)'.dependencies]
+pvault-win = { path = "../pvault-win" }
+
+[dev-dependencies]
+pvault-server = { path = "../pvault-server", features = ["test-support"] }
+pvault-whois = { path = "../pvault-whois" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "io-std", "io-util"] }
+axum = { workspace = true, features = ["tokio", "http1"] }
+tempfile.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+rustls.workspace = true
+x509-cert.workspace = true
+p256 = { workspace = true, features = ["pkcs8"] }
+# The extension e2e harness (examples/ext-harness.rs) and its synthetic authenticator.
+ciborium.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"
+
+[[example]]
+name = "ipc-status"
+required-features = ["ipc"]
+
+[[test]]
+name = "unix_transport"
+required-features = ["transport"]
+
+[[test]]
+name = "tpm"
+required-features = ["tpm"]
+
+[[example]]
+name = "tpm-check"
+required-features = ["tpm"]
+
+# The extension e2e harness (Phase 4): test only, uses the test-support server.
+[[example]]
+name = "ext-harness"
+required-features = ["transport"]
+
+[[test]]
+name = "ext_harness"
+required-features = ["transport"]
+
+[[test]]
+name = "signed_key_list"
+required-features = ["transport"]
+
+# The /ceremony page e2e harness (web/ceremony/e2e/): test only, uses the test-support server.
+[[example]]
+name = "ceremony-harness"
+required-features = ["transport"]
+
+# The web viewer e2e harness (Phase 5, web/): test only, uses the test-support server.
+[[example]]
+name = "web-harness"
+required-features = ["transport"]
+
+[[test]]
+name = "web_harness"
+required-features = ["transport"]

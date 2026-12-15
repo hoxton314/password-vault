@@ -1,0 +1,154 @@
+# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
+# on GitHub yet; expect to adjust it on the first run.
+#
+# Web viewer gate (web/viewer/README.md, D38, api.md §4.16): TypeScript lint + unit tests, the WASM
+# core built twice in two directories (web/viewer/build-wasm.sh, path-remapped, no wasm-opt) and the
+# page built twice from clean in two directories and compared (reproducible output, threat-model.md TM-R43), the server's
+# static-route test on the built page (misc_static.rs, `serves_the_built_viewer_page`), and the
+# Playwright e2e test (web-harness: a real pvault-server serving the page with a seeded synthetic
+# account, Debian's Chromium with a CDP virtual authenticator). Runs on a GitHub-hosted
+# Linux runner, inside the pinned container; uses no secrets, so it is safe on pull requests.
+#
+# Pinned like ceremony.yml (same image digest, same action SHA; keep them in step, and with the `NODE`
+# pin in deploy/Containerfile): npm `ci --ignore-scripts` installs exactly web/viewer/package-lock.json,
+# checks every tarball against its SHA-512 `integrity` and runs no install script; Chromium comes from
+# Debian (apt, signature-checked); the Rust toolchain from rust-toolchain.toml (install-rust.sh),
+# wasm-bindgen-cli at the exact version in Cargo.lock (`cargo install --locked`). No Actions cache at
+# all (TM-R30, DC-24).
+
+name: viewer
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The deployment profile (docs/SELF-HOSTING.md): GitHub Actions repository *variables* (not secrets: the
+  # values aren't secret). Unset = the placeholder profile, which builds and tests but reaches no server.
+  PVAULT_SERVER_HOST: ${{ vars.PVAULT_SERVER_HOST }}
+  PVAULT_SERVER_IPV4: ${{ vars.PVAULT_SERVER_IPV4 }}
+  PVAULT_SERVER_IPV6: ${{ vars.PVAULT_SERVER_IPV6 }}
+  PVAULT_APP_ID: ${{ vars.PVAULT_APP_ID }}
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: lint, unit tests, reproducible build
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: npm ci
+        working-directory: web/viewer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: lint (tsc)
+        working-directory: web/viewer
+        run: npm run lint
+
+      - name: unit tests
+        working-directory: web/viewer
+        run: npm run test:unit
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      - name: Build the WASM core
+        run: web/viewer/build-wasm.sh
+
+      # The WASM again from a copy of the checkout at another path with another target dir: the
+      # remapped paths must make it byte-identical (what the image's `wasm` stage relies on).
+      - name: WASM core twice (two directories), compare
+        run: |
+          tmp=$(mktemp -d)
+          tar --exclude=./target --exclude=./web/viewer/node_modules --exclude=./web/viewer/wasm -cf - . | tar -xf - -C "$tmp"
+          (cd "$tmp" && CARGO_TARGET_DIR="$tmp/other-target" sh web/viewer/build-wasm.sh "$tmp/wasm2")
+          cmp web/viewer/wasm/pvault_wasm_bg.wasm "$tmp/wasm2/pvault_wasm_bg.wasm"
+          cmp web/viewer/wasm/pvault_wasm.js "$tmp/wasm2/pvault_wasm.js"
+
+      # Two builds from clean, the second from a copy of the checkout at another path, must give
+      # byte-identical trees (the WASM is the same input to both). The hashes are logged so an
+      # image's /usr/share/pvault/web can be compared with this run.
+      - name: Build twice (two directories), compare
+        working-directory: web/viewer
+        run: |
+          tree_hash() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+          tmp=$(mktemp -d)
+          node build.mjs --out "$tmp/one"
+          ws=$(cd ../.. && pwd)
+          mkdir -p "$tmp/second"
+          (cd "$ws" && tar --exclude=./target --exclude=./web/viewer/node_modules --exclude=./web/viewer/dist --exclude=./web/viewer/wasm -cf - Cargo.toml web/viewer web/shared crates/pvault-ui/fonts) | tar -xf - -C "$tmp/second"
+          (cd "$tmp/second/web/viewer" && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs --wasm "$ws/web/viewer/wasm" --out "$tmp/two")
+          tree_hash "$tmp/one" > "$tmp/one.sha256"
+          tree_hash "$tmp/two" > "$tmp/two.sha256"
+          cat "$tmp/one.sha256"
+          diff -u "$tmp/one.sha256" "$tmp/two.sha256"
+          # The viewer is `/`; no manifest (TM-R7: the owner signs it).
+          test -e "$tmp/one/index.html" && test ! -e "$tmp/one/bundle-manifest.json"
+
+  e2e:
+    name: server static test + e2e (Playwright, Debian Chromium, real server)
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      - name: Install Chromium
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium
+          chromium --version
+
+      - name: Build the WASM core
+        run: web/viewer/build-wasm.sh
+
+      - name: npm ci
+        working-directory: web/viewer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build the page
+        working-directory: web/viewer
+        run: npm run build
+
+      - name: Server serves the built page (CSP, assets, SRI, WASM)
+        env:
+          PVAULT_VIEWER_DIST_REQUIRED: "1"
+        run: cargo test -p pvault-server --test misc_static --locked serves_the_built_viewer_page
+
+      # The image merges /ceremony and the viewer into one static dir (deploy/Containerfile): shared
+      # files must be identical and both pages must still be served correctly from it.
+      - name: Build /ceremony
+        working-directory: web/ceremony
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+
+      - name: Server serves both pages from one merged dir
+        env:
+          PVAULT_VIEWER_DIST_REQUIRED: "1"
+          PVAULT_CEREMONY_DIST_REQUIRED: "1"
+        run: cargo test -p pvault-server --test misc_static --locked serves_both_pages_from_one_merged_dir
+
+      # Test only: the dev server with the fake gate and a synthetic account (test-support is a
+      # dev-dependency of pvault-native; ci.yml checks it never reaches a normal edge).
+      - name: Build web-harness
+        run: cargo build -p pvault-native --example web-harness --features transport --locked
+
+      # Playwright adds --headless and --no-sandbox (root in the container); support.ts adds
+      # --disable-dev-shm-usage and --disable-gpu for a system Chromium.
+      - name: e2e
+        working-directory: web/viewer
+        env:
+          PVAULT_CHROMIUM: /usr/bin/chromium
+          PVAULT_WEB_HARNESS: ${{ github.workspace }}/target/debug/examples/web-harness
+        run: npm run test:e2e

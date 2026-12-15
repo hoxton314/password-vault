@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Log in - QuickRide</title>
+<style>
+body{font-family:Helvetica,Arial,sans-serif;background:#fff;margin:0}
+.c{width:360px;margin:60px auto}
+h1{font-size:26px}
+.lbl{font-size:14px;font-weight:bold;margin:16px 0 6px}
+.phone{display:flex;gap:8px}
+.phone select{width:90px;padding:10px;border:1px solid #ccc;background:#f3f3f3}
+.phone input{flex:1}
+input{width:100%;box-sizing:border-box;padding:11px;border:1px solid #ccc;background:#f3f3f3;font-size:16px}
+button{width:100%;padding:12px;margin-top:12px;background:#000;color:#fff;border:0;font-size:15px}
+.step2{border-top:1px solid #eee;margin-top:26px;padding-top:6px}
+</style></head><body>
+<div class="c">
+<h1>What's your phone number?</h1>
+<form action="#" method="post" data-fx-form="a">
+<div class="phone"><select name="cc" aria-label="Country code" data-fx="1"><option>+1</option><option>+44</option></select><input name="mobile" type="tel" placeholder="Mobile number" autocomplete="tel-national" data-fx="2"></div>
+<button type="submit">Continue</button>
+</form>
+<div class="step2">
+<form action="#" method="post" data-fx-form="b">
+<div class="lbl">Verification code</div>
+<div style="font-size:13px;color:#555;margin-bottom:8px">Sent to +1 555 0100. <a href="#">Resend</a></div>
+<input name="code" inputmode="numeric" maxlength="4" autocomplete="one-time-code" data-fx="3">
+<button type="submit">Verify</button>
+</form>
+</div>
+</div>
+</body></html>

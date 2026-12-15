@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Bank multi-step login, page 2: identifier shown only as text (plus a hidden input carrying it), one password field, and a captcha text box 'Przepisz kod z obrazka' that must not be taken for a username.",
+  "fields": {
+    "1": { "type": "current_password", "label": "Hasło" },
+    "2": { "type": "other", "label": "Przepisz kod z obrazka" },
+    "3": { "type": "hidden" }
+  },
+  "forms": { "a": "login" }
+}

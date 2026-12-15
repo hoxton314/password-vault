@@ -1,0 +1,78 @@
+{
+  "generator": "tests/vectors/gen/stepup_vectors.py",
+  "spec": "crypto.md \u00a78.2 (derived step-up challenge)",
+  "challenges": [
+    {
+      "name": "key_remove with a credential id",
+      "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "purpose": "key_remove",
+      "target": "c1c2c3",
+      "account_id": "11111111111111111111111111111111",
+      "device_id": "22222222222222222222222222222222",
+      "challenge": "dd2eb69c5ca6169ccb6c437b7b1bbcf3601d4d1a26eb22c08d1c12d7b7c57dbb"
+    },
+    {
+      "name": "policy without a target",
+      "nonce": "abababababababababababababababababababababababababababababababab",
+      "purpose": "policy",
+      "target": "",
+      "account_id": "11111111111111111111111111111111",
+      "device_id": "22222222222222222222222222222222",
+      "challenge": "1b8f43057efb5f0af36eb35636aa27a13b40d091e83cd6d9824f2b280c110ec3"
+    },
+    {
+      "name": "revoke a device",
+      "nonce": "0505050505050505050505050505050505050505050505050505050505050505",
+      "purpose": "revoke",
+      "target": "33333333333333333333333333333333",
+      "account_id": "11111111111111111111111111111111",
+      "device_id": "22222222222222222222222222222222",
+      "challenge": "89d79e165819eb0e463b8c6b7221e1649ebd344155089cfb90399b0128bdbaf1"
+    }
+  ],
+  "assertion": {
+    "public_key": "04bd7c73b88b2e9b4ceda62022b2da8be13193a5b56edc26e7df7842e24cd0b5eb0605ada7bda83ac6a2b80d7e314040fa47ff16b83bac85cedb014451bb7ce71a",
+    "rp_id": "vault.example.com",
+    "case": 0,
+    "authenticator_data": "4099be96206465d518e5a235679fd7d91cf625f03f5c12b17e3f85cb654cc4010500000007",
+    "client_data_json": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a22335336326e46796d46707a4c62454e37657875383832416454526f6d36794c416a52775331376646666273222c226f726967696e223a2268747470733a2f2f7661756c742e6578616d706c652e636f6d227d",
+    "signature": "304502202cfb9321756a31757e4da007bc18dd2867959b1b4919d6370aa05af90132449f022100baee388fd56d6bc4f9e11c9777bb73fd34e4e530ef2d6dc4c6df9825d126ae3e",
+    "fail": [
+      {
+        "why": "another purpose",
+        "purpose": "policy"
+      },
+      {
+        "why": "another target",
+        "target": "c1c2c4"
+      },
+      {
+        "why": "another device",
+        "device_id": "33333333333333333333333333333333"
+      },
+      {
+        "why": "another nonce",
+        "nonce": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "why": "a create ceremony",
+        "client_data_json": "7b2274797065223a22776562617574686e2e637265617465222c226368616c6c656e6765223a22335336326e46796d46707a4c62454e37657875383832416454526f6d36794c416a52775331376646666273222c226f726967696e223a2268747470733a2f2f7661756c742e6578616d706c652e636f6d227d",
+        "signature": "3045022100d3fd621220abf1f851ad50bf2e3a9e1cd38201d28e531e50f802edb2a56aaecb022055fd5a69d680a1569548ae1213b813f7bb3a6e2a06730b451a5b3d88611729f1"
+      },
+      {
+        "why": "no user presence",
+        "authenticator_data": "4099be96206465d518e5a235679fd7d91cf625f03f5c12b17e3f85cb654cc4010400000007",
+        "signature": "3045022100f2b5c0e20e4a8f0f8eee6ef7cdd7cad954d3b57826b8a81094ac3bee7cc3b5d3022042b6a61ca8fa6e47a3fc824f86f76bcabc918af55fe8db1f699720f8055f4e0c"
+      },
+      {
+        "why": "another rp",
+        "authenticator_data": "9c180de0cd699ee78897c47cfdb3e7ee1d75906e31b7746a4747dea5369098370500000007",
+        "signature": "304402205928b004421634902cc2753efb30458b79edc412c8f25663abd09e83c7f2384f0220525b2c0eac7fa0d71cf8c6ffccf14eadaf830bd2493eda45b0b00801e8dab1c3"
+      },
+      {
+        "why": "a tampered signature",
+        "signature": "304502202cfb9321756a31757e4da007bc18dd2867959b1b4919d6370aa05af90132449f022100baee388fd56d6bc4f9e11c9777bb73fd34e4e530ef2d6dc4c6df9825d126ae00"
+      }
+    ]
+  }
+}

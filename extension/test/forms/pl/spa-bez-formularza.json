@@ -1,0 +1,9 @@
+{
+  "lang": "pl",
+  "description": "SPA login with no <form>, no names, hashed ids/classes; captions are divs above the inputs and the submit is a div role=button 'Zaloguj się'.",
+  "fields": {
+    "1": { "type": "username", "label": "Login" },
+    "2": { "type": "current_password", "label": "Hasło" }
+  },
+  "forms": { "document": "login" }
+}

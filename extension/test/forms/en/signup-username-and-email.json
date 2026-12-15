@@ -1,0 +1,16 @@
+{
+  "lang": "en",
+  "description": "Forum registration with both a username (the login identifier) and e-mail + confirm e-mail, password + confirm, three date-of-birth selects and an anti-bot text question",
+  "fields": {
+    "1": { "type": "username", "label": "Username" },
+    "2": { "type": "other", "label": "Email address", "accept": ["username"], "id": "email" },
+    "3": { "type": "other", "label": "Confirm email", "id": "email" },
+    "4": { "type": "new_password", "label": "Password" },
+    "5": { "type": "confirm_password", "label": "Confirm password" },
+    "6": { "type": "other", "label": "Date of birth", "id": "birth_month" },
+    "7": { "type": "other", "label": "Date of birth", "id": "birth_day" },
+    "8": { "type": "other", "label": "Date of birth", "id": "birth_year" },
+    "9": { "type": "other", "label": "Type the word \"anvil\"" }
+  },
+  "forms": { "a": "signup" }
+}

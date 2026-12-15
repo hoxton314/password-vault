@@ -1,0 +1,22 @@
+# Password Vault daemon: a systemd *user* unit. Install to ~/.config/systemd/user/, then
+# `systemctl --user daemon-reload && systemctl --user enable --now pvault-daemon`.
+[Unit]
+Description=Password Vault daemon (session, IPC, Secret Service, ssh-agent)
+After=default.target
+
+[Service]
+Type=simple
+# The root-owned prefix scripts/install-desktop-root.sh installs (audit run 1): the daemon starts
+# its window, panel and overlay only from root-owned binaries next to its own.
+ExecStart=/opt/pvault/bin/pvault-daemon
+Restart=on-failure
+RestartSec=2
+# tpm2-tss logs to stderr by default (and can log command parameters); keep it quiet.
+Environment=TSS2_LOG=all+NONE
+# The process holds keys: no core dumps, no privilege gain (the daemon also hardens itself).
+LimitCORE=0
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

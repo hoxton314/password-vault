@@ -1,0 +1,19 @@
+{
+  "lang": "en",
+  "description": "Airline passenger form in a three-column grid: Title select and Nationality select (id none), given names, surname, birth date as three selects (Day/Month/Year), passport number, passport expiry type=date (id none), e-mail, and a country-code select + mobile number.",
+  "fields": {
+    "1": { "type": "other", "label": "Title" },
+    "2": { "type": "other", "label": "Given names", "id": "name_given" },
+    "3": { "type": "other", "label": "Surname", "id": "name_family" },
+    "4": { "type": "other", "label": "Day", "id": "birth_day" },
+    "5": { "type": "other", "label": "Month", "id": "birth_month" },
+    "6": { "type": "other", "label": "Year", "id": "birth_year" },
+    "7": { "type": "other", "label": "Nationality" },
+    "8": { "type": "other", "label": "Passport number", "id": "passport_no" },
+    "9": { "type": "other", "label": "Passport expiry date" },
+    "10": { "type": "other", "label": "Email", "id": "email" },
+    "11": { "type": "other", "label": "Country code", "id": "phone_cc" },
+    "12": { "type": "other", "label": "Mobile number", "id": "phone_national" }
+  },
+  "forms": { "a": "address" }
+}

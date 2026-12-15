@@ -1,0 +1,15 @@
+name,url,username,password,note
+login.example.com,https://login.example.com/,alice@example.com,fake-Pass-1!,
+shop.example.org,https://shop.example.org/signin,bob,"fa,ke""""pw-2","line one
+line ""two"", with comma"
+Zażółć Bank ✓,https://bank.example.com/,użytkownik,fake-hasło-ąę-3,notatka: źdźbło 日本
+wifi.example.net,https://wifi.example.net/,,fake-pw-4,
+passkey.example.com,https://passkey.example.com/,carol,,
+Example App,android://ZmFrZS1jZXJ0LWhhc2gtZm9yLXRlc3RzLW9ubHktbm90LXJlYWwtYXQtYWxsLTEyMzQ1Ng==@com.example.app/,dave,fake-pw-5,
+,,erin,fake-pw-6,
+Files,ftp://files.example.com/,frank,fake-pw-7,
+login.example.com,https://login.example.com/,alice@example.com,fake-Pass-1!,
+www.example.com,https://www.example.com/,Alice@Example.com,fake-Pass-1!,from www
+login.example.com,https://login.example.com/account,ALICE@example.com ,fake-Different-8,
+other.example.net,https://other.example.net/,alice@example.com,fake-Pass-1!,
+no-url titled,,gina,fake-pw-9,

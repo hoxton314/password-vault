@@ -1,0 +1,18 @@
+{
+  "lang": "pl",
+  "description": "Package-holiday traveller form in a two-column grid, captions are divs above: honorific select and citizenship select (id none), names, birth date as three selects (day/month/year with aria-labels), passport number, country-of-residence select (country), e-mail and phone.",
+  "fields": {
+    "1": { "type": "other", "label": "Tytuł" },
+    "7": { "type": "other", "label": "Obywatelstwo" },
+    "2": { "type": "other", "label": "Imię (jak w paszporcie)", "id": "name_given" },
+    "3": { "type": "other", "label": "Nazwisko (jak w paszporcie)", "id": "name_family" },
+    "4": { "type": "other", "label": "Dzień", "id": "birth_day" },
+    "5": { "type": "other", "label": "Miesiąc", "id": "birth_month" },
+    "6": { "type": "other", "label": "Rok", "id": "birth_year" },
+    "8": { "type": "other", "label": "Numer paszportu", "id": "passport_no" },
+    "9": { "type": "other", "label": "Kraj zamieszkania", "id": "country" },
+    "10": { "type": "other", "label": "E-mail do potwierdzenia rezerwacji", "id": "email" },
+    "11": { "type": "other", "label": "Telefon kontaktowy", "id": "phone" }
+  },
+  "forms": { "a": "address" }
+}

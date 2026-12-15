@@ -1,0 +1,1795 @@
+{
+  "construction": "device",
+  "spec": "crypto.md §8",
+  "version": 1,
+  "source": "tests/vectors/gen/device_vectors.py (pyca/cryptography Ed25519 + ECDSA P-256 RFC 6979, PyNaCl XChaCha20-Poly1305)",
+  "vectors": [
+    {
+      "name": "login login ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "login",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000101b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "error": null
+    },
+    {
+      "name": "login login p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "login",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000201b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "signature": "5327ef83453e04a6426b6277452fd0df11aefac3e7895fd18867c9b2dcda45f4283932cef22453fb3717eddf184d3458f126bcfe88c0b12a3bfff0b86adcdc50"
+      },
+      "error": null
+    },
+    {
+      "name": "login unlock ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e0001029bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "cf793eb839bf6d843418cc601b910afe589a8d834fa39336a195d55b033aea05ae6043e8dd0aba7f56f7e344a6b907e50d12e84c72e25294f45e7388bef1ff0d"
+      },
+      "error": null
+    },
+    {
+      "name": "login unlock p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e0002029bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "ea9c97b53e9c19e2c8691b1901b96b4eeac60f1d9038523d028e22557d2f54c76212793785d339eb32dad134755fe1502f7a4eaecc964865c5d89ca63c34f30a"
+      },
+      "error": null
+    },
+    {
+      "name": "login refresh ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "refresh",
+        "challenge": "f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053d",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000103f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053deca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "6ddae2a79d86e3f66a29ad980ed4117fa1ec536759b2dc013c977a3fc50106168a0464b50ad09ff2a3969c12624760950e15b6b059f37c24b928cb944be9aa03"
+      },
+      "error": null
+    },
+    {
+      "name": "login refresh p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "refresh",
+        "challenge": "f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053d",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000203f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053deca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "265aa2cdcdc6d95e210db184770eef14a53382a4efada0dcfcb87bbebd4ced685791bda1c895c9ea23c2c75dbd112bcd80f52bc0ca5622470ba542b990c54142"
+      },
+      "error": null
+    },
+    {
+      "name": "login enrol ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "enrol",
+        "challenge": "e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000104e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "0c4df0558c643b59960b3ce4a1684f29e00573ac1dbb8e1f352ec9163415afea449ee10e1c192f3f35414672116f241404f209235888d47cce4de6cd67108609"
+      },
+      "error": null
+    },
+    {
+      "name": "login enrol p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "enrol",
+        "challenge": "e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000204e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000000000000000000000000000000000000000000000000000000000000",
+        "signature": "b75a5033ebe7365ade45838385c4c07894f76d5845cc8bc98614b9e31ea93dd949e18c4bcc7ab0636bd9bc7bc9af96fdf6841e4d25eb6f86418f33900bcd10ca"
+      },
+      "error": null
+    },
+    {
+      "name": "login signup ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "signup",
+        "challenge": "7035e48a8c6d686fd806d6633c4eeac49a53e623a01ffda4af5b53b9a88b3999",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e0001057035e48a8c6d686fd806d6633c4eeac49a53e623a01ffda4af5b53b9a88b3999eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "c581e49f0ddf71345090a51b3a6e6864d911ca846f739805ccfb7642ff57d7180b4ea07284ec7f1a3fc9a14e4c6561c53c53a363bb463a95ec2e06e1085cce08"
+      },
+      "error": null
+    },
+    {
+      "name": "login signup p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "signup",
+        "challenge": "7035e48a8c6d686fd806d6633c4eeac49a53e623a01ffda4af5b53b9a88b3999",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e0002057035e48a8c6d686fd806d6633c4eeac49a53e623a01ffda4af5b53b9a88b3999eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "signature": "8dbe2b3b7e0d3dda1b2f403759039a1f53437c05f0c64928fb69326bc935b673589f1d0669cf1a6d217cabeff22934853db0accea8eb630b5af76a5ffedd21db"
+      },
+      "error": null
+    },
+    {
+      "name": "login recover ed25519",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "recover",
+        "challenge": "b3c9b113f3ccf9f8154fe0a8c121e7e8e9b63820621253cdab848bd232a13ae0",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000106b3c9b113f3ccf9f8154fe0a8c121e7e8e9b63820621253cdab848bd232a13ae0eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "2feef6ced854ca5ed0788bea5f7db389e9ce717a3e5846b05df705fd6ab6b872fa38ed1589110d3ecfe9faa3a5040c9d39cbfea1c62878bc275c11dd9beb710a"
+      },
+      "error": null
+    },
+    {
+      "name": "login recover p256",
+      "comment": "P-256 signature: OpenSSL RFC 6979, DER converted to P1363 and low-S",
+      "inputs": {
+        "kind": "device-login",
+        "purpose": "recover",
+        "challenge": "b3c9b113f3ccf9f8154fe0a8c121e7e8e9b63820621253cdab848bd232a13ae0",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "auth_key_hash": "a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "message": "707661756c742f76312f6465766963652d6c6f67696e000206b3c9b113f3ccf9f8154fe0a8c121e7e8e9b63820621253cdab848bd232a13ae0eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8a5449d951492a798da07d93d4d8f993aa25cd2308f72f917eaa83cbdaf87b0c7",
+        "signature": "2c577b29e9c8e9e8460b08b68d556d262843cf8ca2a25333711a11996098f2e11e2915a3189ddb216c1aec60d68acc505d18636209fa86803e5fb74ab15d6180"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x01 revoke ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "d3bf5b877a98a7984ffbeaa8bd833cce217a750ace89c6c4b4b4ce113cd409de",
+        "message": "707661756c742f76312f6465766963652d6f7000010118902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cabeca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000100627188b38bfc9c90676e76f54632a04d3bf5b877a98a7984ffbeaa8bd833cce217a750ace89c6c4b4b4ce113cd409de",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x01 revoke p256",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "d3bf5b877a98a7984ffbeaa8bd833cce217a750ace89c6c4b4b4ce113cd409de",
+        "message": "707661756c742f76312f6465766963652d6f7000020118902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cabeca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000100627188b38bfc9c90676e76f54632a04d3bf5b877a98a7984ffbeaa8bd833cce217a750ace89c6c4b4b4ce113cd409de",
+        "signature": "f65e565980f99efa58245aa8b6dff89d00b3b345c616d0d44df94a37eb2dcda8354ad3a2d027ad9739cf1eef741ac09c170a0b29c5b6d4c042abe628a3982dff"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x02 security-keys begin ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 2,
+        "challenge": "670ed9de68b781b663d09a41192c56ee73a9317b7db49a49ed365ecfc33cc9e3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b65797320626567696e222c226e223a327d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "b08800a50c76f840f6daba1ddbfdfb29eba6c5f3f23af04bdf01a9d2ecfca863",
+        "message": "707661756c742f76312f6465766963652d6f70000102670ed9de68b781b663d09a41192c56ee73a9317b7db49a49ed365ecfc33cc9e3eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000000b08800a50c76f840f6daba1ddbfdfb29eba6c5f3f23af04bdf01a9d2ecfca863",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "e4e70f160b62d3308acbfaa360109c958b83b7e3885eb578981fbbd8f4a2fac31bc5327c8d4a33b852893aa60a56fef6ce76d9b8e44d09ed62db4c395ae60d0d"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x03 security-keys finish ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 3,
+        "challenge": "0041fb6d6058ef6ea0048f039013ec73838cfa0eb8c0efd40f2ffb45c3ae4ae5",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b6579732066696e697368222c226e223a337d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "a243ca100b35fa9161a66ce4c041f9ade2d9579b0239f80447a509732a0d44ab",
+        "message": "707661756c742f76312f6465766963652d6f700001030041fb6d6058ef6ea0048f039013ec73838cfa0eb8c0efd40f2ffb45c3ae4ae5eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000000a243ca100b35fa9161a66ce4c041f9ade2d9579b0239f80447a509732a0d44ab",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "fed781ed83793720ad6d3e9439d968695d88a0fcda4b891e8ec6cd882ce557f7fcc1ec2b7c690c16a4c3781f2d7edab2e55751f0e749156479b2b8d943d2a20c"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x04 security-keys delete ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 4,
+        "challenge": "9d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bd",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "7d8520a9b31ae6660b734c3562af7b3b6d3993bd207c744e0058e68ba37e963807ace321bf9ff6620abe6c6e68eeb3d8",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b6579732064656c657465222c226e223a347d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "6b852296bc58e641ca5a36c41cb7bc8486ef6d1ff6a0bded8998bb546b0e3eea",
+        "message": "707661756c742f76312f6465766963652d6f700001049d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bdeca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000307d8520a9b31ae6660b734c3562af7b3b6d3993bd207c744e0058e68ba37e963807ace321bf9ff6620abe6c6e68eeb3d86b852296bc58e641ca5a36c41cb7bc8486ef6d1ff6a0bded8998bb546b0e3eea",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "db5c92217d6356467574c339541937464a86f4732cb29671a306a27caca5b19551a1079c3bd1d4aa719c6f37d27eeb8f259b0de5ab67f8393307b940ac56fb05"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x04 security-keys delete p256",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 4,
+        "challenge": "9d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bd",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "7d8520a9b31ae6660b734c3562af7b3b6d3993bd207c744e0058e68ba37e963807ace321bf9ff6620abe6c6e68eeb3d8",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b6579732064656c657465222c226e223a347d",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "6b852296bc58e641ca5a36c41cb7bc8486ef6d1ff6a0bded8998bb546b0e3eea",
+        "message": "707661756c742f76312f6465766963652d6f700002049d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bdeca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000307d8520a9b31ae6660b734c3562af7b3b6d3993bd207c744e0058e68ba37e963807ace321bf9ff6620abe6c6e68eeb3d86b852296bc58e641ca5a36c41cb7bc8486ef6d1ff6a0bded8998bb546b0e3eea",
+        "signature": "c5136756e24b1137cfbbf1cbbc11672679a5a5ca5e1746dc75921a1a825176a60b654675c4db7eeeda85234fcc28b036bb5e2a0f82641cb1011af26d92fd23fb"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x05 account password ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 5,
+        "challenge": "dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195f",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e742070617373776f7264222c226e223a357d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "7ad72764b95613a54cc5297e1c1aded82182c662f6b2b5963ae0258ec7a24a3a",
+        "message": "707661756c742f76312f6465766963652d6f70000105dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195feca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000007ad72764b95613a54cc5297e1c1aded82182c662f6b2b5963ae0258ec7a24a3a",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "34fcc8f63d79489b03cadbcbde28b1f4b0fc7d25187369071e1231a3985f75425f35204e5696a3c158848ceb94d62028bdbae62f7aca330fcb5a4857c1724e08"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x05 account password p256",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 5,
+        "challenge": "dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195f",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e742070617373776f7264222c226e223a357d",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "7ad72764b95613a54cc5297e1c1aded82182c662f6b2b5963ae0258ec7a24a3a",
+        "message": "707661756c742f76312f6465766963652d6f70000205dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195feca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000007ad72764b95613a54cc5297e1c1aded82182c662f6b2b5963ae0258ec7a24a3a",
+        "signature": "a3995a0b8e7192c8911ddc6e4ddc8a9e7fa58a80800c295cdd913d5f9ea2a44e03aac91f4e8bd346f9006538b87fbdc8dcfb465c1c00bc3203fbe568b3ca475e"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x06 account recovery-kit ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 6,
+        "challenge": "813fd86d4eb7186a35d321d793fd846bffd10929cd2b8af90b7ac463d85674a0",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e74207265636f766572792d6b6974222c226e223a367d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "59e7974d9ff55d347d094b05865803fb12f243f43bc6b9da160d6b1582b82808",
+        "message": "707661756c742f76312f6465766963652d6f70000106813fd86d4eb7186a35d321d793fd846bffd10929cd2b8af90b7ac463d85674a0eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000059e7974d9ff55d347d094b05865803fb12f243f43bc6b9da160d6b1582b82808",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "49fd95498d653ad2fc53ae34e956e2353ba3d68e431ae6cf75c9ce718c5248c99bb04b10cdb08e651ea9b533265b947908ec598fa0af1c002b56e33477ad3309"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x07 account policy ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 7,
+        "challenge": "e1fd0aa9d0b93773560c717c05d232a26f87fde2f5eb8cadac8018d4f580fc7f",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e7420706f6c696379222c226e223a377d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "68e7c929b0489d4a519bd77a4f4222aa401f6244d336bb01a57f4814b709d0d8",
+        "message": "707661756c742f76312f6465766963652d6f70000107e1fd0aa9d0b93773560c717c05d232a26f87fde2f5eb8cadac8018d4f580fc7feca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000068e7c929b0489d4a519bd77a4f4222aa401f6244d336bb01a57f4814b709d0d8",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "90b5243f223ca83b601ef3bf164897d7109c27f74bac18e7cc8feb5839ab060cc33e2a33c947aed2bb0fba5e451c2b2e1c309700b7317169a63adf9840c91502"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x08 account commit ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 8,
+        "challenge": "665fa63e57de7c01e92fc9fbfc6f661d1945bc85b24139c513a56b01e8f9f918",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e7420636f6d6d6974222c226e223a387d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "f5b5daeff030b2ac4d5af05dce42a08f4f6209986b70dd73ac2bba66de1a9a55",
+        "message": "707661756c742f76312f6465766963652d6f70000108665fa63e57de7c01e92fc9fbfc6f661d1945bc85b24139c513a56b01e8f9f918eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000000f5b5daeff030b2ac4d5af05dce42a08f4f6209986b70dd73ac2bba66de1a9a55",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "84f4ee3471c601712d86d224648d90415e8c21fa9c323f3272f62c2845932e6264d6233df9f1692d54c8079abdf3445a0efc946f5bfa9c3f495e213af6bb4f0f"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x09 account rotate-keys ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 9,
+        "challenge": "748b801cbb133076ea794a18ee1c54d28ff60fde0422b8d3861e805a0a44d7ce",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e7420726f746174652d6b657973222c226e223a397d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "08523cca4f4d76ada7d17ed42196f6251e6544c9cd03aac9dd1c1cd6b4781bd6",
+        "message": "707661756c742f76312f6465766963652d6f70000109748b801cbb133076ea794a18ee1c54d28ff60fde0422b8d3861e805a0a44d7ceeca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000008523cca4f4d76ada7d17ed42196f6251e6544c9cd03aac9dd1c1cd6b4781bd6",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "c366d1c9b93801ae6a3b5c2ae1898a2b8b70ed839095b7f5f1e012065d07fd64d0a0437edce0991f37ba079247a0dbe41c1a7678276b836b8859d1191b55ee03"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0a recover cancel ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 10,
+        "challenge": "35ba77ac17dc7f3f0dfdf1a83419648f664cc4d29431f3b3072c9f1ec8537692",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "fd8da4d44d9d9fa4b504ad2124627213",
+        "body": "7b2273796e746865746963223a227265636f7665722063616e63656c222c226e223a31307d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "b3da7e81aa773a99c8c08210beb6883b68c89c3daf59eace3b00f1daa3f34235",
+        "message": "707661756c742f76312f6465766963652d6f7000010a35ba77ac17dc7f3f0dfdf1a83419648f664cc4d29431f3b3072c9f1ec8537692eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000010fd8da4d44d9d9fa4b504ad2124627213b3da7e81aa773a99c8c08210beb6883b68c89c3daf59eace3b00f1daa3f34235",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "f65e8a44d1ae592ef34e74e743600b308b1509a77d5459620fb3815696b58618ecc217c40c6e9cd4baed6822bd1e1c7fcfbc2f321d5709a50386d8566b907000"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0a recover cancel p256",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 10,
+        "challenge": "35ba77ac17dc7f3f0dfdf1a83419648f664cc4d29431f3b3072c9f1ec8537692",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "fd8da4d44d9d9fa4b504ad2124627213",
+        "body": "7b2273796e746865746963223a227265636f7665722063616e63656c222c226e223a31307d",
+        "sign_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "b3da7e81aa773a99c8c08210beb6883b68c89c3daf59eace3b00f1daa3f34235",
+        "message": "707661756c742f76312f6465766963652d6f7000020a35ba77ac17dc7f3f0dfdf1a83419648f664cc4d29431f3b3072c9f1ec8537692eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000010fd8da4d44d9d9fa4b504ad2124627213b3da7e81aa773a99c8c08210beb6883b68c89c3daf59eace3b00f1daa3f34235",
+        "signature": "46229538f3a90a345b28f505be9b139359516ffa3f6ac3e08f79f1bbbf924aa15e74bdd7f79306af7c1c3ba0f0e0a27d0e301dd875a3813cdc67add6b5b4b026"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0b device key ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 11,
+        "challenge": "9c8a66013fe2f61ba08c41b218ecf8b0c05ac7299aacc8a8360cdc901375f9f0",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "5083c69f9b5937c1b00711348601b5d8",
+        "body": "7b2273796e746865746963223a22646576696365206b6579222c226e223a31317d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "56b413b08d379d09772ce3788b9797721c5cb5f3b1d36005545ba68c6f953510",
+        "message": "707661756c742f76312f6465766963652d6f7000010b9c8a66013fe2f61ba08c41b218ecf8b0c05ac7299aacc8a8360cdc901375f9f0eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000105083c69f9b5937c1b00711348601b5d856b413b08d379d09772ce3788b9797721c5cb5f3b1d36005545ba68c6f953510",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "58b08a12e416707341c852ed80c6e8c3df77e8c9221bbf554550f59665e9d6a4d9f2bbc29be680e1cd89f33a721df719e13edad7d2bdcee6369d13334198d20e"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0c approval approve ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 12,
+        "challenge": "01773474614173f30bbaccbcd200f550752ccc858f8d00346526b7b2e41bf819",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b2273796e746865746963223a22617070726f76616c20617070726f7665222c226e223a31327d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "6d6d90ddefa732c526badac9d6d9a12c5f52d430e9e90fca835e1de715f78f41",
+        "message": "707661756c742f76312f6465766963652d6f7000010c01773474614173f30bbaccbcd200f550752ccc858f8d00346526b7b2e41bf819eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000109c4c6047ac18e831629af0a525c8d5756d6d90ddefa732c526badac9d6d9a12c5f52d430e9e90fca835e1de715f78f41",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "c0b06379e5d7f0fad25bf41cba7ba25fd4f91c68cdaf537e0b67bf63dfc38383a1b4e3118f802436d8de514ec8b1e8651652b6fef7fbdd954b6345e0f4799201"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0d action cancel ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 13,
+        "challenge": "cdde0641280f0259d8b77216c0fc6424c753366b6e1eb7b50e9d14479379fcb1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "f544939ff28cf66c2bb5fa38bedec17f",
+        "body": "7b2273796e746865746963223a22616374696f6e2063616e63656c222c226e223a31337d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "1f69178ba22c83f0a5c8e253a9ab5f162580566686c5b9e9583e1bedca0c6b80",
+        "message": "707661756c742f76312f6465766963652d6f7000010dcdde0641280f0259d8b77216c0fc6424c753366b6e1eb7b50e9d14479379fcb1eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d800000010f544939ff28cf66c2bb5fa38bedec17f1f69178ba22c83f0a5c8e253a9ab5f162580566686c5b9e9583e1bedca0c6b80",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "937a64567aaa2b627899b9be72a26eb843f93b9fa183641987fae74e8adc5aa08de689b06ca87db1f0c514c34400a363ee91b263db7b9044dda1f991772e3e0c"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0e approval deny ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 14,
+        "challenge": "c570eb59eaa107e10beb271b30b84bebcbd4644baf26adfdb96a1e03f285d094",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "9c4c6047ac18e831629af0a525c8d575",
+        "body": "7b2273796e746865746963223a22617070726f76616c2064656e79222c226e223a31347d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "6852bc5abbb6f1d08236654176b3a644e90f408787ff0f0676fb704f74098544",
+        "message": "707661756c742f76312f6465766963652d6f7000010ec570eb59eaa107e10beb271b30b84bebcbd4644baf26adfdb96a1e03f285d094eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000109c4c6047ac18e831629af0a525c8d5756852bc5abbb6f1d08236654176b3a644e90f408787ff0f0676fb704f74098544",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "3524051534e9544f5d23771f5a846fc8a30ea180c58ceacb7a001a63a9807b92c7e323d07ad6c1bec803975374b9d01c3c34037d21de0c1911eda32f06135d00"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x0f approval key ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 15,
+        "challenge": "8f0c9dc28fe4f6f70cf8e71bdee0f642e4ad0de2ef0c1bd35919590e435e9941",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "5083c69f9b5937c1b00711348601b5d8",
+        "body": "7b2273796e746865746963223a22617070726f76616c206b6579222c226e223a31357d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "2d1990373ae51ead762e4da204d9ad1e26fb76ce4a7ba4b1f6cbef2f953b8959",
+        "message": "707661756c742f76312f6465766963652d6f7000010f8f0c9dc28fe4f6f70cf8e71bdee0f642e4ad0de2ef0c1bd35919590e435e9941eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000105083c69f9b5937c1b00711348601b5d82d1990373ae51ead762e4da204d9ad1e26fb76ce4a7ba4b1f6cbef2f953b8959",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "5002dbdb4107991f94fb1a071201521e14864dd75a50a93aad07804b044949f6c790e74cd23f2967fa381972d52ffed352d2fdd21bc0d237e7eedd88ddd0f600"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x10 account reanchor ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 16,
+        "challenge": "9dbe80f647d157276da12804b5ae7d5e82ff3f8e3257c56f9c41a9549131c450",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "58ccfde2f2018d6b89525cbc8dc8a9c8",
+        "body": "7b2273796e746865746963223a226163636f756e74207265616e63686f72222c226e223a31367d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "beae0d6182b81ee6f48229297cf80f2ff806035aa6fc3e531c637a8e4aeff05d",
+        "message": "707661756c742f76312f6465766963652d6f700001109dbe80f647d157276da12804b5ae7d5e82ff3f8e3257c56f9c41a9549131c450eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000001058ccfde2f2018d6b89525cbc8dc8a9c8beae0d6182b81ee6f48229297cf80f2ff806035aa6fc3e531c637a8e4aeff05d",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "bf5e5432db222ba6a9f3a9cafe81a1819b3fcbf0be31446ecaa87afe781348972762ebf4e5edfa92c8129ae8c42e0b964c640453cd4e960b640e1ee38d11f30e"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x11 device attest ed25519",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 17,
+        "challenge": "f9d4770bf1efa77b23982ebed93db16e23ec9b529ac9e23d8a148efb7c943e5c",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "5083c69f9b5937c1b00711348601b5d8",
+        "body": "7b2273796e746865746963223a2264657669636520617474657374222c226e223a31377d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "ae96f4dcfb7ed8bd567811c6d3f646bc9f641a6b317015ff5fc2acde1fec1725",
+        "message": "707661756c742f76312f6465766963652d6f70000111f9d4770bf1efa77b23982ebed93db16e23ec9b529ac9e23d8a148efb7c943e5ceca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000105083c69f9b5937c1b00711348601b5d8ae96f4dcfb7ed8bd567811c6d3f646bc9f641a6b317015ff5fc2acde1fec1725",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "c7e623149fd0e16411c6102a1655d28b682a476e86f1f2ab5061a9abd33dd18fcb448a7fed07dd1b14245ee99be48ff8e8c57828e855edc17d1dcb4109911205"
+      },
+      "error": null
+    },
+    {
+      "name": "op 0x01 revoke self ed25519",
+      "comment": "sign-out: target is the caller's own device_id",
+      "inputs": {
+        "kind": "device-op",
+        "op_code": 1,
+        "challenge": "a32599a0e01507ad17576459d20c3bba8fb28549504ab36092d9753b553d96a1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "5083c69f9b5937c1b00711348601b5d8",
+        "body": "7b7d",
+        "sign_alg": 1,
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [],
+      "expected": {
+        "body_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "message": "707661756c742f76312f6465766963652d6f70000101a32599a0e01507ad17576459d20c3bba8fb28549504ab36092d9753b553d96a1eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8000000105083c69f9b5937c1b00711348601b5d844136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "4de8aeb9efa0b451471d37c26b47924a424fe525ca7e5eb3b21e4abe169fdc4c4a89bdfafe5b8e99f61dd4cbc09fc9964945739cb7708696a74bfa8c729cf402"
+      },
+      "error": null
+    },
+    {
+      "name": "replay refresh as unlock ed25519",
+      "comment": "signature made for purpose refresh, checked against a challenge stored as unlock",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "unlock",
+        "challenge": "f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053d",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "6ddae2a79d86e3f66a29ad980ed4117fa1ec536759b2dc013c977a3fc50106168a0464b50ad09ff2a3969c12624760950e15b6b059f37c24b928cb944be9aa03"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay enrol as refresh ed25519",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "refresh",
+        "challenge": "e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0c4df0558c643b59960b3ce4a1684f29e00573ac1dbb8e1f352ec9163415afea449ee10e1c192f3f35414672116f241404f209235888d47cce4de6cd67108609"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "login with another auth_key ed25519",
+      "comment": "auth_key_hash binds the auth_key sent in the same request",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "login",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e",
+        "auth_key": "88cf23701274756da5b48f90f4d54901cf807f3abd192b49259150d3209d918d"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay login as signup ed25519",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "signup",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay refresh as unlock p256",
+      "comment": "signature made for purpose refresh, checked against a challenge stored as unlock",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "f72df51aaf06048b33d9f0361d35348d53e28d784f4b529e02986c32200a053d",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "265aa2cdcdc6d95e210db184770eef14a53382a4efada0dcfcb87bbebd4ced685791bda1c895c9ea23c2c75dbd112bcd80f52bc0ca5622470ba542b990c54142"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay enrol as refresh p256",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "refresh",
+        "challenge": "e6d5843864b3a35045147ae4332d65aaf61ff005cd7e5bff369a475b31b159f3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "b75a5033ebe7365ade45838385c4c07894f76d5845cc8bc98614b9e31ea93dd949e18c4bcc7ab0636bd9bc7bc9af96fdf6841e4d25eb6f86418f33900bcd10ca"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "login with another auth_key p256",
+      "comment": "auth_key_hash binds the auth_key sent in the same request",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "login",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "5327ef83453e04a6426b6277452fd0df11aefac3e7895fd18867c9b2dcda45f4283932cef22453fb3717eddf184d3458f126bcfe88c0b12a3bfff0b86adcdc50",
+        "auth_key": "88cf23701274756da5b48f90f4d54901cf807f3abd192b49259150d3209d918d"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay login as signup p256",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "signup",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "5327ef83453e04a6426b6277452fd0df11aefac3e7895fd18867c9b2dcda45f4283932cef22453fb3717eddf184d3458f126bcfe88c0b12a3bfff0b86adcdc50",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "p256 high s",
+      "comment": "n - s: valid ECDSA (OpenSSL accepts it), refused because only low-S is allowed",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "ea9c97b53e9c19e2c8691b1901b96b4eeac60f1d9038523d028e22557d2f54c79ded86c77a2cc615cd252ecb8aa01eaf8d6cabfeda81561f2de12e1cc02e3247"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_high_s"
+    },
+    {
+      "name": "p256 r zero",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "00000000000000000000000000000000000000000000000000000000000000006212793785d339eb32dad134755fe1502f7a4eaecc964865c5d89ca63c34f30a"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_malformed"
+    },
+    {
+      "name": "p256 s equal to n",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "ea9c97b53e9c19e2c8691b1901b96b4eeac60f1d9038523d028e22557d2f54c7ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_malformed"
+    },
+    {
+      "name": "p256 short signature",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "ea9c97b53e9c19e2c8691b1901b96b4eeac60f1d9038523d028e22557d2f54c76212793785d339eb32dad134755fe1502f7a4eaecc964865c5d89ca63c34f3"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_malformed"
+    },
+    {
+      "name": "sign_alg mismatch",
+      "comment": "the stored key is Ed25519 (sign_alg 1); the expected message says sign_alg 2",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "cf793eb839bf6d843418cc601b910afe589a8d834fa39336a195d55b033aea05ae6043e8dd0aba7f56f7e344a6b907e50d12e84c72e25294f45e7388bef1ff0d"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "sign_alg_mismatch"
+    },
+    {
+      "name": "p256 signature over sign_alg 1",
+      "comment": "the P-256 key signed a message whose sign_alg byte is 0x01",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "3ca9ff3e46081faa61e43c2acd3478b9fe42810153b105b6d1bd13b6db9394237e872091158ed35e228284c1d8ba562862ee02db5c0ec27c1534c9070b93b47b"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "unlock with auth_key",
+      "comment": "unlock signs 32 zero bytes; an auth_key must not be bound",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "cf793eb839bf6d843418cc601b910afe589a8d834fa39336a195d55b033aea05ae6043e8dd0aba7f56f7e344a6b907e50d12e84c72e25294f45e7388bef1ff0d",
+        "auth_key": "2b5496eef45ef395697ec8fc3bd72bb9bb8ee12c2ac28169b0ed786a905f85c3"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "auth_key_binding"
+    },
+    {
+      "name": "login without auth_key",
+      "comment": "login signs SHA-256(auth_key) of the same request",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "login",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "auth_key_binding"
+    },
+    {
+      "name": "device-login with purpose op",
+      "comment": "purpose op signs device-op messages only",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "op",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "purpose_mismatch"
+    },
+    {
+      "name": "p256 compressed public key",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "031eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "invalid_public_key"
+    },
+    {
+      "name": "p256 public key off curve",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9a",
+        "sign_alg": 2,
+        "purpose": "unlock",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "invalid_public_key"
+    },
+    {
+      "name": "p256 key registered as ed25519",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 1,
+        "purpose": "unlock",
+        "challenge": "b908bee6ac0c95262daf8dc66c4cd26f682e545c24710ad41fd5b76e6cbb8dd1",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "0444b988e19fac72091bdaf1d02d404032e3b56109a2330fa502d68ebe7192931d6ef8b9ec8657b298888ef0f1cfaab3eb1b0f33b729f8a0cf997d8540eef70e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "invalid_public_key"
+    },
+    {
+      "name": "ed25519 malleable s",
+      "inputs": {
+        "kind": "device-login-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "purpose": "unlock",
+        "challenge": "9bed20db18c0e8fc3d655a44e1cd35a9c6a4b8f47b341eb01873199027ad6311",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "signature": "cf793eb839bf6d843418cc601b910afe589a8d834fa39336a195d55b033aea059b343945f86dccd72c94dbe784b3e6f90d12e84c72e25294f45e7388bef1ff1d"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_non_canonical"
+    },
+    {
+      "name": "replay password change as rotate-keys ed25519",
+      "comment": "signature for op 0x05 checked on the 0x09 route",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 9,
+        "challenge": "dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195f",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e742070617373776f7264222c226e223a357d",
+        "signature": "34fcc8f63d79489b03cadbcbde28b1f4b0fc7d25187369071e1231a3985f75425f35204e5696a3c158848ceb94d62028bdbae62f7aca330fcb5a4857c1724e08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay revoke on another target ed25519",
+      "comment": "revoke signed for one device_id, presented for another",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "df457c6ca913fa87de9fdcb3622c98da",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "revoke with another body ed25519",
+      "comment": "SHA-256 of the exact request body is signed",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d20",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay key delete as recovery cancel ed25519",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 10,
+        "challenge": "9d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bd",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "fd8da4d44d9d9fa4b504ad2124627213",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b6579732064656c657465222c226e223a347d",
+        "signature": "db5c92217d6356467574c339541937464a86f4732cb29671a306a27caca5b19551a1079c3bd1d4aa719c6f37d27eeb8f259b0de5ab67f8393307b940ac56fb05"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay password change as rotate-keys p256",
+      "comment": "signature for op 0x05 checked on the 0x09 route",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "op_code": 9,
+        "challenge": "dd801031f1e2a276d8c0d723437c8b35e37a8e5ef29aae3840340e66aaf1195f",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a226163636f756e742070617373776f7264222c226e223a357d",
+        "signature": "a3995a0b8e7192c8911ddc6e4ddc8a9e7fa58a80800c295cdd913d5f9ea2a44e03aac91f4e8bd346f9006538b87fbdc8dcfb465c1c00bc3203fbe568b3ca475e"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay revoke on another target p256",
+      "comment": "revoke signed for one device_id, presented for another",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "df457c6ca913fa87de9fdcb3622c98da",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "f65e565980f99efa58245aa8b6dff89d00b3b345c616d0d44df94a37eb2dcda8354ad3a2d027ad9739cf1eef741ac09c170a0b29c5b6d4c042abe628a3982dff"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "revoke with another body p256",
+      "comment": "SHA-256 of the exact request body is signed",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d20",
+        "signature": "f65e565980f99efa58245aa8b6dff89d00b3b345c616d0d44df94a37eb2dcda8354ad3a2d027ad9739cf1eef741ac09c170a0b29c5b6d4c042abe628a3982dff"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "replay key delete as recovery cancel p256",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 2,
+        "op_code": 10,
+        "challenge": "9d54d836a45c084f4f1403ec31735c46ce58bcb471e8675b213d766b482112bd",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "fd8da4d44d9d9fa4b504ad2124627213",
+        "body": "7b2273796e746865746963223a2273656375726974792d6b6579732064656c657465222c226e223a347d",
+        "signature": "c5136756e24b1137cfbbf1cbbc11672679a5a5ca5e1746dc75921a1a825176a60b654675c4db7eeeda85234fcc28b036bb5e2a0f82641cb1011af26d92fd23fb"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "revoke target too short",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "target_mismatch"
+    },
+    {
+      "name": "password change with a target",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 5,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "target_mismatch"
+    },
+    {
+      "name": "key delete with empty credential",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 4,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "target_mismatch"
+    },
+    {
+      "name": "unknown op code",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 18,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "unknown_op_code"
+    },
+    {
+      "name": "approve with a device target",
+      "comment": "a revoke signature presented on the 0x0C route (16 B target fits, the op differs)",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 12,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "cancel without a target",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 13,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "target_mismatch"
+    },
+    {
+      "name": "device key with another device",
+      "comment": "a revoke signature presented on the 0x0B route",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 1,
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "sign_alg": 1,
+        "op_code": 11,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "op sign_alg mismatch",
+      "inputs": {
+        "kind": "device-op-verify",
+        "key_alg": 2,
+        "public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "sign_alg": 1,
+        "op_code": 1,
+        "challenge": "18902235da5497bcf98a6a8f1ef6d1f3cbf2d1af4a75c04f076bb91f0f089cab",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "target": "0627188b38bfc9c90676e76f54632a04",
+        "body": "7b2273796e746865746963223a227265766f6b65222c226e223a317d",
+        "signature": "10cd3e82a100d5372305683e353bdd9f0da3fdb46cb0a5d6e2b3437ea0c9903d6ca4dd620895fe7bc1a6496925f6851543c4afa9136fb21ee0411c4fd2aeab08"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "sign_alg_mismatch"
+    },
+    {
+      "name": "device key change ed25519 to p256",
+      "inputs": {
+        "kind": "device-key-change",
+        "new_sign_alg": 2,
+        "new_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "challenge": "69a7625c4fde0bf470327c86c8fc0b83e4cafe5586b735fbbec582293abc4b79",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "old_sign_alg": 1,
+        "old_public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455"
+      },
+      "rng": [],
+      "expected": {
+        "message": "707661756c742f76312f6465766963652d6b65792d6368616e6765000269a7625c4fde0bf470327c86c8fc0b83e4cafe5586b735fbbec582293abc4b79eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d801d385293351de54717d17a6a716592ede2683ef4e724f33e0c4295787fe5f1a6600000041041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "signature": "5e3b1801fdc42784d4b1b28ae7060f220aff6174fc2a3e0912229206864603515e7ed12522b467494cf8ec976d526e4a7e0d96ba3313264f55047b6b5c55ebcf"
+      },
+      "error": null
+    },
+    {
+      "name": "device key change other challenge",
+      "inputs": {
+        "kind": "device-key-change-verify",
+        "new_sign_alg": 2,
+        "new_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "challenge": "c8d33f073ebf0933e8504cd14f347e5678b4022d3fad23d3d9ddf73fe0fce0b3",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "old_sign_alg": 1,
+        "old_public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "5e3b1801fdc42784d4b1b28ae7060f220aff6174fc2a3e0912229206864603515e7ed12522b467494cf8ec976d526e4a7e0d96ba3313264f55047b6b5c55ebcf"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "device key change other device",
+      "inputs": {
+        "kind": "device-key-change-verify",
+        "new_sign_alg": 2,
+        "new_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "challenge": "69a7625c4fde0bf470327c86c8fc0b83e4cafe5586b735fbbec582293abc4b79",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "0627188b38bfc9c90676e76f54632a04",
+        "old_sign_alg": 1,
+        "old_public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "5e3b1801fdc42784d4b1b28ae7060f220aff6174fc2a3e0912229206864603515e7ed12522b467494cf8ec976d526e4a7e0d96ba3313264f55047b6b5c55ebcf"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "device key change other old key",
+      "inputs": {
+        "kind": "device-key-change-verify",
+        "new_sign_alg": 2,
+        "new_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "challenge": "69a7625c4fde0bf470327c86c8fc0b83e4cafe5586b735fbbec582293abc4b79",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "old_sign_alg": 1,
+        "old_public_key": "805b169fc5d7cddc90d191e8327068fcd7af4b3e1df98201d9a1be1f0b348033",
+        "signature": "5e3b1801fdc42784d4b1b28ae7060f220aff6174fc2a3e0912229206864603515e7ed12522b467494cf8ec976d526e4a7e0d96ba3313264f55047b6b5c55ebcf"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_invalid"
+    },
+    {
+      "name": "device key change signed by the old key",
+      "inputs": {
+        "kind": "device-key-change-verify",
+        "new_sign_alg": 2,
+        "new_public_key": "041eadc78461135bcd47bdf7e3954f8bafa98ebf3e41397dd8703d5d3159825167e5fb6a6e647df05bbaace2148d1f5bfcd7bad2ce2e0ee65bf97358e72e271f9b",
+        "challenge": "69a7625c4fde0bf470327c86c8fc0b83e4cafe5586b735fbbec582293abc4b79",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "old_sign_alg": 1,
+        "old_public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455",
+        "signature": "0b2a6f570c3ba500308a9a7dc94ce4481eac2016ec84a85dce0f4cb50dbace95f4b04691ede5302f18ca15ddeabd07624c7acc3224376d337234249dc8f3b207",
+        "comment": "an Ed25519 signature is no proof for the new P-256 key"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "signature_high_s"
+    },
+    {
+      "name": "local blob seal",
+      "comment": "rng order: LocalWrapKey (32), nonce (24)",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob",
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2",
+        "boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "not_after_ms": 1800000000000,
+        "platform_wrap": "c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d7",
+        "now_ms": 1799913600000
+      },
+      "rng": [
+        "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b7"
+      ],
+      "expected": {
+        "ad": "707661756c742f76312f6c6f63616c2d756e6c6f636b00eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d80000000394c25e357fa9bdc02de94e474b170083bf91c9324a470e4e094e695515d475eb7046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "local_blob": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000"
+      },
+      "error": null
+    },
+    {
+      "name": "local blob open at not_after",
+      "comment": "valid up to and including not_after_ms",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1800000000000
+      },
+      "rng": [],
+      "expected": {
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2"
+      },
+      "error": null
+    },
+    {
+      "name": "local blob stale boot_id",
+      "comment": "the device rebooted: delete unread",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "9c985cc1bccd78b7bf5ca7ca72c7bcad",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "stale_boot_id"
+    },
+    {
+      "name": "local blob past not_after",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1800000000001
+      },
+      "rng": [],
+      "expected": null,
+      "error": "expired"
+    },
+    {
+      "name": "local blob wrong epoch",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 4,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob other kdf params",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000200000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob other device",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "0627188b38bfc9c90676e76f54632a04",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob wrong wrap key",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "6d854b6998b4cf99dc86d9671193a629cbd7d4a53b992af1b3f24d412d4487f0",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob trailer not_after extended",
+      "comment": "trailer edited to pass the expiry check; the AD still binds the real not_after",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d77046b4eddbe1d77ed00e6ca86af367a1000001a3b2db1800",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 1800000000001
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob trailer boot_id replaced",
+      "comment": "trailer edited to the current boot_id; the AD still binds the original",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c5c9de36664cd3db7924f949ae2d58a730edac49870a9b93f59e222db81b4c726910bdf727d07e2f7a3ba9e5d7d560b3b2d79c985cc1bccd78b7bf5ca7ca72c7bcad000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "9c985cc1bccd78b7bf5ca7ca72c7bcad",
+        "now_ms": 1799999999999
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "local blob without platform wrap",
+      "inputs": {
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "user_key_epoch": 3,
+        "kdf_params": "01000100000000000300000001239a92ad859f22373595a97bf5e1b14b",
+        "kind": "local-blob-open",
+        "stored": "a980951aaf1f052eba6fbf33741c6413ddbc00e657f2e9b77a9b00de9a087337c5049f8d0e1f8ec5371e87f509c26ecd2287bae0f94ab2eb818d7a452015486451afc9f48d9616c57046b4eddbe1d77ed00e6ca86af367a1000001a3185c5000",
+        "local_wrap_key": "20d501cc3c35d70a0032543c38f8ed4b8191a0b9c4c1f422dc2228bed73d8741",
+        "current_boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "now_ms": 0
+      },
+      "rng": [],
+      "expected": null,
+      "error": "malformed"
+    },
+    {
+      "name": "device key blob seal",
+      "comment": "rng: nonce (24)",
+      "inputs": {
+        "kind": "device-key-blob",
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8",
+        "seed": "5a135aba95732101da58ed41cac47a67ba711160b026f3a49b96a7dea87f66b5"
+      },
+      "rng": [
+        "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18"
+      ],
+      "expected": {
+        "ad": "707661756c742f76312f6465766963652d6b657900eca63442d09d1b694e3a9d9f91f9f7fb5083c69f9b5937c1b00711348601b5d8",
+        "blob": "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18fc8c57c26495cd2deeba3c6a4f7affca28ec569f9e84f9bfcfe01135e1f6c34adfe96bd3a8fbcf2087876bd73f3ffbfc",
+        "public_key": "8a76ada3cab372750bf0c8f0236b09610459e801c3ab60a757710f715578e455"
+      },
+      "error": null
+    },
+    {
+      "name": "device key blob other device",
+      "inputs": {
+        "kind": "device-key-blob-open",
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2",
+        "blob": "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18fc8c57c26495cd2deeba3c6a4f7affca28ec569f9e84f9bfcfe01135e1f6c34adfe96bd3a8fbcf2087876bd73f3ffbfc",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "0627188b38bfc9c90676e76f54632a04"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "device key blob after mp change",
+      "inputs": {
+        "kind": "device-key-blob-open",
+        "kek": "8cee22638b4628d21b5d9420573a89c6ac274f886ef1da8cfdb8a105f3f3116e",
+        "blob": "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18fc8c57c26495cd2deeba3c6a4f7affca28ec569f9e84f9bfcfe01135e1f6c34adfe96bd3a8fbcf2087876bd73f3ffbfc",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "device key blob tampered",
+      "inputs": {
+        "kind": "device-key-blob-open",
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2",
+        "blob": "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18fc8c57c26495cc2deeba3c6a4f7affca28ec569f9e84f9bfcfe01135e1f6c34adfe96bd3a8fbcf2087876bd73f3ffbfc",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "decrypt_failed"
+    },
+    {
+      "name": "device key blob truncated",
+      "inputs": {
+        "kind": "device-key-blob-open",
+        "kek": "7e071e98091ca93516ab31887f9177fac454e6db5fbc976db734967f7f3be2d2",
+        "blob": "797d386b03b05a6c17e97be5577daa26f8440f1f24629c18fc8c57c26495cd2deeba3c6a4f7affca28ec569f9e84f9bfcfe01135e1f6c34adfe96bd3a8fbcf2087876bd73f3ffb",
+        "account_id": "eca63442d09d1b694e3a9d9f91f9f7fb",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8"
+      },
+      "rng": [],
+      "expected": null,
+      "error": "malformed"
+    },
+    {
+      "name": "boot marker",
+      "inputs": {
+        "kind": "boot-marker",
+        "boot_id": "7046b4eddbe1d77ed00e6ca86af367a1",
+        "device_id": "5083c69f9b5937c1b00711348601b5d8"
+      },
+      "rng": [],
+      "expected": {
+        "boot_marker": "a39014c12fd32aaf2e2cc3e51c0a46ff"
+      },
+      "error": null
+    }
+  ]
+}

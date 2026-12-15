@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Księgarnia Sowa – zaloguj się</title>
+<style>
+body{font-family:Georgia,serif;margin:0;background:#fdfbf7;color:#2a2a2a}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 30px;border-bottom:2px solid #6b4f2a}
+.logo{font-size:22px;color:#6b4f2a}
+.search input{width:260px;height:32px;border:1px solid #aaa;padding:0 8px}
+.hid{display:none}
+.lay{display:flex;gap:40px;width:820px;margin:30px auto}
+.login{flex:3}
+.news{flex:2;background:#f1e9dc;padding:18px;align-self:flex-start}
+h1{font-size:24px;margin:0 0 16px}
+h3{margin:0 0 10px}
+label{display:block;font-size:14px;margin:12px 0 5px}
+input.w{width:300px;height:36px;border:1px solid #aaa;padding:0 8px}
+.news input{width:100%;box-sizing:border-box;height:34px;border:1px solid #aaa;padding:0 8px}
+button{margin-top:14px;background:#6b4f2a;color:#fff;border:0;height:36px;padding:0 20px}
+</style></head><body>
+<header><div class="logo">Księgarnia Sowa</div>
+<form data-fx-form="c" class="search" role="search" action="#"><span class="hid">Hasło</span><input type="search" name="pass" placeholder="Szukaj książek, autorów…" data-fx="5"></form></header>
+<div class="lay">
+<div class="login">
+<h1>Zaloguj się</h1>
+<form data-fx-form="a" action="#" method="post">
+<label for="lg_mail">E-mail</label><input class="w" id="lg_mail" type="email" name="customer[email]" data-fx="1">
+<label for="lg_pw">Hasło</label><input class="w" id="lg_pw" type="password" name="customer[password]" data-fx="2">
+<br><button type="submit">Zaloguj się</button>
+<p style="font-size:14px"><a href="#">Nie pamiętasz hasła?</a> · <a href="#">Załóż konto</a></p>
+</form>
+</div>
+<aside class="news">
+<h3>Newsletter</h3>
+<p style="font-size:14px">Zapisz się i odbierz 10% rabatu na pierwsze zamówienie.</p>
+<form data-fx-form="b" action="#" method="post">
+<label for="nl_mail">Twój e-mail</label><input id="nl_mail" type="email" name="email" autocomplete="email" data-fx="3">
+<input type="text" name="nl_hp" style="display:none" data-fx="4">
+<button type="submit">Zapisz się</button>
+</form>
+</aside>
+</div>
+</body></html>

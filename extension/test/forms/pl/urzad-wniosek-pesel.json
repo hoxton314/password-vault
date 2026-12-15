@@ -1,0 +1,13 @@
+{
+  "lang": "pl",
+  "description": "Government application form (user already logged in) with PESEL, e-mail and phone; no password anywhere, names like login_id/username are misleading; nothing here is a login.",
+  "fields": {
+    "1": { "type": "other", "label": "Imię", "id": "name_given" },
+    "2": { "type": "other", "label": "Nazwisko", "id": "name_family" },
+    "3": { "type": "other", "label": "PESEL", "id": "national_id" },
+    "4": { "type": "other", "label": "Adres e-mail", "id": "email" },
+    "5": { "type": "other", "label": "Numer telefonu", "id": "phone" },
+    "6": { "type": "other", "label": "Numer rejestracyjny" }
+  },
+  "forms": { "a": "address" }
+}

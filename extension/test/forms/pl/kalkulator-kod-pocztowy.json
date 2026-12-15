@@ -1,0 +1,10 @@
+{
+  "lang": "pl",
+  "description": "Internet-plan calculator (speed, contract months as number inputs) with a 'Sprawdź dostępność w Twojej okolicy' postcode lookup in the same form: the single postcode field is typed postcode but the group has one id type, so it is no identity group.",
+  "fields": {
+    "1": { "type": "other", "label": "Prędkość (Mb/s)" },
+    "2": { "type": "other", "label": "Okres umowy (miesiące)" },
+    "3": { "type": "other", "label": "Kod pocztowy", "id": "postcode" }
+  },
+  "forms": { "a": "other" }
+}

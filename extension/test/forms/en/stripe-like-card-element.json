@@ -1,0 +1,29 @@
+{
+  "lang": "en",
+  "description": "Stripe-style single card element in one frame: number, expiry, CVC and ZIP placeholders on one line.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Card number",
+      "cc": "cc_number"
+    },
+    "2": {
+      "type": "other",
+      "cc": "cc_exp"
+    },
+    "3": {
+      "type": "other",
+      "cc": "cc_cvc"
+    },
+    "4": {
+      "type": "other",
+      "id": "postcode",
+      "id_accept": [
+        "none"
+      ]
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

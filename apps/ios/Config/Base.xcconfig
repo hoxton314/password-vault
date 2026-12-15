@@ -1,0 +1,41 @@
+// Shared build settings for every target (project.yml `configFiles`).
+//
+// OWNER STEP (README "a"): put your Team ID in Config/Local.xcconfig, which is gitignored:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// Left empty here so nothing in the repo is tied to a signing identity; simulator builds and CI
+// run with CODE_SIGNING_ALLOWED=NO.
+DEVELOPMENT_TEAM =
+// The deployment profile (docs/SELF-HOSTING.md): the bundle id prefix (PVAULT_APP_ID) and the server
+// pin. Placeholders here; scripts/build-rust.sh writes the real values from deploy/profile.env (or
+// PVAULT_PROFILE / PVAULT_SERVER_* / PVAULT_APP_ID) to Rust/Profile.xcconfig, included below, the
+// same values it compiles into the Rust core.
+PVAULT_BUNDLE_PREFIX = org.example.pvault
+PVAULT_SERVER_HOST = vault.example.com
+PVAULT_SERVER_IPV4 = 100.64.0.10
+PVAULT_SERVER_IPV6 = fd7a:115c:a1e0::a
+#include? "../Rust/Profile.xcconfig"
+// The app group (shared settings) and the keychain access group (device key, DeviceState, quick
+// unlock record) shared by the app and the AutoFill extension.
+PVAULT_APP_GROUP = group.$(PVAULT_BUNDLE_PREFIX)
+PVAULT_KEYCHAIN_GROUP = $(PVAULT_BUNDLE_PREFIX).shared
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 5.0
+MARKETING_VERSION = 0.7.0
+CURRENT_PROJECT_VERSION = 1
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"
+
+// The commit of this build (TM-R49), from Rust/BuildInfo.xcconfig, which scripts/build-rust.sh
+// writes next to the XCFramework.
+PVAULT_BUILD_COMMIT = unknown
+#include? "../Rust/BuildInfo.xcconfig"
+
+// Unsigned simulator builds embed Config/Simulator.entitlements themselves (see that file). When
+// Xcode signs (CODE_SIGNING_ALLOWED=YES) it embeds the real entitlements and this adds nothing.
+PVAULT_SIM_ENTITLEMENTS_NO = -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker $(SRCROOT)/Rust/Simulator.entitlements
+PVAULT_SIM_ENTITLEMENTS_YES =
+PVAULT_SIM_ENTITLEMENTS_ = $(PVAULT_SIM_ENTITLEMENTS_YES)

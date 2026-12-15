@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Vellum & Ink - Checkout</title>
+<style>
+body{font-family:'Avenir',Arial,sans-serif;margin:0;background:#fbfbfb;font-size:14px}
+.w{width:640px;margin:24px auto}
+h2{font-size:18px;margin:20px 0 10px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.g .cap{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:#777;margin-bottom:4px}
+.g input,.g select{width:100%;box-sizing:border-box;height:38px;border:0;border-bottom:2px solid #222;background:transparent;padding:0 4px}
+.full{grid-column:1/3}
+button{margin-top:22px;background:#222;color:#fff;border:0;padding:12px 30px;letter-spacing:1px}
+</style></head><body>
+<div class="w">
+<form data-fx-form="a" action="#" method="post">
+<h2>Contact</h2>
+<div class="g">
+<div><div class="cap">Email</div><input type="email" name="contact_email" data-fx="1"></div>
+<div><div class="cap">Phone</div><input type="tel" name="contact_phone" placeholder="+44 20 7946 0000" data-fx="2"></div>
+</div>
+<h2>Shipping address</h2>
+<div class="g">
+<div><div class="cap">First name</div><input name="ship_fn" data-fx="3"></div>
+<div><div class="cap">Last name</div><input name="ship_ln" data-fx="4"></div>
+<div class="full"><div class="cap">Street and house number</div><input name="ship_street" data-fx="5"></div>
+<div class="full"><div class="cap">Apartment, floor (optional)</div><input name="ship_apt" data-fx="6"></div>
+<div><div class="cap">Postal code</div><input name="ship_pc" data-fx="7"></div>
+<div><div class="cap">City</div><input name="ship_city" data-fx="8"></div>
+<div class="full"><div class="cap">Country</div><select name="ship_country" data-fx="9"><option value="">—</option><option value="AT">Austria</option><option value="BE">Belgium</option><option value="DE">Germany</option><option value="NL">Netherlands</option><option value="PL">Poland</option></select></div>
+</div>
+<button type="submit">Continue</button>
+</form>
+</div>
+</body></html>

@@ -1,0 +1,40 @@
+[
+  {
+    "title": "Example Login",
+    "username": "alice@example.test",
+    "password": "synthetic-Kq7!vRw2-pass",
+    "urls": [{ "mode": "host", "value": "https://login.example.test/" }],
+    "totp_uri": "otpauth://totp/Example:alice@example.test?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+  },
+  {
+    "title": "Example Shop (two accounts) A",
+    "username": "shopper-a",
+    "password": "synthetic-Shop-A-41x",
+    "urls": [{ "mode": "domain", "value": "https://shop.example.test/" }]
+  },
+  {
+    "title": "Example Shop (two accounts) B",
+    "username": "shopper-b",
+    "password": "synthetic-Shop-B-77y",
+    "urls": [{ "mode": "domain", "value": "https://shop.example.test/" }]
+  },
+  {
+    "title": "Embedded sign-in (allowed frame)",
+    "username": "framed-user",
+    "password": "synthetic-Frame-9z2",
+    "urls": [{ "mode": "host", "value": "https://auth.example.org/" }],
+    "allowed_frame_origins": [{ "origin": "https://auth.example.org", "top": "example.test" }]
+  },
+  {
+    "title": "Local test site (port)",
+    "username": "local-user",
+    "password": "synthetic-Local-5k8",
+    "urls": [{ "mode": "host+port", "value": "http://site.example.test:8443/" }]
+  },
+  {
+    "title": "Never fill",
+    "username": "never-user",
+    "password": "synthetic-Never-0q0",
+    "urls": [{ "mode": "never", "value": "https://never.example.test/" }]
+  }
+]

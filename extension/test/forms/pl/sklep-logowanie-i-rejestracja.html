@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Sklep Kolibra – moje konto</title>
+<style>
+body{font-family:Helvetica,Arial,sans-serif;margin:0;background:#fafafa;color:#222}
+header{background:#1f8a70;color:#fff;padding:14px 30px;font-size:20px;font-weight:bold}
+.cols{display:flex;gap:40px;width:860px;margin:30px auto}
+.col{flex:1;background:#fff;border:1px solid #ddd;padding:24px}
+h2{font-size:18px;margin:0 0 16px;text-transform:uppercase;letter-spacing:.5px}
+label{display:block;font-size:13px;margin:12px 0 5px}
+input[type=email],input[type=password],input[type=text]{width:100%;box-sizing:border-box;height:38px;border:1px solid #bbb;padding:0 10px;font-size:14px}
+button{margin-top:18px;background:#1f8a70;color:#fff;border:0;height:40px;padding:0 24px;font-size:14px}
+.req{color:#c00}
+p.s{font-size:12px;color:#666}
+</style></head><body>
+<header>Sklep Kolibra</header>
+<div class="cols">
+<div class="col">
+<h2>Logowanie</h2>
+<form data-fx-form="a" action="#" method="post" class="woocommerce-form-login">
+<label for="username">Nazwa użytkownika lub adres e-mail <span class="req">*</span></label>
+<input type="text" name="username" id="username" autocomplete="username" data-fx="1">
+<label for="password">Hasło <span class="req">*</span></label>
+<input type="password" name="password" id="password" autocomplete="current-password" data-fx="2">
+<input type="hidden" name="woocommerce-login-nonce" value="abc123fake" data-fx="3">
+<button type="submit">Zaloguj się</button>
+<p class="s"><a href="#">Nie pamiętasz hasła?</a></p>
+</form>
+</div>
+<div class="col">
+<h2>Zarejestruj się</h2>
+<form data-fx-form="b" action="#" method="post" class="woocommerce-form-register">
+<label for="reg_email">Adres e-mail <span class="req">*</span></label>
+<input type="email" name="email" id="reg_email" autocomplete="email" data-fx="4">
+<label for="reg_password">Hasło <span class="req">*</span></label>
+<input type="password" name="password" id="reg_password" autocomplete="new-password" data-fx="5">
+<label for="reg_password2">Powtórz hasło <span class="req">*</span></label>
+<input type="password" name="password2" id="reg_password2" data-fx="6">
+<p class="s">Twoje dane osobowe zostaną użyte do obsługi zamówień.</p>
+<button type="submit">Załóż konto</button>
+</form>
+</div>
+</div>
+</body></html>

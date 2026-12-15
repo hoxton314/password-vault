@@ -1,0 +1,13 @@
+{
+  "lang": "en",
+  "description": "Adyen-style CVC iframe with the '3 digits' placeholder.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "cc": "cc_cvc"
+    }
+  },
+  "forms": {
+    "document": "payment"
+  }
+}

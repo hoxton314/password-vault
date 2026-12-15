@@ -1,0 +1,20 @@
+{
+  "lang": "pl",
+  "description": "Gift-card balance check: 'Numer karty podarunkowej' with a grouped-digit placeholder and a PIN; no payment card here.",
+  "fields": {
+    "1": {
+      "type": "other",
+      "label": "Numer karty podarunkowej"
+    },
+    "2": {
+      "type": "other",
+      "label": "PIN",
+      "accept": [
+        "current_password"
+      ]
+    }
+  },
+  "forms": {
+    "a": "other"
+  }
+}

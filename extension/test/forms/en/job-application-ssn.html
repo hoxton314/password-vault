@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Harborview Logistics - Apply</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;background:#fff;color:#1f2937;font-size:14px}
+.w{width:640px;margin:26px auto}
+h1{font-size:24px;margin:0 0 4px}
+fieldset{border:1px solid #d1d5db;border-radius:6px;padding:12px 18px;margin:16px 0}
+legend{font-weight:bold;padding:0 6px}
+.f{margin-bottom:11px}
+.f label{display:block;margin-bottom:3px}
+.f input,.f textarea{width:100%;box-sizing:border-box;border:1px solid #9ca3af;border-radius:4px;padding:7px}
+.f textarea{height:70px;font-family:inherit}
+.f textarea.big{height:130px}
+.two{display:flex;gap:12px}.two .f{flex:1}
+button{background:#0f766e;color:#fff;border:0;border-radius:4px;padding:10px 24px}
+</style></head><body>
+<div class="w">
+<h1>Warehouse Associate - Application</h1>
+<form data-fx-form="a" action="#" method="post">
+<fieldset><legend>Personal information</legend>
+<div class="two"><div class="f"><label for="ap1">First name</label><input id="ap1" name="applicant_first" data-fx="1"></div>
+<div class="f"><label for="ap2">Last name</label><input id="ap2" name="applicant_last" data-fx="2"></div></div>
+<div class="two"><div class="f"><label for="ap3">Email</label><input id="ap3" type="email" name="applicant_email" data-fx="3"></div>
+<div class="f"><label for="ap4">Phone</label><input id="ap4" type="tel" name="applicant_phone" data-fx="4"></div></div>
+<div class="f"><label for="ap5">Mailing address</label><textarea id="ap5" name="applicant_address" data-fx="5"></textarea></div>
+<div class="f"><label for="ap6">Social Security Number</label><input id="ap6" name="applicant_ssn" placeholder="XXX-XX-XXXX" data-fx="6"></div>
+</fieldset>
+<fieldset><legend>About you</legend>
+<div class="f"><label for="ap7">LinkedIn or portfolio URL</label><input id="ap7" type="url" name="applicant_url" data-fx="7"></div>
+<div class="f"><label for="ap8">Desired hourly rate ($)</label><input id="ap8" type="number" name="applicant_rate" data-fx="8"></div>
+<div class="f"><label for="ap9">Cover letter</label><textarea id="ap9" class="big" name="applicant_cover" data-fx="9"></textarea></div>
+</fieldset>
+<button type="submit">Submit application</button>
+</form>
+</div>
+</body></html>

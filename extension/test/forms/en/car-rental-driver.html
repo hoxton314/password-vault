@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Roadrunner Rentals - Driver details</title>
+<style>
+body{font-family:Verdana,sans-serif;margin:0;background:#fffdf5;font-size:13px}
+.w{width:560px;margin:28px auto;border:1px solid #e6d9a8;background:#fff;padding:20px 26px}
+h1{font-size:19px;margin:0 0 14px;color:#9a6700}
+.r{display:flex;align-items:center;margin-bottom:11px}
+.r label{width:210px}
+.r input,.r select{flex:1;height:32px;border:1px solid #ccb977;padding:0 7px;background:#fff}
+button{margin-left:210px;background:#9a6700;color:#fff;border:0;padding:9px 22px}
+</style></head><body>
+<div class="w">
+<h1>Main driver</h1>
+<form data-fx-form="a" action="#" method="post">
+<div class="r"><label for="d1">Driver's full name</label><input id="d1" name="drv_name" data-fx="1"></div>
+<div class="r"><label for="d2">Date of birth</label><input id="d2" name="drv_dob" placeholder="MM/DD/YYYY" data-fx="2"></div>
+<div class="r"><label for="d3">Driver's license number</label><input id="d3" name="drv_lic" data-fx="3"></div>
+<div class="r"><label for="d4">License issued in</label><select id="d4" name="drv_lic_country" data-fx="4"><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option><option value="GB">United Kingdom</option></select></div>
+<div class="r"><label for="d5">Email</label><input id="d5" type="email" name="drv_mail" data-fx="5"></div>
+<div class="r"><label for="d6">Cell phone</label><input id="d6" type="tel" name="drv_cell" data-fx="6"></div>
+<div class="r"><label for="d7">Flight number (optional)</label><input id="d7" name="flight" data-fx="7"></div>
+<button type="submit">Confirm booking</button>
+</form>
+</div>
+</body></html>

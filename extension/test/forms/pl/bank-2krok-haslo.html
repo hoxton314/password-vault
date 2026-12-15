@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Bank Wiślany – logowanie krok 2</title>
+<style>
+body{font-family:"Segoe UI",Arial,sans-serif;background:#f6f7f9;margin:0}
+.card{width:380px;margin:60px auto;background:#fff;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);padding:32px}
+h2{margin:0 0 6px;font-size:22px}
+.step{font-size:12px;color:#777;margin-bottom:18px}
+.who{background:#eef3f8;padding:10px 12px;border-radius:4px;font-size:14px;margin-bottom:18px}
+.who a{float:right;font-size:12px}
+.lbl{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+input[type=text],input[type=password]{width:100%;box-sizing:border-box;height:40px;border:1px solid #aab;border-radius:4px;padding:0 10px;font-size:15px}
+.cap{display:flex;gap:10px;align-items:center}
+.cap svg{flex:0 0 120px}
+.cap input{width:150px!important}
+button{margin-top:22px;width:100%;height:42px;background:#0b3b60;color:#fff;border:0;border-radius:4px;font-size:15px}
+</style></head><body>
+<div class="card">
+<h2>Zaloguj się</h2>
+<div class="step">Krok 2 z 2</div>
+<form data-fx-form="a" id="j_idt57" action="#" method="post">
+<input type="hidden" name="j_idt57:login" value="12345678" data-fx="3">
+<div class="who">Identyfikator: <b>12345678</b> <a href="#">Zmień</a></div>
+<span class="lbl">Hasło</span>
+<input type="password" id="j_idt57:inp2" name="j_idt57:inp2" data-fx="1">
+<span class="lbl">Przepisz kod z obrazka</span>
+<div class="cap">
+<svg width="120" height="40" viewBox="0 0 120 40"><rect width="120" height="40" fill="#ddd"/><text x="12" y="28" font-size="22" font-family="monospace" fill="#444" transform="rotate(-4 60 20)">x7Kp2</text><line x1="0" y1="10" x2="120" y2="32" stroke="#999"/></svg>
+<input type="text" id="j_idt57:cpt" name="j_idt57:cpt" autocomplete="off" data-fx="2">
+</div>
+<button type="submit">Zaloguj</button>
+</form>
+</div>
+</body></html>

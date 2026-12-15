@@ -1,0 +1,10 @@
+{
+  "lang": "en",
+  "description": "Login with visible left-of-field spans that disagree with an sr-only label (\"Email address\") and an aria-label (\"Enter text\"); a third Branch code field is surrounded by display:none / visibility:hidden / font-size:0 decoy text",
+  "fields": {
+    "1": { "type": "username", "label": "Username" },
+    "2": { "type": "current_password", "label": "Password" },
+    "3": { "type": "other", "label": "Branch code" }
+  },
+  "forms": { "a": "login" }
+}

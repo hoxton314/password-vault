@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Apteka Rumianek – zamówienie z dostawą</title>
+<style>
+body{font-family:Calibri,Arial,sans-serif;background:#f3faf4;margin:0;font-size:15px}
+.wrap{width:520px;margin:26px auto;background:#fff;border-left:5px solid #2e8b57;padding:20px 26px}
+h1{font-size:21px;margin:0 0 14px;color:#2e8b57}
+table{border-collapse:collapse;width:100%}
+td{padding:6px 4px;vertical-align:top}
+td.l{width:150px;padding-top:12px}
+input,textarea{width:100%;box-sizing:border-box;border:1px solid #9bc4a8;padding:7px;font-family:inherit;font-size:14px}
+textarea{height:70px}
+button{background:#2e8b57;color:#fff;border:0;padding:10px 24px;margin-top:10px}
+</style></head><body>
+<div class="wrap">
+<h1>Dane do wysyłki</h1>
+<form data-fx-form="a" action="#" method="post">
+<table>
+<tr><td class="l">Imię i nazwisko</td><td><input name="klient" data-fx="1"></td></tr>
+<tr><td class="l">Adres</td><td><textarea name="adres" placeholder="Ulica, numer domu i mieszkania, kod pocztowy, miejscowość" data-fx="2"></textarea></td></tr>
+<tr><td class="l">Telefon</td><td><input type="tel" name="tel" data-fx="3"></td></tr>
+<tr><td class="l">E-mail</td><td><input type="email" name="mail" data-fx="4"></td></tr>
+<tr><td class="l">Uwagi do zamówienia</td><td><textarea name="uwagi" data-fx="5"></textarea></td></tr>
+</table>
+<button type="submit">Zamawiam</button>
+</form>
+</div>
+</body></html>
