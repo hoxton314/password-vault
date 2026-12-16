@@ -156,9 +156,12 @@ describe("rotation side panel, paired (fake daemon)", () => {
     const opened = v.context.waitForEvent("page", { timeout: 15_000 });
     d.event("rotation_open");
     const site = await opened;
-    // The new tab is reported before its navigation commits (it is still on the browser's initial
-    // page then, whose load state is "loaded" already): wait for the target itself.
-    await site.waitForURL(`${base}/change`, { timeout: 15_000 });
+    // Seen in CI now and then: the new page is not on the target (path "/"), and does not get there
+    // within 15 s either. Cause not known yet, so the error names where it is and what else is open.
+    await site.waitForURL(`${base}/change`, { timeout: 15_000 }).catch((e) => {
+      const open = v.context.pages().map((p) => p.url());
+      throw new Error(`the new tab is at ${JSON.stringify(site.url())}, not ${base}/change; open pages: ${JSON.stringify(open)}`, { cause: e });
+    });
     assert.equal(new URL(site.url()).pathname, "/change");
     assert.ok(s.log.some((l) => l.kind === "rotation_pending_open"));
     const tabId = await tabIdOf(v, `${base}/change`);
