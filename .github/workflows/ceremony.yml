@@ -1,6 +1,3 @@
-# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
-# on GitHub yet; expect to adjust it on the first run.
-#
 # /ceremony page gate (web/ceremony/README.md, api.md §4.5): TypeScript lint + unit tests, the build
 # made twice from clean in two directories and compared (reproducible output, threat-model.md
 # TM-R43), the server's static-route test on the built page (misc_static.rs,
@@ -42,7 +39,7 @@ jobs:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: npm ci
         working-directory: web/ceremony
@@ -83,7 +80,7 @@ jobs:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         run: .github/scripts/install-rust.sh

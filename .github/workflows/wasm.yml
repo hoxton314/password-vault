@@ -1,6 +1,3 @@
-# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
-# on GitHub yet; expect to adjust it on the first run.
-#
 # WASM gate (crypto.md §13): pvault-wasm's tests and the core's client-relevant vector files, compiled
 # for wasm32-unknown-unknown and run in Node and in a headless browser. Also builds the /bench page
 # and runs its Argon2id benchmark in Node, so every run logs the CI runner's WASM numbers for the
@@ -16,8 +13,8 @@
 # `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
 # installs its tools from a verified source, every time (slower, accepted). The action and the image
 # are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
-#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
-#             (the commit of the exact tag you want, e.g. v4.4.0)
+#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v7*'
+#             (the commit of the exact tag you want, e.g. v7.0.1)
 #   image:    the digest of the multi-arch index, e.g.
 #             T=$(curl -s 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull' | jq -r .token)
 #             curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
@@ -53,7 +50,7 @@ jobs:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         run: .github/scripts/install-rust.sh
@@ -86,7 +83,7 @@ jobs:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         run: .github/scripts/install-rust.sh
