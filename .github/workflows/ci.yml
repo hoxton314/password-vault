@@ -153,6 +153,13 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfido2-dev libclang-dev libssl-dev
           pkg-config --modversion libfido2
 
+      # pvault-admin's backup test runs deploy/backup.sh, which copies with rsync and refuses one older
+      # than 3.4.1. From Debian (bookworm-security has a newer one).
+      - name: Install rsync
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
+          rsync --version | head -n 1
+
       - name: test
         run: cargo test --workspace --locked
 
