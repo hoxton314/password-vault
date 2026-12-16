@@ -156,7 +156,9 @@ describe("rotation side panel, paired (fake daemon)", () => {
     const opened = v.context.waitForEvent("page", { timeout: 15_000 });
     d.event("rotation_open");
     const site = await opened;
-    await site.waitForLoadState();
+    // The new tab is reported before its navigation commits (it is still on the browser's initial
+    // page then, whose load state is "loaded" already): wait for the target itself.
+    await site.waitForURL(`${base}/change`, { timeout: 15_000 });
     assert.equal(new URL(site.url()).pathname, "/change");
     assert.ok(s.log.some((l) => l.kind === "rotation_pending_open"));
     const tabId = await tabIdOf(v, `${base}/change`);
