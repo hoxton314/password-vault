@@ -30,7 +30,8 @@ after(async () => {
 });
 
 async function open(url: string) {
-  await s.page.goto("about:blank");
+  // A fresh tab per link (Session.newTab).
+  await s.newTab();
   return s.page.goto(url);
 }
 

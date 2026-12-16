@@ -189,4 +189,18 @@ describe("vault with the real server", () => {
     assert.equal(after.state, "unlocked", `lock reason ${String(after.lockReason)}, alert ${String(after.alert)}`);
     assert.deepEqual(await popupTitles(v, "https", "login.example.test"), ["Example Login"]);
   });
+
+  it("losing the key-holding offscreen document locks the session (offscreen_gone, crypto §11)", async () => {
+    assert.equal((await v.view()).state, "unlocked");
+    // As if the browser killed it: closed behind the worker's back.
+    await v.sw.evaluate(() => (globalThis as unknown as { chrome: { offscreen: { closeDocument(): Promise<void> } } }).chrome.offscreen.closeDocument());
+    const end = Date.now() + 10_000;
+    let view = await v.view();
+    while (view.state !== "locked" && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 100));
+      view = await v.view();
+    }
+    assert.equal(view.state, "locked");
+    assert.equal(view.lockReason, "offscreen_gone");
+  });
 });

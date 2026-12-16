@@ -27,7 +27,9 @@ after(async () => {
 
 /** A fresh page load of `url` (as a new Auth Tab would do). */
 async function open(url: string) {
-  await s.page.goto("about:blank");
+  // A fresh tab per link, as the app opens it (Session.newTab: a callback navigation can leave the
+  // old tab blocked by an invisible external-protocol prompt).
+  await s.newTab();
   return s.page.goto(url);
 }
 
