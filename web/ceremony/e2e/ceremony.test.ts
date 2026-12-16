@@ -252,7 +252,13 @@ test("cancelling the security key prompt can be retried", async () => {
   // The key can't verify the user (no PIN): Chromium rejects with NotAllowedError, as for a cancel.
   const auth = await s.addAuthenticator(h.state.credentials, { userVerified: false });
   await main.getByRole("button", { name: "Use security key" }).click();
-  await main.getByText(/Cancelled|can't answer/).waitFor({ timeout: 20_000 });
+  await main
+    .getByText(/Cancelled|can't answer/)
+    .waitFor({ timeout: 20_000 })
+    .catch(async (e) => {
+      // What the page says instead, for the test log (as the next test does).
+      throw new Error(`${e}; page: ${await main.innerText()}`);
+    });
   assert.ok(await main.getByRole("button", { name: "Use security key" }).isEnabled());
   await s.removeAuthenticator(auth);
   checkClean(0);

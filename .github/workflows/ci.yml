@@ -113,6 +113,9 @@ jobs:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
       # The runner's preinstalled SDKs, which no step here uses: mounted only so that the first step
       # can delete them (free-disk.sh).
+      # pvault-daemon's Secret Service review test takes a socket out of its own child with
+      # pidfd_getfd(2), which Docker's default seccomp profile allows only with CAP_SYS_PTRACE.
+      options: --cap-add SYS_PTRACE
       volumes:
         - /usr/local/lib/android:/mnt/runner-unused/android
         - /usr/share/dotnet:/mnt/runner-unused/dotnet
@@ -160,12 +163,13 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
           rsync --version | head -n 1
 
+      # --no-fail-fast: every failing test binary in one run (a run takes a quarter of an hour).
       - name: test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       # The YubiKey path is off in the default build (like `tpm`); test it here (the lint job lints it).
       - name: test (ctap)
-        run: cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked
+        run: cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked --no-fail-fast
 
       - name: Disk left
         if: always()
