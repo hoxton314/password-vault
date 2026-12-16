@@ -30,6 +30,7 @@ after(async () => {
 });
 
 async function open(url: string) {
+  await s.freshTabAfterCallback();
   await s.page.goto("about:blank");
   return s.page.goto(url);
 }

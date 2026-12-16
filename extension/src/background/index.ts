@@ -8,6 +8,7 @@
 // events it registered on its first turn); each one awaits `ready` before touching state.
 
 import { ClassifyLimiter } from "./classify-limit.js";
+import { OffscreenDoc, lockIfOffscreenGone } from "./offscreen-doc.js";
 import * as platform from "../platform/index.js";
 import * as rotationPlatform from "../platform/rotation.js";
 import * as windows from "../platform/windows.js";
@@ -247,7 +248,7 @@ async function wipe(): Promise<void> {
       // Gone or stuck: closing the document drops the WASM instance anyway.
     }
   }
-  await platform.closeOffscreenDocument();
+  await offscreenDoc.close();
   // Review F1-5: a classify (page-driven) may have opened a new, keyless document meanwhile; keep its port.
   if (offscreenRpc === r) offscreenRpc = null;
   await platform.sessionStorage.clear();
@@ -281,6 +282,12 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 // Offscreen document
 
 let offscreenRpc: PortRpc | null = null;
+// Every create, close and existence check of the document, in order (offscreen-doc.ts).
+const offscreenDoc = new OffscreenDoc({
+  has: platform.hasOffscreenDocument,
+  create: () => platform.createOffscreenDocument(PATHS.offscreen, OFFSCREEN_JUSTIFICATION),
+  close: platform.closeOffscreenDocument,
+});
 let offscreenWaiters: Array<(r: PortRpc) => void> = [];
 
 function onOffscreenPort(port: platform.Port): void {
@@ -358,14 +365,19 @@ function onOffscreenPort(port: platform.Port): void {
   offscreenWaiters = [];
   port.onDisconnect(() => {
     if (offscreenRpc === r) offscreenRpc = null;
-    // The document may just be reconnecting (worker restart). If it's gone, the keys are gone.
+    // The document may just be reconnecting (worker restart). If it's gone, the keys are gone (crypto
+    // §11). Looked at after the operation in progress and the document create/close in flight: this
+    // may be the port of a document a lock closed, while the next unlock is still creating its own.
     setTimeout(() => {
       void (async () => {
         await ready;
-        if ((state.name === "unlocked" || state.name === "unlocking") && !(await platform.hasOffscreenDocument())) {
-          await serial(() => lock("offscreen_gone"));
-        }
-      })();
+        await lockIfOffscreenGone({
+          sessionLive: () => state.name === "unlocked" || state.name === "unlocking",
+          doc: offscreenDoc,
+          serial,
+          lock: () => lock("offscreen_gone"),
+        });
+      })().catch(() => undefined);
     }, 1_000);
   });
 }
@@ -379,9 +391,7 @@ async function ensureOffscreen(): Promise<PortRpc> {
       resolve(r);
     });
   });
-  if (!(await platform.hasOffscreenDocument())) {
-    await platform.createOffscreenDocument(PATHS.offscreen, OFFSCREEN_JUSTIFICATION);
-  }
+  await offscreenDoc.ensure();
   return waiting;
 }
 
@@ -447,7 +457,7 @@ const save = new SaveFlow({
   offscreen: ensureOffscreen,
   offscreenIfAlive: async () => {
     if (offscreenRpc && !offscreenRpc.isClosed) return offscreenRpc;
-    if (!(await platform.hasOffscreenDocument())) return null;
+    if (!(await offscreenDoc.exists())) return null;
     const t = new Promise<null>((r) => setTimeout(() => r(null), 2_000));
     return Promise.race([ensureOffscreen().catch(() => null), t]);
   },
@@ -626,7 +636,7 @@ async function deviceOrThrow(): Promise<StoredDevice> {
 async function closeOffscreenIfIdle(): Promise<void> {
   if (state.name !== "unlocked" && !enrolling) {
     offscreenRpc = null;
-    await platform.closeOffscreenDocument();
+    await offscreenDoc.close();
   }
 }
 
@@ -1327,7 +1337,7 @@ async function init(): Promise<void> {
     // Whatever a dead session left behind goes (TM-R19); a locked extension keeps no offscreen
     // document, not even for a pending save (review A C3).
     await platform.sessionStorage.clear();
-    if (offscreenAlive) await platform.closeOffscreenDocument();
+    if (offscreenAlive) await offscreenDoc.close();
   }
   await refreshBadge();
 }
@@ -1344,7 +1354,7 @@ if (__PVAULT_DEV__) {
       const r = await ensureOffscreen();
       return r.call("debug.probeMeta", {}, 15_000);
     },
-    closeOffscreen: () => platform.closeOffscreenDocument(),
+    closeOffscreen: () => offscreenDoc.close(),
     // F1 / C3 as amended (form-fill.md §2): what a live offscreen document holds. `pending` = saves
     // stashed, `vault` = how it answers a session method ("locked" for a keyless, classify-only one).
     // Null while no document is connected; never creates one.

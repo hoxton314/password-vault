@@ -27,6 +27,7 @@ after(async () => {
 
 /** A fresh page load of `url` (as a new Auth Tab would do). */
 async function open(url: string) {
+  await s.freshTabAfterCallback();
   await s.page.goto("about:blank");
   return s.page.goto(url);
 }

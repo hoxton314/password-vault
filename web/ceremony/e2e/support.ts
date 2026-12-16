@@ -26,6 +26,7 @@ export interface SeenRequest {
 
 export interface Session {
   readonly context: BrowserContext;
+  /** The current tab (`newTab()` replaces it). */
   readonly page: Page;
   readonly cdp: CDPSession;
   /** Every request the page made (any origin). */
@@ -39,6 +40,15 @@ export interface Session {
   /** A virtual YubiKey holding `credentials` (sign counters carried over from earlier ones). */
   addAuthenticator(credentials: readonly HarnessCredential[], opts?: { userVerified?: boolean }): Promise<string>;
   removeAuthenticator(id: string): Promise<void>;
+  /**
+   * If the current tab navigated to the pvault-auth:// callback, closes it and opens a fresh one.
+   * Such a tab may get Chromium's external-protocol prompt: invisible in headless mode, but
+   * tab-modal, so it swallows every later click in that tab. The OS handler lookup before it is
+   * asynchronous, so the prompt can come up after the next navigation has started, and navigating
+   * the same tab away doesn't reliably dismiss it. Virtual authenticators belong to a tab: add them
+   * after this.
+   */
+  freshTabAfterCallback(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -88,23 +98,37 @@ export async function openSession(apiBase: string): Promise<Session> {
     });
   });
 
-  const page = await context.newPage();
-  page.on("request", (r) => requests.push({ method: r.method(), url: r.url(), headers: r.headers() }));
-  page.on("console", (m) => {
-    // Only policy problems: a 404/410 answer also logs a console error, which is expected here.
-    if (/Content Security Policy|Trusted Type|CSP violation|Refused to/i.test(m.text())) problems.push(`console: ${m.text()}`);
-  });
-  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  let page: Page;
+  let cdp: CDPSession;
+  let calledBack = false;
+  const attach = async (): Promise<void> => {
+    calledBack = false;
+    page = await context.newPage();
+    page.on("request", (r) => requests.push({ method: r.method(), url: r.url(), headers: r.headers() }));
+    page.on("console", (m) => {
+      // Only policy problems: a 404/410 answer also logs a console error, which is expected here.
+      if (/Content Security Policy|Trusted Type|CSP violation|Refused to/i.test(m.text())) problems.push(`console: ${m.text()}`);
+    });
+    page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Page.enable");
-  cdp.on("Page.frameRequestedNavigation", (e: { url: string }) => navigations.push(e.url));
-  await cdp.send("WebAuthn.enable", { enableUI: false });
+    cdp = await context.newCDPSession(page);
+    await cdp.send("Page.enable");
+    cdp.on("Page.frameRequestedNavigation", (e: { url: string }) => {
+      navigations.push(e.url);
+      if (!e.url.startsWith("http")) calledBack = true;
+    });
+    await cdp.send("WebAuthn.enable", { enableUI: false });
+  };
+  await attach();
 
   return {
     context,
-    page,
-    cdp,
+    get page() {
+      return page;
+    },
+    get cdp() {
+      return cdp;
+    },
     requests,
     problems,
     navigations,
@@ -144,6 +168,12 @@ export async function openSession(apiBase: string): Promise<Session> {
       const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId: id });
       for (const c of credentials) signCounts.set(stdToB64url(c.credentialId), c.signCount);
       await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id });
+    },
+    async freshTabAfterCallback() {
+      if (!calledBack) return;
+      const old = page;
+      await attach();
+      await old.close();
     },
     async close() {
       await browser.close();

@@ -153,15 +153,20 @@ describe("rotation side panel, paired (fake daemon)", () => {
 
   it("rotation_open: the pending open target in a new tab, the panel enabled, the badge, Continue rotating", async () => {
     s.pendingOpen = { vault_id: "dmF1bHQtcm90", item_id: "aXRlbS1yb3Q", url: `${base}/change` };
+    // Seen in CI now and then: the new page is not on the target (path "/"), and does not get there
+    // within 15 s either. Cause not known yet, so the error names where it is, what else is open and
+    // which requests failed (a `chrome-error://chromewebdata/` page also has the path "/").
+    const failed: string[] = [];
+    const onFailed = (r: { url(): string; failure(): { errorText: string } | null }): void => void failed.push(`${r.url()}: ${r.failure()?.errorText ?? "?"}`);
+    v.context.on("requestfailed", onFailed);
     const opened = v.context.waitForEvent("page", { timeout: 15_000 });
     d.event("rotation_open");
     const site = await opened;
-    // Seen in CI now and then: the new page is not on the target (path "/"), and does not get there
-    // within 15 s either. Cause not known yet, so the error names where it is and what else is open.
     await site.waitForURL(`${base}/change`, { timeout: 15_000 }).catch((e) => {
       const open = v.context.pages().map((p) => p.url());
-      throw new Error(`the new tab is at ${JSON.stringify(site.url())}, not ${base}/change; open pages: ${JSON.stringify(open)}`, { cause: e });
+      throw new Error(`the new tab is at ${JSON.stringify(site.url())}, not ${base}/change; open pages: ${JSON.stringify(open)}; failed requests: ${JSON.stringify(failed)}`, { cause: e });
     });
+    v.context.off("requestfailed", onFailed);
     assert.equal(new URL(site.url()).pathname, "/change");
     assert.ok(s.log.some((l) => l.kind === "rotation_pending_open"));
     const tabId = await tabIdOf(v, `${base}/change`);
