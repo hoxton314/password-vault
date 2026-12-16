@@ -1,6 +1,3 @@
-# GitHub Actions port of the project's private CI workflow of the same name. UNTESTED: it has not run
-# on GitHub yet; expect to adjust it on the first run.
-#
 # Gate for every push and pull request (CLAUDE.md: CI is the gate before merging). Runs on a
 # GitHub-hosted Linux runner (`ubuntu-latest`), inside the pinned container. Uses no secrets, so it is
 # safe on pull requests.
@@ -12,14 +9,15 @@
 # `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
 # installs its tools from a verified source, every time (slower, accepted). The action and the image
 # are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
-#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
-#             (the commit of the exact tag you want, e.g. v4.4.0)
+#   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v7*'
+#             (the commit of the exact tag you want, e.g. v7.0.1)
 #   image:    the digest of the multi-arch index, e.g.
 #             T=$(curl -s 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull' | jq -r .token)
 #             curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
 #               https://registry-1.docker.io/v2/library/node/manifests/20-bookworm | grep -i docker-content-digest
 #             (or `skopeo inspect --raw docker://node:20-bookworm | sha256sum`)
-# Pinned 2026-11-12: checkout v4.4.0; node:20-bookworm index digest as below.
+# Pinned 2026-11-12: node:20-bookworm index digest as below. Pinned 2026-12-16: checkout v7.0.1 (the
+# first major versions that run on Node 24 are v5 and later; the runner no longer runs Node 20 actions).
 
 name: ci
 
@@ -41,14 +39,94 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  rust:
-    name: fmt, clippy, test, wasm32
+  # Two jobs, each with its own target dir: the checks (clippy's metadata, rustdoc, wasm32) and the
+  # test binaries together don't fit on a hosted runner's disk, and side by side they finish sooner.
+  # The test build alone is about 15 GB, more than the runner has free, so that job first deletes the
+  # runner's preinstalled SDKs it doesn't use.
+  lint:
+    name: fmt, clippy, rustdoc, wasm32
     runs-on: ubuntu-latest
     container:
       image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # The hotkey picker (crates/pvault-picker: iced_layershell -> xkbcommon) finds libxkbcommon
+      # through pkg-config at build time.
+      - name: Install pkg-config and libxkbcommon-dev
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev
+          pkg-config --modversion xkbcommon
+
+      # YubiKeys (feature `ctap`): libfido2-sys runs bindgen over the system fido.h (libclang) and
+      # links libfido2 + OpenSSL. Bookworm ships libfido2 1.12; fido2-rs 0.6.0 uses nothing newer
+      # (checked against libfido2's NEWS, 2026-11-16).
+      - name: Install libfido2-dev and libclang-dev
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfido2-dev libclang-dev libssl-dev
+          pkg-config --modversion libfido2
+
+      - name: rustfmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # The YubiKey path is off in the default build (like `tpm`); lint it here (the test job tests it).
+      - name: clippy (ctap)
+        run: cargo clippy -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --all-targets --locked -- -D warnings
+
+      - name: rustdoc
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+
+      # getrandom's `wasm_js` lives in pvault-wasm only (crypto.md §12), so pvault-core is built
+      # for wasm32 together with it; on its own it fails to compile there, by design.
+      - name: wasm32 build
+        run: cargo build -p pvault-core -p pvault-wasm --target wasm32-unknown-unknown --locked
+
+      # crypto.md §12: the deterministic test RNG must never reach a shipped artefact. Likewise the
+      # server's and the whois shim's `test-support` (fake whois, seeded RNG, manual clock, the test
+      # WebAuthn CA hook): dev-dependencies only, never a normal edge into a binary.
+      - name: No test-only features outside tests
+        run: |
+          tree=$(cargo tree --workspace -e normal,features --target all --locked)
+          for f in test-vectors test-support; do
+            if printf '%s\n' "$tree" | grep -F "feature \"$f\""; then
+              echo "a $f feature is enabled by a non-dev dependency" >&2
+              exit 1
+            fi
+          done
+
+      - name: Disk left
+        if: always()
+        run: df -h / "${CARGO_HOME:-$HOME/.cargo}" .
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+      # The runner's preinstalled SDKs, which no step here uses: mounted only so that the first step
+      # can delete them (free-disk.sh).
+      # pvault-daemon's Secret Service review test takes a socket out of its own child with
+      # pidfd_getfd(2), which Docker's default seccomp profile allows only with CAP_SYS_PTRACE.
+      options: --cap-add SYS_PTRACE
+      volumes:
+        - /usr/local/lib/android:/mnt/runner-unused/android
+        - /usr/share/dotnet:/mnt/runner-unused/dotnet
+        - /usr/local/.ghcup:/mnt/runner-unused/ghcup
+        - /usr/share/swift:/mnt/runner-unused/swift
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Free disk space
+        run: .github/scripts/free-disk.sh /mnt/runner-unused/*
 
       - name: Install Rust
         run: .github/scripts/install-rust.sh
@@ -78,41 +156,24 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libfido2-dev libclang-dev libssl-dev
           pkg-config --modversion libfido2
 
-      - name: rustfmt
-        run: cargo fmt --all --check
+      # pvault-admin's backup test runs deploy/backup.sh, which copies with rsync and refuses one older
+      # than 3.4.1. From Debian (bookworm-security has a newer one).
+      - name: Install rsync
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
+          rsync --version | head -n 1
 
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
+      # --no-fail-fast: every failing test binary in one run (a run takes a quarter of an hour).
       - name: test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
-      # The YubiKey path is off in the default build (like `tpm`); build, lint and test it here.
-      - name: clippy + test (ctap)
-        run: |
-          cargo clippy -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --all-targets --locked -- -D warnings
-          cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked
+      # The YubiKey path is off in the default build (like `tpm`); test it here (the lint job lints it).
+      - name: test (ctap)
+        run: cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked --no-fail-fast
 
-      - name: rustdoc
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
-
-      # getrandom's `wasm_js` lives in pvault-wasm only (crypto.md §12), so pvault-core is built
-      # for wasm32 together with it; on its own it fails to compile there, by design.
-      - name: wasm32 build
-        run: cargo build -p pvault-core -p pvault-wasm --target wasm32-unknown-unknown --locked
-
-      # crypto.md §12: the deterministic test RNG must never reach a shipped artefact. Likewise the
-      # server's and the whois shim's `test-support` (fake whois, seeded RNG, manual clock, the test
-      # WebAuthn CA hook): dev-dependencies only, never a normal edge into a binary.
-      - name: No test-only features outside tests
-        run: |
-          tree=$(cargo tree --workspace -e normal,features --target all --locked)
-          for f in test-vectors test-support; do
-            if printf '%s\n' "$tree" | grep -F "feature \"$f\""; then
-              echo "a $f feature is enabled by a non-dev dependency" >&2
-              exit 1
-            fi
-          done
+      - name: Disk left
+        if: always()
+        run: df -h / "${CARGO_HOME:-$HOME/.cargo}" .
 
   deny:
     name: cargo deny
@@ -123,7 +184,7 @@ jobs:
     env:
       CARGO_DENY_VERSION: 0.20.2
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust
         run: .github/scripts/install-rust.sh

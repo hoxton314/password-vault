@@ -262,6 +262,30 @@ async function swOf(context: BrowserContext): Promise<Worker> {
   );
 }
 
+/**
+ * Waits until the worker's script has run to its end (its message listeners are registered) and its
+ * start-up is through. Playwright reports a service worker as soon as it exists, which is before
+ * that: a popup opened in that gap sends `state.get` to a worker that isn't listening yet and gets
+ * no answer. In a browser the worker starts with the browser (or with the installation), long before
+ * anybody can click the toolbar button; a test opens the popup in the same millisecond. The gap is
+ * widest after `restart()` with another build, where the extension is registered anew, on a
+ * machine with few cores.
+ */
+async function workerStarted(sw: Worker): Promise<void> {
+  const until = Date.now() + 15_000;
+  for (;;) {
+    const up = await sw.evaluate(async () => {
+      const d = (globalThis as unknown as Record<string, Record<string, () => unknown> | undefined>)["__pvaultDebug"];
+      if (!d) return false;
+      await d["ready"]!();
+      return true;
+    });
+    if (up) return;
+    if (Date.now() > until) throw new Error("the extension's service worker did not finish starting");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 export async function startVault(opts: StartVaultOptions = {}): Promise<Vault> {
   const work = mkdtempSync(join(tmpdir(), "pvault-vault-"));
   const profile = join(work, "profile");
@@ -381,6 +405,7 @@ export async function startVault(opts: StartVaultOptions = {}): Promise<Vault> {
     let ext = await launch(launchOpts);
     cleanup.push(() => ext.close());
     let sw = ext.sw;
+    await workerStarted(sw);
 
     const debug = async <T>(fn: string): Promise<T> =>
       (await sw.evaluate(
@@ -410,7 +435,13 @@ export async function startVault(opts: StartVaultOptions = {}): Promise<Vault> {
         const page = await ext.context.newPage();
         if (forPage) await forPage.bringToFront();
         await page.goto(`${EXTENSION_ORIGIN}/popup.html`);
-        await page.locator("main[data-state], form[data-state]").first().waitFor({ state: "visible", timeout: 15_000 });
+        try {
+          await page.locator("main[data-state], form[data-state]").first().waitFor({ state: "visible", timeout: 15_000 });
+        } catch (e) {
+          // What the popup shows instead, for the test log (synthetic data only).
+          const shown = await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "(unreadable)");
+          throw new Error(`the popup drew no screen; it shows: ${JSON.stringify(shown.slice(0, 300))}`, { cause: e });
+        }
         return page;
       },
 
@@ -577,6 +608,7 @@ export async function startVault(opts: StartVaultOptions = {}): Promise<Vault> {
         }
         ext = await launch(launchOpts);
         sw = await swOf(ext.context);
+        await workerStarted(sw);
       },
 
       close: undo,

@@ -350,9 +350,16 @@ fn audit_c7_backup_stages_outside_the_data_dir() {
     )
     .unwrap();
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // As root (a CI container) the script takes its real path and runs the admin as PVAULT_RUN_AS,
+    // by default the service user, which only a deployed host has. The test names the user it runs
+    // as instead, so it needs no particular account; without root the script ignores the value.
+    let me = Command::new("id").arg("-un").output().unwrap();
+    assert!(me.status.success());
+    let me = String::from_utf8(me.stdout).unwrap().trim().to_owned();
     let run = |swap_root: &Path| {
         Command::new("bash")
             .arg(&script)
+            .env("PVAULT_RUN_AS", &me)
             .env("PVAULT_ARRAY", &array)
             .env("PVAULT_DATA", &data)
             .env("PVAULT_BACKUP_DEST", &dest)
