@@ -515,9 +515,13 @@ mod tests {
         .unwrap();
         assert_eq!(p.value.len(), 12);
         assert!(p.value.chars().all(char::is_alphanumeric));
-        let w = generate_passphrase(7, PassphraseSeparator::Hyphen).unwrap();
-        assert_eq!(w.value.split('-').count(), 7);
-        assert!(master_password_strength(w.value.replace('-', " "), vec![]).accepted);
+        // Space, not Hyphen: the EFF list has hyphenated words (drop-down, t-shirt, …), so splitting a
+        // hyphen-separated phrase would sometimes count 8.
+        let w = generate_passphrase(7, PassphraseSeparator::Space).unwrap();
+        assert_eq!(w.value.split(' ').count(), 7);
+        assert!(master_password_strength(w.value.clone(), vec![]).accepted);
+        let h = generate_passphrase(7, PassphraseSeparator::Hyphen).unwrap();
+        assert!(h.value.split('-').count() >= 7);
         let weak = master_password_strength("password123".into(), vec![]);
         assert!(!weak.accepted);
         assert_eq!(weak.refused.as_deref(), Some("too_weak"));
