@@ -141,8 +141,17 @@ mod tests {
 
     #[test]
     fn passphrase() {
-        let p = generate_passphrase_inner(7, Some("hyphen")).unwrap();
-        assert_eq!(p.value().split('-').count(), 7);
+        // Space: the EFF list has hyphenated words (drop-down, t-shirt, …), so a hyphen split could count 8.
+        let p = generate_passphrase_inner(7, Some("space")).unwrap();
+        assert_eq!(p.value().split(' ').count(), 7);
+        assert!(
+            generate_passphrase_inner(7, Some("hyphen"))
+                .unwrap()
+                .value()
+                .split('-')
+                .count()
+                >= 7
+        );
         assert!(p.entropy_bits() > 90.0);
         assert_eq!(
             generate_passphrase_inner(0, None).err(),
