@@ -1657,7 +1657,10 @@ EOF
 verify() {
   say "verify"
   local bad=0 c repo_user
+  # The "who can't connect" checks need an ordinary user: the repo's owner, or `nobody` when the
+  # repo is root's (a root-owned deploy clone), since root passes any socket's file mode.
   repo_user=$(stat -c %U "$REPO")
+  [ "$repo_user" != root ] || repo_user=nobody
   ok() { echo "  OK   $*"; }
   no() { echo "  FAIL $*"; bad=1; }
   local wants=("$SERVER_DIR/server.sock pvault:$PROXY_GROUP 660 socket" "$HEALTH_SOCK pvault:pvault 600 socket") socks
