@@ -562,6 +562,33 @@ impl WebSession {
         })
     }
 
+    /// The codes list (api.md §22, AP-D4): JSON `[{vault_id, item_id, title, issuer, label, digits,
+    /// period, sensitive, code, remaining_s}]`, TOTP logins only (no HOTP), not archived or trashed,
+    /// sorted by title. A sensitive login has `code` (and `issuer`, `label`, `digits`, `period`)
+    /// `null`: its code comes from `totp` after `reauthenticate`. `code: null` too for an item a
+    /// newer version saved or an unusable `otp`. Call it again when a `remaining_s` runs out.
+    /// **The codes are secrets.**
+    #[wasm_bindgen(js_name = otpList, unchecked_return_type = "string")]
+    pub fn otp_list(&self) -> Result<JsValue, JsError> {
+        self.read(|s| s.otp_list().map(|z| JsValue::from_str(&z)))
+    }
+
+    /// A login's passkeys, read only (api.md §22, AP-D4): JSON `[{credential_id_b64, rp_id,
+    /// user_name, user_display_name, label, created_at, last_used_at}]` (`created_at` ms,
+    /// `last_used_at` a UTC day in ms or `null`); `[]` for an item without passkeys. No key
+    /// material; not a secret. Errors: `unknown_item`, `unknown_vault`, `bad_vault_id`,
+    /// `bad_item_id`.
+    pub fn passkeys(
+        &self,
+        #[wasm_bindgen(js_name = vaultId)] vault_id: String,
+        #[wasm_bindgen(js_name = itemId)] item_id: String,
+    ) -> Result<String, JsError> {
+        self.read(|s| {
+            let (v, i) = ids(&vault_id, &item_id)?;
+            s.passkeys(&v, &i)
+        })
+    }
+
     /// D24: the `MP` typed again before one use of the sensitive item `(vaultId, itemId)` (the next
     /// concealed `copyValue` or `totp` of that item), valid for 60 s. Runs Argon2id (about a second);
     /// `mp` is zeroed before this returns. Errors: `invalid_credentials`, `unknown_item`,
