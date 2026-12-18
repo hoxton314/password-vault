@@ -2961,3 +2961,27 @@ Data: `devices` gains `attested` (0/1), `attestation_format`, `attested_at`, `at
 Install policy: `[policy.attestation] apple_development` (default false), Android status-list refresh
 (default from `Cache-Control`, clamped to 1 h–24 h: a longer `max-age` is capped at 24 h so a
 revocation is seen within a day; IP-9 review L4, D94).
+
+## 27. QR decoding and migration parsing in the core (Phase AP, D111, owner 2026-12-18)
+
+Amends §1 and the §7.2 remark "the core has no QR crate": the core **decodes** one-time-code QRs;
+rendering the recovery-kit QR stays in the clients.
+
+- §1 table, new row: **QR decoding** (ISO/IEC 18004) of a one-time-code QR from an image, in
+  `pvault-core` behind a cargo feature `qr` (on for `pvault-desktop`, `pvault-ffi`, `pvault-cli`; off
+  for `pvault-wasm` and `pvault-server`, so the viewer and the server don't carry it). Crate (AP-D5):
+  **`rqrr`** (MIT OR Apache-2.0, pure Rust, no `unsafe`-heavy C bindings). Image
+  decoding: `png` (already a core dependency) and `zune-jpeg` (MIT/Apache/Zlib) for JPEG; other formats
+  refused. Recovery-kit QR **rendering** stays in the clients (§7.2 unchanged).
+- Input limits before decoding: file ≤ 8 MiB, ≤ 4096 × 4096 pixels, ≤ 16 M pixels, grey-scaled in the
+  core; a decode is a pure function (bytes in, `Vec<String>` of QR payloads out, no I/O, no logging of
+  the payloads). Payloads that are not `otpauth://` or `otpauth-migration://` are refused with a code
+  (`qr_not_otp`), the text is not echoed.
+- `otpauth-migration://` protobuf: **`prost`** (AP-D6) with hand-written `#[derive(prost::Message)]`
+  structs for the five messages (no `protoc`, no `build.rs`), Apache-2.0.
+- Test vectors (`crates/pvault-core/tests/vectors/qr/`): synthetic seeds only. (1) QR images generated
+  with the `qrcode` crate (already in `Cargo.lock`, dev-dependency) for every ECC level and a few
+  rotations/scales, round-tripped; (2) a fixed set of PNG/JPEG fixtures checked in with their expected
+  payloads (screenshots of synthetic exports, including a 2-part migration batch); (3) protobuf payloads
+  with known decodings, including `MD5`, unknown enum values, a truncated payload and an over-long
+  varint; (4) fuzz target `qr_decode` and `migration_parse` (cargo-fuzz, not in CI gate).
