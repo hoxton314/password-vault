@@ -2943,3 +2943,32 @@ short "other VPNs / LAN only" page (`none` + sources; the warnings). Each exampl
   LAN can reach it; the vault's own sign-in and device enrolment are then the only protection."
 - With empty `gate.sources`: "Rate-limit blocks follow the source address; an attacker who can change
   addresses gets more guesses before the alerts (the master password's 80 bits are the defence)."
+
+## 22. PROPOSED (Phase AP, not agreed): merge rows and IPC for the authenticator and passkeys
+
+> **Status: PROPOSED, not agreed** (Phase AP gap audit, `docs/AP-GAP-AUDIT.md`).
+
+Proposed additions to §5.5:
+
+| Field / case | Proposed rule |
+|---|---|
+| A `passkeys`/`passkey_secrets` element deleted on one side, changed (label, `last_used_at`) on the other | the delete wins on both lists |
+| `PasskeySecret.last_used_at` | `max` (only if AP-D3 (a)) |
+| `PasskeyRef.label` | the "same field" row |
+
+Proposed daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
+panel except `OtpList` without HOTP):
+
+- `OtpList` → `[{item, title, issuer, label, kind, digits, period, code?, remaining?}]`: TOTP codes for
+  every non-sensitive, non-archived, non-trashed login with `otp`; HOTP and D24 items without `code`.
+- `OtpHotpNext {item}` → `Otp`: increments `counter` in an item write, then returns the code for the new
+  counter (the code is never shown for a counter that wasn't committed). Replaces the `NotImplemented`
+  in `backend/items.rs`.
+- `OtpAdd {item?, uri}`: adds/replaces an item's `otp` from an `otpauth://` URI (the desktop decoded the
+  QR, TM-R63); replace asks for confirmation in the UI.
+- `MigrationPreview {payloads: [string]}` / `MigrationApply {plan_id, choices}`: data-model §21.4.
+- `PasskeyList {item}` → `[{credential_id_b64, rp_id, user_name, user_display_name?, label?, created_at,
+  last_used_at?}]` (no key material); `PasskeyRename {item, credential_id, label}`;
+  `PasskeyDelete {item, credential_id}`.
+
+Web viewer (WASM `WebSession`): `otpList()` (TOTP only, read-only) and `passkeys(itemId)` (list only).

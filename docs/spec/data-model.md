@@ -1668,3 +1668,79 @@ key's Android chain is checked against it at `recover/finish`.
 | iOS / iPadOS | Secure Enclave, same group, `…WhenPasscodeSetThisDeviceOnly` | `ApprovalSignKP` (per-use biometry/passcode) |
 | Android | Keystore (StrongBox if present) | `ApprovalSignKP` (per-use auth, timeout 0) |
 | All native | device-local settings | open approvals and actions are **not** stored; they come from the server each time |
+
+## 21. PROPOSED (Phase AP, not agreed): authenticator and in-app passkeys
+
+> **Status: PROPOSED, not agreed.** Written by the Phase AP gap audit (`docs/AP-GAP-AUDIT.md`). Nothing
+> here is built or normative until the owner answers the decisions in the audit (§3 there, AP-D1…) and
+> the orchestrator records the answers. Code follows §2.4 as it stands until then.
+
+### 21.1 `PasskeyRef.label` (rename) — proposed
+
+```
+PasskeyRef = {
+  credential_id: bstr, rp_id: tstr,
+  user_handle: bstr, user_name: tstr, ? user_display_name: tstr,
+  created_at: ms,
+  ? label: tstr,                     ; PROPOSED: the owner's own name for this passkey, ≤ 128 chars
+}
+```
+
+- "Rename" in the desktop app sets `label`; it **never** changes `user_name` / `user_display_name`, which
+  are the relying party's values (the iOS identity store, Android Credential Manager and the extension's
+  account chooser keep showing them; D45 rule unchanged). Empty string = remove the label.
+- Lives in the overview (no secret; the list needs it without decrypting details). An older reader keeps
+  it as an unknown key (§1.2 rule 1), so no format version bump.
+- Merge (api.md §5.5): part of the `passkeys` element; a rename on both sides follows the "same field"
+  row, a rename on one side and a delete on the other: the delete wins (see 21.3).
+
+### 21.2 `PasskeySecret.last_used_at` — proposed semantics
+
+Today the field exists (§2.4) but **no client writes it** (`passkey/mod.rs` creates it as `None`;
+assertions write nothing, "no write per assertion"). Showing "last used" (AP-2) needs one of
+(owner decision AP-D3 in the audit):
+
+- **(a) Synced, throttled:** after a successful assertion the asserting client writes `last_used_at`,
+  rounded down to the UTC day, **at most once per passkey per day** (no write if the stored day is
+  today). An ordinary item commit; the server sees an item revision at roughly sign-in time.
+- **(b) Not synced:** each device keeps its own last-use time in RAM only (D3), lost at restart; the list
+  shows the newest of what this device knows.
+- **(c) Not shown:** the list shows "created" only; `last_used_at` stays unwritten.
+
+Merge for (a): `max` (like HOTP `counter`), never a conflict copy.
+
+### 21.3 Passkey delete — proposed
+
+- Deleting a passkey removes the `PasskeyRef` **and** the `PasskeySecret` with that `credential_id` in one
+  item write (the §2.4 set rule holds after the write). It is not undoable: the private key is not kept
+  in `history` or anywhere else. The relying party still lists the credential until the owner removes it
+  there; the UI says so.
+- Merge (api.md §5.5): with the three-way merge a delete on one side and no change on the other removes
+  the element; a delete on one side and an edit (rename, `last_used_at`) of the same element on the
+  other: **the delete wins** for both lists (a resurrected key the owner deleted is the worse failure).
+- Only the native management clients (D38) delete; the web viewer and the extension don't (owner
+  decision AP-D2).
+
+### 21.4 `otpauth-migration://` import — proposed
+
+- Payload: `otpauth-migration://offline?data=<base64 of a protobuf MigrationPayload>` (Google
+  Authenticator export). Fields read: `otp_parameters[]` {`secret` bytes, `name`, `issuer`,
+  `algorithm` (SHA1/SHA256/SHA512/MD5), `digits` (SIX/EIGHT), `type` (HOTP/TOTP), `counter`},
+  `version`, `batch_size`, `batch_index`, `batch_id`.
+- Each entry is mapped to an `Otp` (§2.4) with the same limits as `otpauth://` (seed 10–256 B, digits
+  6/7/8, default period 30). Refused per entry with a reason code, never silently changed: `MD5`,
+  unknown algorithm/digits/type, short seed. The export has no `period`: 30 s is assumed (the format has
+  no field for it).
+- A multi-QR export (`batch_size` > 1) is collected by `batch_id` until all `batch_index` values are seen;
+  a partial set can still be imported after a warning listing the missing parts.
+- Entries go through the import planner (`pvault_core::import::plan`) as a preview before anything is
+  written: each entry becomes either "add to an existing login" (proposed match: the login has no `otp`
+  and its title or a URL host matches the issuer, case-folded) or "new login" (title = issuer, else
+  name). An existing login that already has an `otp` is never overwritten; it is listed as a conflict for
+  the owner to choose. Rows are shown with issuer and account name only, never the seed.
+- `source_kind`/`via`: `import` (as CSV import).
+
+### 21.5 What these proposals don't change
+
+`Otp` (§2.4) is unchanged: HOTP stepping writes `counter` as today's merge rule expects (`max`). No new
+item type, no server table, nothing new the server learns (§6) except, under 21.2 (a), revision timing.
