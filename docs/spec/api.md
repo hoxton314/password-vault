@@ -2944,19 +2944,17 @@ short "other VPNs / LAN only" page (`none` + sources; the warnings). Each exampl
 - With empty `gate.sources`: "Rate-limit blocks follow the source address; an attacker who can change
   addresses gets more guesses before the alerts (the master password's 80 bits are the defence)."
 
-## 22. PROPOSED (Phase AP, not agreed): merge rows and IPC for the authenticator and passkeys
+## 22. Merge rows and IPC for the authenticator and passkeys (Phase AP, D111, owner 2026-12-18)
 
-> **Status: PROPOSED, not agreed** (Phase AP gap audit, `docs/AP-GAP-AUDIT.md`).
+Additions to §5.5:
 
-Proposed additions to §5.5:
-
-| Field / case | Proposed rule |
+| Field / case | Rule |
 |---|---|
 | A `passkeys`/`passkey_secrets` element deleted on one side, changed (label, `last_used_at`) on the other | the delete wins on both lists |
-| `PasskeySecret.last_used_at` | `max` (only if AP-D3 (a)) |
+| `PasskeySecret.last_used_at` | `max` |
 | `PasskeyRef.label` | the "same field" row |
 
-Proposed daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
+Daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
 panel except `OtpList` without HOTP):
 
 - `OtpList` → `[{item, title, issuer, label, kind, digits, period, code?, remaining?}]`: TOTP codes for
@@ -2969,6 +2967,6 @@ panel except `OtpList` without HOTP):
 - `MigrationPreview {payloads: [string]}` / `MigrationApply {plan_id, choices}`: data-model §21.4.
 - `PasskeyList {item}` → `[{credential_id_b64, rp_id, user_name, user_display_name?, label?, created_at,
   last_used_at?}]` (no key material); `PasskeyRename {item, credential_id, label}`;
-  `PasskeyDelete {item, credential_id}`.
+  `PasskeyDelete {item, credential_id}` (after the UI's confirmation and D66 verification).
 
 Web viewer (WASM `WebSession`): `otpList()` (TOTP only, read-only) and `passkeys(itemId)` (list only).

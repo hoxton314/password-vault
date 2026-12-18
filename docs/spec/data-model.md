@@ -1669,20 +1669,19 @@ key's Android chain is checked against it at `recover/finish`.
 | Android | Keystore (StrongBox if present) | `ApprovalSignKP` (per-use auth, timeout 0) |
 | All native | device-local settings | open approvals and actions are **not** stored; they come from the server each time |
 
-## 21. PROPOSED (Phase AP, not agreed): authenticator and in-app passkeys
+## 21. Authenticator and in-app passkeys (Phase AP, D111, owner 2026-12-18)
 
-> **Status: PROPOSED, not agreed.** Written by the Phase AP gap audit (`docs/AP-GAP-AUDIT.md`). Nothing
-> here is built or normative until the owner answers the decisions in the audit (§3 there, AP-D1…) and
-> the orchestrator records the answers. Code follows §2.4 as it stands until then.
+> Agreed by the owner 2026-12-18 (D111, `docs/AP-GAP-AUDIT.md` AP-D1…D8). Choices C1–C9 there are
+> accepted for the build, to confirm.
 
-### 21.1 `PasskeyRef.label` (rename) — proposed
+### 21.1 `PasskeyRef.label` (rename)
 
 ```
 PasskeyRef = {
   credential_id: bstr, rp_id: tstr,
   user_handle: bstr, user_name: tstr, ? user_display_name: tstr,
   created_at: ms,
-  ? label: tstr,                     ; PROPOSED: the owner's own name for this passkey, ≤ 128 chars
+  ? label: tstr,                     ; the owner's own name for this passkey, ≤ 128 chars
 }
 ```
 
@@ -1694,22 +1693,15 @@ PasskeyRef = {
 - Merge (api.md §5.5): part of the `passkeys` element; a rename on both sides follows the "same field"
   row, a rename on one side and a delete on the other: the delete wins (see 21.3).
 
-### 21.2 `PasskeySecret.last_used_at` — proposed semantics
+### 21.2 `PasskeySecret.last_used_at`
 
-Today the field exists (§2.4) but **no client writes it** (`passkey/mod.rs` creates it as `None`;
-assertions write nothing, "no write per assertion"). Showing "last used" (AP-2) needs one of
-(owner decision AP-D3 in the audit):
+The field exists (§2.4) but was never written (`passkey/mod.rs` created it as `None`). From AP-2
+(D111, AP-D3): after a successful assertion the asserting client writes `last_used_at`, rounded down to
+the UTC day, **at most once per passkey per day** (no write if the stored day is today), as an ordinary
+item commit. The server thereby sees an item revision near sign-in days, at most one per passkey per day
+(threat-model TM-R66). Merge: `max` (like HOTP `counter`), never a conflict copy.
 
-- **(a) Synced, throttled:** after a successful assertion the asserting client writes `last_used_at`,
-  rounded down to the UTC day, **at most once per passkey per day** (no write if the stored day is
-  today). An ordinary item commit; the server sees an item revision at roughly sign-in time.
-- **(b) Not synced:** each device keeps its own last-use time in RAM only (D3), lost at restart; the list
-  shows the newest of what this device knows.
-- **(c) Not shown:** the list shows "created" only; `last_used_at` stays unwritten.
-
-Merge for (a): `max` (like HOTP `counter`), never a conflict copy.
-
-### 21.3 Passkey delete — proposed
+### 21.3 Passkey delete
 
 - Deleting a passkey removes the `PasskeyRef` **and** the `PasskeySecret` with that `credential_id` in one
   item write (the §2.4 set rule holds after the write). It is not undoable: the private key is not kept
@@ -1718,10 +1710,9 @@ Merge for (a): `max` (like HOTP `counter`), never a conflict copy.
 - Merge (api.md §5.5): with the three-way merge a delete on one side and no change on the other removes
   the element; a delete on one side and an edit (rename, `last_used_at`) of the same element on the
   other: **the delete wins** for both lists (a resurrected key the owner deleted is the worse failure).
-- Only the native management clients (D38) delete; the web viewer and the extension don't (owner
-  decision AP-D2).
+- Only the desktop app (D38 management client) deletes in AP; the web viewer and the extension don't (D111, AP-D2). A delete asks for confirmation and the D66 user verification.
 
-### 21.4 `otpauth-migration://` import — proposed
+### 21.4 `otpauth-migration://` import
 
 - Payload: `otpauth-migration://offline?data=<base64 of a protobuf MigrationPayload>` (Google
   Authenticator export). Fields read: `otp_parameters[]` {`secret` bytes, `name`, `issuer`,
@@ -1734,13 +1725,13 @@ Merge for (a): `max` (like HOTP `counter`), never a conflict copy.
 - A multi-QR export (`batch_size` > 1) is collected by `batch_id` until all `batch_index` values are seen;
   a partial set can still be imported after a warning listing the missing parts.
 - Entries go through the import planner (`pvault_core::import::plan`) as a preview before anything is
-  written: each entry becomes either "add to an existing login" (proposed match: the login has no `otp`
+  written: each entry becomes either "add to an existing login" (match: the login has no `otp`
   and its title or a URL host matches the issuer, case-folded) or "new login" (title = issuer, else
   name). An existing login that already has an `otp` is never overwritten; it is listed as a conflict for
   the owner to choose. Rows are shown with issuer and account name only, never the seed.
 - `source_kind`/`via`: `import` (as CSV import).
 
-### 21.5 What these proposals don't change
+### 21.5 What this doesn't change
 
 `Otp` (§2.4) is unchanged: HOTP stepping writes `counter` as today's merge rule expects (`max`). No new
-item type, no server table, nothing new the server learns (§6) except, under 21.2 (a), revision timing.
+item type, no server table, nothing new the server learns (§6) except the revision timing of 21.2.

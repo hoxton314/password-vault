@@ -1,12 +1,12 @@
 # Phase AP gap audit: in-app passkeys and authenticator
 
-Status: **audit + proposal, nothing built.** Phase AP was pulled forward ahead of IP-9's live run (D110).
-Scope is the AP row of `docs/PLAN.md` §6. Spec changes this audit needs are written into the spec files
-as **PROPOSED, not agreed** sections:
+Status: **audit done, decisions answered (D111, owner 2026-12-18), nothing built.** Phase AP was pulled
+forward by the owner on 2026-12-17, ahead of IP-9's live run.
+Scope is the AP row of `docs/PLAN.md` §6. The agreed spec text is in:
 
 - `docs/spec/data-model.md` §21 (passkey `label`, `last_used_at` semantics, delete, migration import)
 - `docs/spec/crypto.md` §27 (QR decoding and migration parsing in the core, crates, test vectors)
-- `docs/spec/threat-model.md` §21 (TM-R61…R66, proposed)
+- `docs/spec/threat-model.md` §21 (TM-R61…R66)
 - `docs/spec/api.md` §22 (merge rows, daemon IPC, viewer WASM calls)
 
 Line numbers are against `main` at `0cde0be`.
@@ -23,7 +23,7 @@ Line numbers are against `main` at `0cde0be`.
 | **HOTP counter step** | merge takes `max` (`pvault-core/src/client/merge.rs:10`, api §5.5); daemon refuses HOTP: `crates/pvault-daemon/src/backend/items.rs:336` (`NotImplemented`); WASM refuses HOTP `session.rs:796`; wasm `otp.rs:57` | write-then-show step (`OtpHotpNext`); a core helper "next HOTP" that returns the updated details | `pvault-core`, `pvault-daemon`, `pvault-native`, `pvault-desktop` |
 | Add from `otpauth://` URI | desktop edit field accepts the URI or a bare secret: `screens/items/edit.rs:838`, `:1198`; CLI `pvault-cli/src/cli.rs:481` (`--otp`, no echo); CLI `otp` command `commands.rs:495` | — (exists) | — |
 | **Add from QR in an image file / clipboard** | no QR decoding in Rust; the core explicitly has no QR crate (`docs/spec/crypto.md` §1 line 50, §7.2; feedback row line 1839). Mobile decodes on the platform: iOS AVFoundation `apps/ios/PasswordVault/Views/QRScanView.swift:1`, `OtpScan.swift`; Android ZXing `apps/android/app/src/main/kotlin/org/example/pvault/session/OtpQr.kt:91`, `gradle/libs.versions.toml:17`. Desktop clipboard is write-only for secrets: `crates/pvault-desktop/src/clipboard.rs:1` | QR decode in `pvault-core` (feature `qr`, crypto §27), image limits; desktop file chooser + "paste image" (read clipboard image on explicit action), then `OtpAdd` | `pvault-core`, `pvault-desktop` |
-| **`otpauth-migration://` import** | refused everywhere: iOS `OtpScan.swift:77`, Android `OtpQr.kt:57`; FFI test `crates/pvault-ffi/tests/otp_scan_codes.rs:40` asserts the refusal. Import planner exists for CSV: `crates/pvault-core/src/import/plan.rs`, `apply.rs`; `plan.rs:148` `totp_seed_exposed` | protobuf parse (crate choice AP-D6), mapping to `Otp`, batch collection, planner rows, desktop preview screen | `pvault-core`, `pvault-daemon`, `pvault-native`, `pvault-desktop` |
+| **`otpauth-migration://` import** | refused everywhere: iOS `OtpScan.swift:77`, Android `OtpQr.kt:57`; FFI test `crates/pvault-ffi/tests/otp_scan_codes.rs:40` asserts the refusal. Import planner exists for CSV: `crates/pvault-core/src/import/plan.rs`, `apply.rs`; `plan.rs:148` `totp_seed_exposed` | protobuf parse (`prost`, AP-D6), mapping to `Otp`, batch collection, planner rows, desktop preview screen | `pvault-core`, `pvault-daemon`, `pvault-native`, `pvault-desktop` |
 | **Codes list in the web viewer** (read-only, D38) | per-item TOTP only (above) | `WebSession.otpList()` (TOTP only, D24 items without code), a list view with search and countdown, copy via the existing clipboard rule `logic.ts:416` | `pvault-wasm`, `web/viewer` |
 | Extension | TOTP fill (`extension/src/background/fill.ts:3`) | nothing in AP scope | — |
 
@@ -31,7 +31,7 @@ Line numbers are against `main` at `0cde0be`.
 
 | Item | Exists today | Missing | Touches |
 |---|---|---|---|
-| Data | `PasskeyRef` (overview) `crates/pvault-core/src/model/login.rs:201`; `PasskeySecret` (details) `:249`, `last_used_at` `:263`; data-model §2.4 | `last_used_at` is **never written**: created as `None` in `crates/pvault-core/src/passkey/mod.rs:666`, assertions write nothing ("no write per assertion"). No field for an owner-given name | proposed `PasskeyRef.label`, `last_used_at` policy (AP-D3) — `pvault-core` |
+| Data | `PasskeyRef` (overview) `crates/pvault-core/src/model/login.rs:201`; `PasskeySecret` (details) `:249`, `last_used_at` `:263`; data-model §2.4 | `last_used_at` is **never written**: created as `None` in `crates/pvault-core/src/passkey/mod.rs:666`, assertions write nothing ("no write per assertion"). No field for an owner-given name | `PasskeyRef.label`, `last_used_at` daily write (AP-D3) — `pvault-core` |
 | Listing API | core `client/passkeys.rs:162` `all_passkey_refs`, `:187` `passkey_refs(rp_id)`; FFI `crates/pvault-ffi/src/passkeys.rs:555`; extension/daemon passkey IPC `proto.rs:1318`–`1377` (create/assert only) | daemon `PasskeyList {item}`; WASM `passkeys(itemId)` | `pvault-native`, `pvault-daemon`, `pvault-wasm` |
 | **List in desktop** | none (no passkey UI in `pvault-desktop`) | a passkeys section in item detail: site (`rp_id`), user, label, created, last used | `pvault-desktop` |
 | **List in web viewer** | none | read-only section in item detail | `web/viewer` |
@@ -46,16 +46,16 @@ Line numbers are against `main` at `0cde0be`.
 - **D5b**: unchanged; AP adds management UI, not new provider paths.
 - **D50**: no effect (the rotation agent never sees seeds or codes; nothing in AP feeds it).
 - **D24/D36**: sensitive items keep re-auth in every new list.
-- **D22/TM-R24**: clipboard rules apply to codes unchanged (TM-R62 proposed adds the period-end clear).
+- **D22/TM-R24**: clipboard rules apply to codes unchanged (TM-R62 adds the period-end clear).
 
-## 2. Spec changes proposed (summary)
+## 2. Spec changes (summary)
 
-See the PROPOSED sections listed at the top. In short: QR decoding with `rqrr` behind a core feature,
+See the sections listed at the top. In short: QR decoding with `rqrr` behind a core feature,
 JPEG/PNG only, size limits, decode in the desktop process; migration protobuf with `prost` derive; a
 `label` on `PasskeyRef`; three options for `last_used_at`; delete-wins merge; new daemon IPC and WASM
 calls; codes-never-seeds and clipboard rules.
 
-## 3. Decisions for the owner
+## 3. Decisions for the owner (answered 2026-12-18: all as recommended, D111)
 
 1. **AP-D1 Seeds never shown.** Confirm that no client (desktop all-codes view, viewer) ever shows a
    stored seed or exports it as `otpauth://`/QR, only the current code. *Recommendation: confirm (no seed
@@ -83,7 +83,7 @@ calls; codes-never-seeds and clipboard rules.
 8. **AP-D8 Rename semantics.** A rename sets a new `label` and never changes the RP's `user_name`
    (OS pickers and the iOS identity store keep the RP's name). *Recommendation: `label` only.*
 
-### Choices the spec leaves open (choice made, to confirm)
+### Choices the spec leaves open (choice made, to confirm; accepted by the orchestrator for the build)
 
 - **C1** QR decode runs in the `pvault-desktop` process, the daemon gets only the URI (TM-R63). — choice made, to confirm
 - **C2** Image limits: ≤ 8 MiB file, ≤ 4096 × 4096, ≤ 16 M pixels; PNG and JPEG only. — choice made, to confirm
@@ -95,11 +95,11 @@ calls; codes-never-seeds and clipboard rules.
 - **C8** Merge: delete wins over a concurrent rename/`last_used_at` change of the same passkey. — choice made, to confirm
 - **C9** Tray panel (TM-R54) gets no HOTP and no new passkey actions. — choice made, to confirm
 
-## 4. Proposed build split (one writer per top-level directory/crate)
+## 4. Build split (one writer per top-level directory/crate)
 
 | # | Writer | Scope | Depends on |
 |---|---|---|---|
-| W1 | `crates/pvault-core` | `qr` feature (decode + limits + vectors), migration parse + planner rows, HOTP next helper, passkey rename/delete helpers, `label` field, `last_used_at` per AP-D3, merge delete-wins | owner answers AP-D1…D8 |
+| W1 | `crates/pvault-core` | `qr` feature (decode + limits + vectors), migration parse + planner rows, HOTP next helper, passkey rename/delete helpers, `label` field, `last_used_at` per AP-D3, merge delete-wins | — (D111 answered) |
 | W2 | `crates/pvault-native` + `crates/pvault-daemon` (one writer; the proto and its handler move together) | `OtpList`, `OtpHotpNext`, `OtpAdd`, `MigrationPreview/Apply`, `PasskeyList/Rename/Delete`; replace the HOTP `NotImplemented` | W1 |
 | W3 | `crates/pvault-desktop` (+ `crates/pvault-ui` widgets if needed) | all-codes screen, add-from-image/clipboard, migration preview, passkeys section with rename/delete | W2 (can start UI against stubbed replies after the proto lands) |
 | W4 | `crates/pvault-wasm` | `otpList()`, `passkeys(itemId)` | W1 |
