@@ -72,6 +72,8 @@ p256 = { workspace = true, features = ["pkcs8"] }
 pvault-win = { path = "../pvault-win" }
 
 [dev-dependencies]
+# Phase AP: `otpauth-migration://` payloads for the migration test (tests/nm_paired.rs).
+pvault-core = { workspace = true, features = ["test-vectors"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
 tempfile.workspace = true
 # The backend integration test: a real in-process pvault-server (tests/support/dev_server.rs, shared

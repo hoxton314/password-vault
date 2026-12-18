@@ -933,7 +933,38 @@ mod tests {
             Request::TrashItem {
                 item: "item".into(),
             },
+            // Phase AP, audit C9: no HOTP step and no passkey actions from the panel (only the
+            // TOTP list).
+            Request::OtpHotpNext {
+                item: "item".into(),
+            },
+            Request::OtpAdd {
+                item: Some("item".into()),
+                vault: None,
+                uri: pvault_native::ipc::SecretField::from_str_copy("otpauth://totp/x?secret=AA"),
+            },
+            Request::MigrationPreview {
+                vault: "v".into(),
+                payloads: vec![],
+            },
+            Request::MigrationApply {
+                plan_id: 0,
+                choices: vec![],
+            },
+            Request::PasskeyList {
+                item: "item".into(),
+            },
+            Request::PasskeyRename {
+                item: "item".into(),
+                credential_id: "AQ".into(),
+                label: "x".into(),
+            },
+            Request::PasskeyDelete {
+                item: "item".into(),
+                credential_id: "AQ".into(),
+            },
         ];
+        assert!(tray_panel_may(&Request::OtpList));
         for r in refused {
             assert!(!tray_panel_may(&r), "{}", r.name());
             let name = r.name();

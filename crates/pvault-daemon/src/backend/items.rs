@@ -333,11 +333,9 @@ pub(crate) fn otp_code(det: &Details, unix_s: u64) -> Result<(SecretString, u32,
         return Err(bad("this OTP's settings aren't supported"));
     }
     if o.kind != OtpKind::Totp {
-        // HOTP needs the counter saved after each use: not wired yet.
-        return Err(IpcError::new(
-            ErrorCode::NotImplemented,
-            "HOTP codes aren't supported here yet",
-        ));
+        // HOTP: the counter is written before a code is shown (audit C6), so only
+        // `Request::OtpHotpNext` makes one (`authenticator.rs`); reading a code never steps it.
+        return Err(bad("hotp_needs_step"));
     }
     let period = Period::new(u32::try_from(o.period_or_default()).map_err(|_| bad("period"))?)
         .map_err(|e| bad(e.code()))?;

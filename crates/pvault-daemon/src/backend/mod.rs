@@ -16,6 +16,7 @@
 mod account;
 mod approvals;
 mod attachments;
+mod authenticator;
 pub(crate) mod ceremony;
 #[cfg(feature = "ctap")]
 pub mod ctap;
@@ -2146,6 +2147,8 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
                 }
                 Ok(Reply::Ok)
             }
+            // Phase AP: the authenticator and in-app passkeys (`authenticator`).
+            r if r.is_authenticator() => self.authenticator_request(vault, r, prompts).await,
             // D65: passkeys for a browser caller (`passkeys`).
             r if r.is_passkey() => self.passkey_request(vault, r, prompts).await,
             // Phase 6: the rotation queue and vault health (`rotation`, `health`).

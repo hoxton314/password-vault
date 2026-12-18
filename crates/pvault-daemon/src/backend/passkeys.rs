@@ -294,7 +294,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                     )
                     .await?;
                 let cdj = client_data_json(Ceremony::Get, &o.challenge, &c);
-                let cl = vault.client().await;
+                let mut cl = vault.client().await;
                 if locate(&cl, &item_id)? != vault_id {
                     return Err(refused("no_match"));
                 }
@@ -311,6 +311,20 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                         reauth,
                     )
                     .map_err(pk)?;
+                // AP-D3 (data-model §21.2): "last used", written at most once per passkey per UTC
+                // day as an ordinary item commit. The sign-in doesn't depend on it: a failed write
+                // is noted (a gone session locks as usual) and the assertion still answers.
+                match cl.passkey_record_use(vault_id, item_id, &cred).await {
+                    Ok(Some(_)) => {
+                        vault.save(&cl)?;
+                        vault.changed(&cl);
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        let err = vault.note_error(&cl, &e).await;
+                        tracing::warn!(code = ?err.code, "passkey last-used not recorded");
+                    }
+                }
                 vault.ensure_live()?;
                 Ok(Reply::Passkey {
                     json: passkey::assertion_response_json(&cdj, &a.assertion),
@@ -530,11 +544,11 @@ async fn preflight<T: DaemonTransport>(
 }
 
 /// What one use's verification proved.
-struct Verified {
+pub(crate) struct Verified {
     /// The user was verified for this use (UV = 1).
-    uv: bool,
+    pub(crate) uv: bool,
     /// The master password was typed for this use: D24's re-auth.
-    reauth: bool,
+    pub(crate) reauth: bool,
 }
 
 impl<T: DaemonTransport> DaemonBackend<T> {
@@ -542,7 +556,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
     /// password (UV = 1 and the re-auth); otherwise, when `ask`, D66's verification on Linux (the
     /// quick-unlock PIN through the TPM, else the master password) or the master password
     /// elsewhere (UV = 1, no re-auth). Without either UV = 0.
-    async fn verify(
+    pub(crate) async fn verify(
         &self,
         vault: &Vault<T>,
         prompts: &Prompter,

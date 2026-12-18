@@ -4830,3 +4830,465 @@ async fn d72_paste_requests_of_the_paired_extension() {
     let r = nm(&p.peer, json!({"type":"paste_devices","id":15})).await;
     assert_eq!(code_of(&r), "locked");
 }
+
+// --- Phase AP (api.md §22, D111): the authenticator and in-app passkeys over IPC ----------------
+
+/// RFC 4226's seed (`12345678901234567890`), HOTP, next counter 5.
+const HOTP_URI: &str = "otpauth://hotp/Bank:alice%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Bank&counter=5";
+
+fn daemon_code(e: &ClientError) -> (ErrorCode, String) {
+    match e {
+        ClientError::Daemon(d) => (d.code, d.message.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn otp_list(owner: &IpcClient) -> Vec<pvault_native::ipc::OtpListEntryView> {
+    let Reply::OtpList {
+        entries,
+        clear_after_seconds,
+    } = owner.call(Request::OtpList).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(clear_after_seconds > 0, "the lock policy's clipboard time");
+    entries
+}
+
+async fn hotp_next(owner: &IpcClient, item: &str) -> Result<String, ClientError> {
+    match owner
+        .call(Request::OtpHotpNext { item: item.into() })
+        .await?
+    {
+        Reply::Otp { code, .. } => Ok(code.expose_str().unwrap().to_owned()),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ap_codes_hotp_step_otp_add_and_migration_over_ipc() {
+    use pvault_core::otp::{hotp_code, parse_otpauth_uri};
+    use pvault_native::ipc::{MigrationChoiceView, MigrationRowChoice, OtpKindView};
+    let p = signed_up_and_paired().await;
+    let (owner, ui, vault) = (&p.owner, &p.ui, p.vault.clone());
+    let forge = create(
+        owner,
+        &vault,
+        login(
+            "Forge",
+            "https://forge.test/",
+            PASSWORD,
+            Some(TOTP_URI),
+            false,
+        ),
+    )
+    .await;
+    let secret = create(
+        owner,
+        &vault,
+        login("Zeta", "https://zeta.test/", PASSWORD, Some(TOTP_URI), true),
+    )
+    .await;
+    let pay = create(
+        owner,
+        &vault,
+        login("Pay", "https://pay.test/", PASSWORD, None, false),
+    )
+    .await;
+
+    // --- OtpAdd: a new login from a URI (needs a vault), then the HOTP step (audit C6).
+    let add = |item: Option<&str>, vault: Option<&str>, uri: &str| Request::OtpAdd {
+        item: item.map(str::to_owned),
+        vault: vault.map(str::to_owned),
+        uri: SecretField::from_str_copy(uri),
+    };
+    let e = owner.call(add(None, None, HOTP_URI)).await.unwrap_err();
+    assert_eq!(
+        daemon_code(&e),
+        (ErrorCode::BadRequest, "vault_choice_required".into())
+    );
+    let e = owner
+        .call(add(None, Some(&vault), "otpauth://totp/x?secret=!!"))
+        .await
+        .unwrap_err();
+    assert_eq!(daemon_code(&e).0, ErrorCode::BadRequest, "a bad URI");
+    let Reply::ItemSaved { item: bank, .. } =
+        owner.call(add(None, Some(&vault), HOTP_URI)).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(owner_item(owner, &bank).await.summary.title, "Bank");
+    // Reading an HOTP code never steps it: `Otp` refuses (the old `NotImplemented` is gone).
+    let e = owner
+        .call(Request::Otp { item: bank.clone() })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        daemon_code(&e),
+        (ErrorCode::BadRequest, "hotp_needs_step".into())
+    );
+    let model = parse_otpauth_uri(HOTP_URI).unwrap().to_model();
+    let want = |c: u64| hotp_code(&model, c).unwrap().expose_secret().to_owned();
+    assert_eq!(want(5), "254676", "RFC 4226 vector");
+    let rev = owner_item(owner, &bank).await.summary.revision;
+    assert_eq!(hotp_next(owner, &bank).await.unwrap(), want(5));
+    let rev2 = owner_item(owner, &bank).await.summary.revision;
+    assert!(rev2 > rev, "the counter was written");
+    assert_eq!(hotp_next(owner, &bank).await.unwrap(), want(6));
+    // The stored counter is the next one (7): a fresh look at the item says so.
+    owner.call(Request::Sync).await.unwrap();
+    assert_eq!(hotp_next(owner, &bank).await.unwrap(), want(7));
+    // A TOTP login has no step.
+    let e = hotp_next(owner, &forge).await.unwrap_err();
+    assert_eq!(daemon_code(&e), (ErrorCode::BadRequest, "not_hotp".into()));
+
+    // --- OtpList (audit C7): sorted by title; TOTP with a code, HOTP and D24 without.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let totp = parse_otpauth_uri(TOTP_URI).unwrap();
+    let list = otp_list(owner).await;
+    let titles: Vec<&str> = list.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(titles, ["Bank", "Forge", "Zeta"], "Pay has no otp");
+    let (b, f, z) = (&list[0], &list[1], &list[2]);
+    assert_eq!(b.item, bank);
+    assert_eq!(b.vault, vault);
+    assert_eq!(b.kind, OtpKindView::Hotp);
+    assert!(b.code.is_none() && b.remaining.is_none() && b.period.is_none());
+    assert_eq!(b.issuer.as_deref(), Some("Bank"));
+    assert_eq!(f.kind, OtpKindView::Totp);
+    assert_eq!((f.digits, f.period), (Some(6), Some(30)));
+    let code = f.code.as_ref().unwrap().expose_str().unwrap().to_owned();
+    assert!(
+        [now - 30, now, now + 30]
+            .iter()
+            .any(|t| totp.code(*t).expose_secret() == code),
+        "the current TOTP code"
+    );
+    assert!(f.remaining.is_some_and(|r| (1..=30).contains(&r)));
+    assert_eq!(f.issuer.as_deref(), Some("Forge"));
+    assert!(z.sensitive && z.code.is_none() && z.issuer.is_none(), "D24");
+    assert_eq!(z.item, secret);
+
+    // --- OtpAdd into an existing login; a sensitive one asks for the re-auth first.
+    let Reply::ItemSaved { item, .. } = owner.call(add(Some(&pay), None, TOTP_URI)).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(item, pay);
+    assert!(
+        otp_list(owner)
+            .await
+            .iter()
+            .any(|e| e.item == pay && e.code.is_some())
+    );
+    ui.reauth.store(false, Ordering::SeqCst);
+    let before = ui.reauths.load(Ordering::SeqCst);
+    assert!(
+        owner
+            .call(add(Some(&secret), None, HOTP_URI))
+            .await
+            .is_err()
+    );
+    assert_eq!(ui.reauths.load(Ordering::SeqCst), before + 1, "asked");
+    ui.reauth.store(true, Ordering::SeqCst);
+
+    // --- Only the owner connection (and the trusted tray panel for OtpList).
+    let cli = IpcClient::connect(&p.rig.paths.socket(), ClientKind::Cli)
+        .await
+        .unwrap();
+    for r in [
+        Request::OtpList,
+        Request::OtpHotpNext { item: bank.clone() },
+        add(Some(&pay), None, TOTP_URI),
+        Request::PasskeyList { item: pay.clone() },
+    ] {
+        let e = cli.call(r).await.unwrap_err();
+        assert_eq!(daemon_code(&e).0, ErrorCode::Unauthorized, "{e:?}");
+    }
+
+    // --- otpauth-migration:// (data-model §21.4): a 2-part export, part 1 scanned.
+    use pvault_core::otp::migration::encode::{payload, uri};
+    const SEED: &[u8] = b"12345678901234567890";
+    const OTHER: &[u8] = b"abcdefghijklmnopqrst";
+    // (secret, name, issuer, algorithm SHA1 = 1 / MD5 = 4, digits SIX = 1, type TOTP = 2, counter)
+    let part0 = uri(&payload(
+        &[
+            (SEED, "new@example.com", "Newsite", 1, 1, 2, 0),
+            (OTHER, "alice", "Pay", 1, 1, 2, 0),
+            (OTHER, "x", "Forge", 1, 1, 2, 0),
+            (SEED, "old", "Legacy", 4, 1, 2, 0),
+        ],
+        (2, 0, 77),
+    ));
+    let preview = |payloads: Vec<String>| Request::MigrationPreview {
+        vault: vault.clone(),
+        payloads: payloads
+            .iter()
+            .map(|s| SecretField::from_str_copy(s))
+            .collect(),
+    };
+    let Reply::MigrationPlan(plan) = owner
+        .call(preview(vec![
+            part0.clone(),
+            "otpauth-migration://nope".into(),
+        ]))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(plan.vault, vault);
+    let actions: Vec<(&str, Option<&str>)> = plan
+        .rows
+        .iter()
+        .map(|r| (r.target.action.as_str(), r.issuer.as_deref()))
+        .collect();
+    // Pay has an otp now (different seed): a conflict, never overwritten; so has Forge.
+    assert_eq!(
+        actions,
+        [
+            ("new_login", Some("Newsite")),
+            ("conflict", Some("Pay")),
+            ("conflict", Some("Forge")),
+        ]
+    );
+    assert_eq!(plan.rows[1].target.item.as_deref(), Some(pay.as_str()));
+    assert_eq!(plan.rows[1].target.item_title.as_deref(), Some("Pay"));
+    assert_eq!(plan.rows[1].target.choice, MigrationChoiceView::Skip);
+    assert_eq!(plan.refused.len(), 1);
+    assert_eq!(plan.refused[0].reason, "md5");
+    assert_eq!(plan.missing_parts.len(), 1, "part 2 of 2 not scanned");
+    assert_eq!(plan.missing_parts[0].missing, vec![1]);
+    assert_eq!(plan.payload_errors.len(), 1);
+    assert_eq!(plan.payload_errors[0].payload, 1);
+    // No seed in the preview: its CBOR holds none of the seeds' bytes or Base32.
+    let dbg = format!("{plan:?}");
+    assert!(!dbg.contains("GEZDGNBV") && !dbg.contains("abcdefghijklmnopqrst"));
+    // A choice on a row that isn't a conflict is refused, and the plan stays.
+    let e = owner
+        .call(Request::MigrationApply {
+            plan_id: plan.plan_id,
+            choices: vec![MigrationRowChoice {
+                row: 0,
+                choice: MigrationChoiceView::NewLogin,
+            }],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(daemon_code(&e).0, ErrorCode::BadRequest);
+    let Reply::ImportApplied {
+        created,
+        updated,
+        skipped,
+    } = owner
+        .call(Request::MigrationApply {
+            plan_id: plan.plan_id,
+            choices: vec![MigrationRowChoice {
+                row: 2,
+                choice: MigrationChoiceView::NewLogin,
+            }],
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (created, updated, skipped),
+        (2, 0, 1),
+        "Newsite + Forge copy"
+    );
+    let list = otp_list(owner).await;
+    assert!(
+        list.iter()
+            .any(|e| e.title == "Newsite" && e.code.is_some())
+    );
+    assert_eq!(list.iter().filter(|e| e.title == "Forge").count(), 2);
+    // Pay kept its own otp: its code is still the TOTP_URI one.
+    let pay_code = list.iter().find(|e| e.item == pay).unwrap();
+    let c = pay_code
+        .code
+        .as_ref()
+        .unwrap()
+        .expose_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        [now - 30, now, now + 30, now + 60]
+            .iter()
+            .any(|t| totp.code(*t).expose_secret() == c)
+    );
+    // The plan is gone after the apply.
+    let e = owner
+        .call(Request::MigrationApply {
+            plan_id: plan.plan_id,
+            choices: vec![],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(daemon_code(&e).0, ErrorCode::BadRequest);
+    // A plan made now finds the Newsite entry already present.
+    let Reply::MigrationPlan(again) = owner.call(preview(vec![part0])).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(again.rows[0].target.action, "already_present");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ap_passkey_list_rename_delete_and_last_used_over_ipc() {
+    use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
+    let p = signed_up_and_paired().await;
+    let (a, owner, ui, vault) = (&p.peer, &p.owner, &p.ui, p.vault.clone());
+    ui.reauth.store(true, Ordering::SeqCst);
+    // A passkey made through the paired extension (D65), as in the test above.
+    let rp = rp();
+    let (ccr, reg) = rp
+        .start_passkey_registration(Uuid::from_bytes([11; 16]), "alex", "Alex", None)
+        .unwrap();
+    let opts = public_key(&ccr);
+    let rid = "rap00000000000000000000000000000";
+    let r = nm(
+        a,
+        json!({"type":"passkey_create_prepare","id":1,"options_json":opts,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"vault_id":null,"request_id":rid}),
+    )
+    .await;
+    assert_eq!(r["type"], "result", "{r}");
+    let out = nm(
+        a,
+        json!({"type":"passkey_create_commit","id":2,"request_id":rid}),
+    )
+    .await;
+    let reg_cred: RegisterPublicKeyCredential =
+        serde_json::from_value(out["result"]["credential"].clone()).unwrap();
+    let passkey = rp.finish_passkey_registration(&reg_cred, &reg).unwrap();
+    let item = out["result"]["item_id"].as_str().unwrap().to_owned();
+
+    // --- PasskeyList: metadata only; never used yet.
+    let list = |item: String| async move {
+        let Reply::Passkeys(v) = owner.call(Request::PasskeyList { item }).await.unwrap() else {
+            panic!()
+        };
+        v
+    };
+    let l = list(item.clone()).await;
+    assert_eq!(l.len(), 1);
+    let cred = l[0].credential_id_b64.clone();
+    assert_eq!(l[0].rp_id, "pk.test");
+    assert_eq!(l[0].user_name, "alex");
+    assert_eq!(l[0].user_display_name.as_deref(), Some("Alex"));
+    assert!(l[0].label.is_none() && l[0].last_used_at.is_none());
+    assert!(l[0].created_at > 0);
+
+    // --- An assertion writes `last_used_at` (AP-D3): today's UTC day, once per day.
+    let (rcr, _) = rp
+        .start_passkey_authentication(std::slice::from_ref(&passkey))
+        .unwrap();
+    let gopts = public_key(&rcr);
+    let get = || json!({"type":"passkey_get","id":3,"options_json":gopts,"vault_id":vault,"item_id":item,"credential_id":cred,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"uv":false});
+    let g = nm(a, get()).await;
+    assert!(g["result"].is_string(), "{g}");
+    let day = 86_400_000u64;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let used = list(item.clone()).await[0].last_used_at.expect("written");
+    assert_eq!(used % day, 0, "a UTC day");
+    assert!(now - used < day);
+    let rev = owner_item(owner, &item).await.summary.revision;
+    assert!(nm(a, get()).await["result"].is_string());
+    assert_eq!(
+        owner_item(owner, &item).await.summary.revision,
+        rev,
+        "no second write the same day"
+    );
+
+    // --- Rename sets the label only (AP-D8).
+    let rename = |label: &str| Request::PasskeyRename {
+        item: item.clone(),
+        credential_id: cred.clone(),
+        label: label.into(),
+    };
+    let Reply::ItemSaved { revision, .. } = owner.call(rename("  Work laptop ")).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(revision > rev);
+    let l = list(item.clone()).await;
+    assert_eq!(l[0].label.as_deref(), Some("Work laptop"));
+    assert_eq!(l[0].user_name, "alex", "the RP's name is kept");
+    let e = owner.call(rename(&"x".repeat(129))).await.unwrap_err();
+    assert_eq!(
+        daemon_code(&e),
+        (ErrorCode::BadRequest, "passkey_label_too_long".into())
+    );
+    let e = owner
+        .call(Request::PasskeyRename {
+            item: item.clone(),
+            credential_id: "AAAA".into(),
+            label: "y".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        daemon_code(&e),
+        (ErrorCode::NotFound, "passkey_no_credential".into())
+    );
+    owner.call(rename("")).await.unwrap();
+    assert!(
+        list(item.clone()).await[0].label.is_none(),
+        "empty removes it"
+    );
+
+    // --- Delete: the D66 verification first (AP-D2); refused = nothing deleted.
+    let delete = || Request::PasskeyDelete {
+        item: item.clone(),
+        credential_id: cred.clone(),
+    };
+    let from = script(ui, vec![PromptAnswer::Cancel]);
+    assert!(owner.call(delete()).await.is_err());
+    assert_eq!(verifies(ui, from).len(), 1, "verification asked");
+    let purpose = match &ui.verify_prompts.lock().unwrap()[from] {
+        PromptKind::VerifyUser { purpose, .. } => purpose.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        purpose.contains("pk.test") && purpose.contains("alex"),
+        "{purpose}"
+    );
+    assert_eq!(list(item.clone()).await.len(), 1, "not deleted");
+    let from = script(ui, vec![with_mp()]);
+    let Reply::ItemSaved { item: same, .. } = owner.call(delete()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(same, item);
+    assert_eq!(verifies(ui, from).len(), 1);
+    assert!(
+        list(item.clone()).await.is_empty(),
+        "reference and secret gone"
+    );
+    // The extension can't use it any more.
+    let cands = nm(
+        a,
+        json!({"type":"passkey_get_candidates","id":4,"options_json":gopts,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[]}),
+    )
+    .await;
+    assert!(cands["result"]["candidates"].as_array().unwrap().is_empty());
+    let e = owner.call(delete()).await.unwrap_err();
+    assert_eq!(daemon_code(&e).0, ErrorCode::NotFound);
+
+    // Only the owner connection.
+    let cli = IpcClient::connect(&p.rig.paths.socket(), ClientKind::Cli)
+        .await
+        .unwrap();
+    for r in [
+        Request::PasskeyList { item: item.clone() },
+        rename("z"),
+        delete(),
+    ] {
+        let e = cli.call(r).await.unwrap_err();
+        assert_eq!(daemon_code(&e).0, ErrorCode::Unauthorized, "{e:?}");
+    }
+}
