@@ -55,6 +55,14 @@ csv-core = "0.1.13"
 # (image-rs; flate2/miniz_oxide/fdeflate/crc32fast/simd-adler32, MIT/Apache/Zlib). Checked on crates.io
 # 2026-11-18. No features.
 png = "0.18.1"
+# QR decoding of one-time-code QRs (crypto §27, D111 AP-D5), pvault-core feature `qr` only: pure Rust,
+# no image crate (default features off; the core feeds it grey pixels from `png` / `zune-jpeg`).
+# (MIT OR Apache-2.0) AND ISC. Checked on crates.io 2026-12-18. Pinned exactly: it parses untrusted
+# images.
+rqrr = { version = "=0.11.0", default-features = false }
+# `otpauth-migration://` payloads (crypto §27, D111 AP-D6): hand-written `#[derive(Message)]` structs,
+# no protoc, no build.rs. Apache-2.0. Checked on crates.io 2026-12-18.
+prost = { version = "0.14.6", default-features = false, features = ["derive", "std"] }
 # Paste image previews (paste.md §10, D72), pvault-daemon only: decoded in the daemon from the
 # verified file in RAM, sniffed by the magic bytes, header dimensions checked before decoding, every
 # decoder under a memory limit. Pure Rust, no unsafe C. Checked on crates.io 2026-11-22. Pinned

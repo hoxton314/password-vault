@@ -663,6 +663,7 @@ mod tests {
                 user_name: "fixture-user".into(),
                 user_display_name: None,
                 created_at: 0,
+                label: None,
                 extra: Default::default(),
             });
         }

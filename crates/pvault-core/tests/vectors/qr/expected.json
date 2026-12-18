@@ -1,0 +1,35 @@
+[
+  {
+    "file": "totp.png",
+    "payloads": [
+      "otpauth://totp/Example:alice@example.com?secret=ONSW45DIMV2GSYZNONSWKZBNGAYDAMJB&issuer=Example"
+    ],
+    "error": null
+  },
+  {
+    "file": "totp-photo.jpg",
+    "payloads": [
+      "otpauth://totp/Example:alice@example.com?secret=ONSW45DIMV2GSYZNONSWKZBNGAYDAMJB&issuer=Example"
+    ],
+    "error": null
+  },
+  {
+    "file": "migration-1of2.png",
+    "payloads": [
+      "otpauth-migration://offline?data=CjgKFHN5bnRoZXRpYy1zZWVkLTAwMDEhEhFhbGljZUBleGFtcGxlLmNvbRoHRXhhbXBsZSABKAEwAgovChRzeW50aGV0aWMtc2VlZC0wMDAyIRIPRXhhbXBsZSBUd286Ym9iGgAgAigCMAIQARgCIAAouWA%3D"
+    ],
+    "error": null
+  },
+  {
+    "file": "migration-2of2.jpg",
+    "payloads": [
+      "otpauth-migration://offline?data=Ci0KFHN5bnRoZXRpYy1zZWVkLTAwMDMhEgVjYXJvbBoGSG90cENvIAEoATABOAcQARgCIAEouWA%3D"
+    ],
+    "error": null
+  },
+  {
+    "file": "not-otp.png",
+    "payloads": [],
+    "error": "qr_not_otp"
+  }
+]

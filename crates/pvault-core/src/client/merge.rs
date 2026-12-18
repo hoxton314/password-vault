@@ -7,8 +7,11 @@
 //! - both changed it to the same value → that value;
 //! - both changed a map → merge the map per key, at every level;
 //! - both changed a list with an element identity (input 2) → merge per element;
-//! - `updated_at` → the newer one; HOTP `counter` → max; `attempt_count` → base + both increments
-//!   (input 3); the mirror fields are recomputed from the merged details;
+//! - `updated_at` → the newer one; HOTP `counter` → max; a passkey's `last_used_at` → max (api §22);
+//!   `attempt_count` → base + both increments (input 3); the mirror fields are recomputed from the
+//!   merged details;
+//! - a passkey (`passkeys` / `passkey_secrets` element) deleted on one side and changed on the other
+//!   (label, `last_used_at`): **the delete wins** on both lists (api §22, data-model §21.3);
 //! - `rotation_secret.candidate` changed on both sides → remote wins, the local candidate goes to
 //!   `history` as `unused_candidate` and the local rotation attempt aborts;
 //! - a login's `icon` is one field that never conflicts: changed on both sides → the remote one;
@@ -396,6 +399,12 @@ fn merge_value(
                 .map(|n| Value::Integer(n.into()))
                 .or_else(|| r.cloned());
         }
+        "last_used_at" if path.ends_with("passkey_secrets[].last_used_at") => {
+            return as_u64(l)
+                .max(as_u64(r))
+                .map(|n| Value::Integer(n.into()))
+                .or_else(|| r.cloned());
+        }
         "counter" if path.ends_with("otp.counter") => {
             return as_u64(l)
                 .max(as_u64(r))
@@ -513,8 +522,13 @@ fn merge_list(
         }
     }
     let child = format!("{path}[]");
+    // A passkey deleted on one side stays deleted, whatever the other side changed (api §22).
+    let delete_wins = matches!(path, "overview.passkeys" | "details.passkey_secrets");
     let mut out = Vec::new();
     for k in order {
+        if delete_wins && bi.contains_key(&k) && !(li.contains_key(&k) && ri.contains_key(&k)) {
+            continue;
+        }
         if let Some(v) = merge_value(&child, bi.get(&k), li.get(&k), ri.get(&k), cx) {
             out.push(v);
         }
@@ -1141,5 +1155,121 @@ mod tests {
         );
         assert_eq!(icon_seed(&item.unwrap()), Some(3));
         assert_eq!(icon_seed(&copy), Some(2));
+    }
+
+    /// A login with passkeys `(credential id byte, label, last_used_at)`.
+    fn with_passkeys(keys: &[(u8, Option<&str>, Option<Ms>)]) -> ItemPlain {
+        let p = login("P", "u", Some("pw"), &[], 1_000);
+        let (mut o, mut d) = p.decode().unwrap();
+        if let (OverviewBody::Login(lo), DetailsBody::Login(ld)) = (&mut o.body, &mut d.body) {
+            for &(c, label, used) in keys {
+                lo.passkeys.push(crate::model::PasskeyRef {
+                    credential_id: vec![c; 16],
+                    rp_id: "example.test".into(),
+                    user_handle: vec![c; 8],
+                    user_name: "u".into(),
+                    user_display_name: None,
+                    created_at: 1_000,
+                    label: label.map(str::to_owned),
+                    extra: Default::default(),
+                });
+                ld.passkey_secrets.push(crate::model::PasskeySecret {
+                    credential_id: vec![c; 16],
+                    alg: -7,
+                    private_key: SecretBytes::from_slice(&[c; 32]),
+                    sign_count: 0,
+                    backup_eligible: true,
+                    backup_state: true,
+                    last_used_at: used,
+                    extra: Default::default(),
+                });
+            }
+        }
+        ItemPlain::from_parts(&o, &d).unwrap()
+    }
+
+    fn passkey_state(p: &ItemPlain) -> Vec<(u8, Option<String>, Option<Ms>)> {
+        let (_, lo, ld) = parts(p);
+        assert!(crate::model::passkeys_consistent(&lo, &ld), "set rule");
+        lo.passkeys
+            .iter()
+            .map(|r| {
+                let s = ld
+                    .passkey_secrets
+                    .iter()
+                    .find(|s| s.credential_id == r.credential_id)
+                    .unwrap();
+                (r.credential_id[0], r.label.clone(), s.last_used_at)
+            })
+            .collect()
+    }
+
+    fn merged(base: &ItemPlain, local: &ItemPlain, remote: &ItemPlain) -> ItemPlain {
+        match merge_item(Some(base), local, remote, id(), 5_000).unwrap() {
+            MergeOutcome::Merged { item, .. } => item,
+            other => panic!("clean merge expected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn passkey_delete_wins_over_rename_and_use() {
+        let base = with_passkeys(&[(1, None, None), (2, None, None)]);
+        let deleted = with_passkeys(&[(2, None, None)]);
+        let renamed = with_passkeys(&[(1, Some("work"), None), (2, None, None)]);
+        let used = with_passkeys(&[(1, None, Some(86_400_000)), (2, None, None)]);
+        let both = with_passkeys(&[(1, Some("work"), Some(86_400_000)), (2, None, None)]);
+        for other in [&renamed, &used, &both] {
+            // Either side may be the one that deleted.
+            assert_eq!(
+                passkey_state(&merged(&base, &deleted, other)),
+                vec![(2, None, None)]
+            );
+            assert_eq!(
+                passkey_state(&merged(&base, other, &deleted)),
+                vec![(2, None, None)]
+            );
+        }
+        // A delete and no change on the other side: removed (plain three-way rule).
+        assert_eq!(
+            passkey_state(&merged(&base, &deleted, &base)),
+            vec![(2, None, None)]
+        );
+        // An add on one side next to a delete on the other: both apply.
+        let added = with_passkeys(&[(1, None, None), (2, None, None), (3, None, None)]);
+        assert_eq!(
+            passkey_state(&merged(&base, &deleted, &added)),
+            vec![(2, None, None), (3, None, None)]
+        );
+    }
+
+    #[test]
+    fn passkey_last_used_is_max_and_label_follows_same_field() {
+        let base = with_passkeys(&[(1, None, Some(86_400_000))]);
+        let l = with_passkeys(&[(1, Some("a"), Some(3 * 86_400_000))]);
+        let r = with_passkeys(&[(1, None, Some(2 * 86_400_000))]);
+        assert_eq!(
+            passkey_state(&merged(&base, &l, &r)),
+            vec![(1, Some("a".into()), Some(3 * 86_400_000))]
+        );
+        assert_eq!(
+            passkey_state(&merged(&base, &r, &l)),
+            vec![(1, Some("a".into()), Some(3 * 86_400_000))]
+        );
+        // A rename on both sides: the "same field" row (remote wins, a conflict copy).
+        let la = with_passkeys(&[(1, Some("mine"), Some(86_400_000))]);
+        let ra = with_passkeys(&[(1, Some("theirs"), Some(86_400_000))]);
+        let MergeOutcome::Conflict { item, notes, .. } =
+            merge_item(Some(&base), &la, &ra, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        assert_eq!(
+            notes.conflicting_fields,
+            vec!["overview.passkeys[].label".to_owned()]
+        );
+        assert_eq!(
+            passkey_state(&item.unwrap()),
+            vec![(1, Some("theirs".into()), Some(86_400_000))]
+        );
     }
 }

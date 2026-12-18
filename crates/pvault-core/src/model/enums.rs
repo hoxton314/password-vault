@@ -170,6 +170,8 @@ text_enum!(
         Edge = "edge",
         /// Apple Passwords CSV.
         Apple = "apple",
+        /// An `otpauth-migration://` export (data-model §21.4).
+        Import = "import",
     }
 );
 

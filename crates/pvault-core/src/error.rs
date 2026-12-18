@@ -22,7 +22,8 @@ use crate::keys::KeysError;
 use crate::manifest::ManifestError;
 use crate::matcher::{CertDigestError, EntryError, NormError, RegexError};
 use crate::model::{InvariantError, ModelError};
-use crate::otp::{OtpError, OtpUriError};
+use crate::otp::migration::MigrationError;
+use crate::otp::{HotpStepError, OtpError, OtpUriError};
 use crate::passkey::PasskeyError;
 use crate::paste::PasteError;
 use crate::persist::PersistError;
@@ -102,6 +103,12 @@ pub enum Error {
     /// [`crate::otp`]: `otpauth://` URIs.
     #[error(transparent)]
     OtpUri(#[from] OtpUriError),
+    /// [`crate::otp::hotp_step`].
+    #[error(transparent)]
+    HotpStep(#[from] HotpStepError),
+    /// [`crate::otp::migration`].
+    #[error(transparent)]
+    Migration(#[from] MigrationError),
     /// [`crate::generator`]: policy checks.
     #[error(transparent)]
     GeneratorPolicy(#[from] PolicyError),
@@ -172,6 +179,8 @@ impl Error {
             Self::CertDigest(e) => e.code(),
             Self::Otp(e) => e.code(),
             Self::OtpUri(e) => e.code(),
+            Self::HotpStep(e) => e.code(),
+            Self::Migration(e) => e.code(),
             Self::GeneratorPolicy(e) => e.code(),
             Self::Generator(e) => e.code(),
             Self::Import(e) => e.code(),
@@ -216,7 +225,7 @@ impl Error {
             Self::Device(_) => "device",
             Self::Model(_) | Self::Invariant(_) => "model",
             Self::Url(_) | Self::Regex(_) | Self::Entry(_) | Self::CertDigest(_) => "matcher",
-            Self::Otp(_) | Self::OtpUri(_) => "otp",
+            Self::Otp(_) | Self::OtpUri(_) | Self::HotpStep(_) | Self::Migration(_) => "otp",
             Self::GeneratorPolicy(_) | Self::Generator(_) => "generator",
             Self::Import(_) | Self::ImportApply(_) => "import",
             Self::MpTooWeak(_) => "strength",

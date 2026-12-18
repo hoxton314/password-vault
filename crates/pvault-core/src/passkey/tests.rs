@@ -272,6 +272,7 @@ fn get_options_parse_and_accepts() {
         user_name: "u".into(),
         user_display_name: None,
         created_at: 0,
+        label: None,
         extra: Extra::default(),
     };
     assert!(o.accepts(&r(&[1; 16], "example.com")));

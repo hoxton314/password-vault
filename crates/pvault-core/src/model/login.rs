@@ -211,9 +211,15 @@ pub struct PasskeyRef {
     pub user_display_name: Option<String>,
     /// When created.
     pub created_at: Ms,
+    /// The owner's own name for this passkey (data-model §21.1), at most [`MAX_PASSKEY_LABEL_CHARS`]
+    /// characters; never the relying party's `user_name`.
+    pub label: Option<String>,
     /// Unknown keys.
     pub extra: Extra,
 }
+
+/// Longest `PasskeyRef.label`, in characters (data-model §21.1).
+pub const MAX_PASSKEY_LABEL_CHARS: usize = 128;
 
 impl PasskeyRef {
     fn read(z: ZVal) -> Result<Self> {
@@ -225,6 +231,7 @@ impl PasskeyRef {
             user_name: f.req("user_name", ZVal::text)?,
             user_display_name: f.opt("user_display_name", ZVal::text)?,
             created_at: f.req("created_at", ZVal::uint)?,
+            label: f.opt("label", ZVal::text)?,
             extra: f.finish(),
         })
     }
@@ -240,6 +247,7 @@ impl PasskeyRef {
             self.user_display_name.as_deref().map(cbor::text),
         );
         w.put("created_at", cbor::uint(self.created_at));
+        w.put_opt("label", self.label.as_deref().map(cbor::text));
         w.finish(&self.extra)
     }
 }

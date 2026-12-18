@@ -203,6 +203,7 @@ fn login_overview() -> Overview {
             user_name: "user@example.test".into(),
             user_display_name: Some("Synthetic User".into()),
             created_at: T0 + 100,
+            label: None,
             extra: Extra::default(),
         }],
         rotation: Some(RotationOverview {

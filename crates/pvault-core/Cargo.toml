@@ -16,6 +16,9 @@ default = []
 # Exposes the deterministic test RNG (`rng::FixedRng`) outside `#[cfg(test)]`, for the vector tests in
 # `tests/` and binding test suites. Release builds must never enable it (crypto.md §12).
 test-vectors = []
+# QR decoding of one-time-code QRs from PNG/JPEG images (crypto §27, D111): on for pvault-desktop,
+# pvault-ffi and pvault-cli; off for pvault-wasm and pvault-server.
+qr = ["dep:rqrr", "dep:zune-jpeg"]
 
 [dependencies]
 # crypto.md §1
@@ -57,12 +60,19 @@ thiserror.workspace = true
 csv-core.workspace = true
 # item icons (src/icon.rs): untrusted PNG in, a fresh 32×32 PNG out
 png.workspace = true
+# `otpauth-migration://` (crypto §27)
+prost.workspace = true
+# QR decoding (crypto §27), feature `qr`
+rqrr = { workspace = true, optional = true }
+zune-jpeg = { workspace = true, optional = true }
 
 [dev-dependencies]
 pvault-core = { path = ".", features = ["test-vectors"] }
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true
+# QR test vectors (crypto §27): QR images rendered in the tests
+qrcode.workspace = true
 
 [lints.cargo]
 unused_dependencies = "warn"

@@ -1,0 +1,150 @@
+{
+ "_comment": "otpauth-migration protobuf vectors (crypto.md \u00a727 (3)); synthetic seeds; code_t59 = TOTP at T=59 (RFC 6238 SHA-1 seed)",
+ "cases": [
+  {
+   "name": "totp_sha1_six",
+   "payload_hex": "0a400a14313233343536373839303132333435363738393012194578616d706c653a616c696365406578616d706c652e636f6d1a074578616d706c652001280130021001180120002801",
+   "batch": [
+    1,
+    0,
+    1
+   ],
+   "entries": [
+    {
+     "issuer": "Example",
+     "account": "alice@example.com",
+     "kind": "totp",
+     "alg": "sha1",
+     "digits": 6,
+     "code_t59": "287082"
+    }
+   ]
+  },
+  {
+   "name": "hotp_sha256_eight_counter",
+   "payload_hex": "0a340a2031323334353637383930313233343536373839303132333435363738393031321203626f621a0353766320022802300138051001180120002802",
+   "batch": [
+    1,
+    0,
+    2
+   ],
+   "entries": [
+    {
+     "issuer": "Svc",
+     "account": "bob",
+     "kind": "hotp",
+     "alg": "sha256",
+     "digits": 8,
+     "counter": 5
+    }
+   ]
+  },
+  {
+   "name": "md5_refused",
+   "payload_hex": "0a260a1431323334353637383930313233343536373839301201611a054d6435436f2004280130021001180120002803",
+   "batch": [
+    1,
+    0,
+    3
+   ],
+   "entries": [
+    {
+     "refused": "md5"
+    }
+   ]
+  },
+  {
+   "name": "unknown_algorithm",
+   "payload_hex": "0a220a1431323334353637383930313233343536373839301201611a01582007280130021001180120002803",
+   "batch": [
+    1,
+    0,
+    3
+   ],
+   "entries": [
+    {
+     "refused": "unknown_algorithm"
+    }
+   ]
+  },
+  {
+   "name": "unspecified_digits",
+   "payload_hex": "0a220a1431323334353637383930313233343536373839301201611a01582001280030021001180120002803",
+   "batch": [
+    1,
+    0,
+    3
+   ],
+   "entries": [
+    {
+     "refused": "unknown_digits"
+    }
+   ]
+  },
+  {
+   "name": "unknown_type",
+   "payload_hex": "0a220a1431323334353637383930313233343536373839301201611a01582001280130091001180120002803",
+   "batch": [
+    1,
+    0,
+    3
+   ],
+   "entries": [
+    {
+     "refused": "unknown_type"
+    }
+   ]
+  },
+  {
+   "name": "short_seed",
+   "payload_hex": "0a130a0573686f72741201611a01582001280130021001180120002803",
+   "batch": [
+    1,
+    0,
+    3
+   ],
+   "entries": [
+    {
+     "refused": "secret_length"
+    }
+   ]
+  },
+  {
+   "name": "mixed",
+   "payload_hex": "0a260a1431323334353637383930313233343536373839301201611a054d6435436f2004280130020a250a1431323334353637383930313233343536373839301201621a04476f6f642001280130021001180120002804",
+   "batch": [
+    1,
+    0,
+    4
+   ],
+   "entries": [
+    {
+     "refused": "md5"
+    },
+    {
+     "issuer": "Good",
+     "account": "b",
+     "kind": "totp",
+     "alg": "sha1",
+     "digits": 6,
+     "code_t59": "287082"
+    }
+   ]
+  },
+  {
+   "name": "truncated",
+   "payload_hex": "0a220a1431323334353637383930313233343536373839301201611a01582001280130021001180120",
+   "error": "migration_bad_payload"
+  },
+  {
+   "name": "overlong_varint",
+   "payload_hex": "10ffffffffffffffffffffff",
+   "error": "migration_bad_payload"
+  },
+  {
+   "name": "bad_batch_index",
+   "payload_hex": "1001180220022801",
+   "error": "migration_bad_batch"
+  }
+ ]
+}

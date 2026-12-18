@@ -1,0 +1,33 @@
+# cargo-fuzz targets of crypto.md §27 (4): `qr_decode`, `migration_parse`. Not part of the workspace
+# and not in the CI gate. Run with a nightly toolchain: `cargo +nightly fuzz run qr_decode`.
+[package]
+name = "pvault-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+pvault-core = { path = "..", features = ["qr"] }
+
+# Its own workspace: kept out of the main one.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "qr_decode"
+path = "fuzz_targets/qr_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "migration_parse"
+path = "fuzz_targets/migration_parse.rs"
+test = false
+doc = false
+bench = false

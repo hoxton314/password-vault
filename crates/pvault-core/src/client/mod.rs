@@ -26,6 +26,8 @@ mod account;
 mod account_policy;
 pub use account_policy::policy_claim_record;
 mod attachments;
+mod authenticator;
+pub use authenticator::{HotpNext, MigrationApplied, OtpListEntry};
 mod auth;
 pub mod card;
 mod ceremony;

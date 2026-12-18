@@ -79,7 +79,8 @@ pub use kinds::{
 pub use login::{
     AllowedFrameOrigin, AndroidAppEntry, CorrectionId, FieldCorrection, FieldCorrectionEntry,
     FrameOriginEntry, HistoryEntry, ImportSource, ItemIcon, LoginDetails, LoginOverview,
-    MAX_CORRECTION_HOST, Otp, PasskeyRef, PasskeySecret, StoredIcon, UrlEntry, WebEntry,
+    MAX_CORRECTION_HOST, MAX_PASSKEY_LABEL_CHARS, Otp, PasskeyRef, PasskeySecret, StoredIcon,
+    UrlEntry, WebEntry,
 };
 pub use ops::{
     InvariantError, attachments_consistent, canonical_vault_settings, check_login_invariants,
