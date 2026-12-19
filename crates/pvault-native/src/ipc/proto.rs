@@ -1906,7 +1906,10 @@ pub enum Request {
         payloads: Vec<SecretField>,
     },
     /// Writes a plan from [`Request::MigrationPreview`] with the conflict rows' choices (default:
-    /// skip). Never overwrites an existing `otp`. → [`Reply::ImportApplied`].
+    /// skip). Never overwrites an existing `otp`. → [`Reply::ImportApplied`] (conflict copies
+    /// counted in `created`). When a later commit chunk fails, an error instead (the cause's code;
+    /// message `migration_partial: created=… updated=… conflict_copies=… skipped=…; …`): what it
+    /// lists was written, the rest wasn't.
     MigrationApply {
         /// From [`Reply::MigrationPlan`].
         plan_id: u64,

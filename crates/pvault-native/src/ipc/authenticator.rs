@@ -118,7 +118,9 @@ pub struct MigrationRowView {
 }
 
 /// An entry that isn't imported (refused per entry with a reason code: `md5`,
-/// `unknown_algorithm`, `unknown_digits`, `unknown_type`, `secret_length`, `bad_counter`).
+/// `unknown_algorithm`, `unknown_digits`, `unknown_type`, `secret_length`, `bad_counter`,
+/// `duplicate_in_import`; a newer core's code passes through unchanged). `qr_too_complex` is the
+/// desktop's own QR decode refusal and never reaches the daemon (TM-R63).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MigrationRefusedView {
     /// Which payload.
