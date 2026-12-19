@@ -1,8 +1,8 @@
 //! Reviewer B's proof test over the daemon's IPC (Phase 3, local surfaces), **inverted** by the
 //! review fixes (`docs/spec/review/phase3-local-surfaces.md`). All data is synthetic.
 //!
-//! - P3B-1: a same-uid IPC client that didn't unlock gets each value (password, copy, notes, TOTP
-//!   seed) only after a YubiKey approval, which it is shown.
+//! - P3B-1: a same-uid IPC client that didn't unlock gets each value (password, copy, notes) only
+//!   after a YubiKey approval, which it is shown; the TOTP seed never (D112).
 //! - P3B-2: it can't weaken locking or set its own quick-unlock PIN without the master password.
 //! - P3B-3: a client that merely *says* it is `Desktop` gets no prompt of the Secret Service
 //!   approval (only the owner's desktop would), so no PIN of its reaches the key.
@@ -412,38 +412,34 @@ async fn p3b_same_uid_ipc_client_needs_a_touch_and_cannot_weaken_locking() {
         panic!()
     };
     assert_eq!(value.expose_str(), Some("synthetic recovery answers"));
-    let Reply::Secret { value, .. } = call(
-        &rogue,
-        Request::RevealField {
+    // The TOTP seed is never released at all (codes only, D112): refused without a touch.
+    let refused = rogue
+        .call(Request::RevealField {
             item: bank.clone(),
             field: "otp".into(),
-        },
-    )
-    .await
-    else {
-        panic!()
-    };
+        })
+        .await;
     assert!(
-        value.expose_str().unwrap().contains("JBSWY3DPEHPK3PXP"),
-        "the TOTP seed itself"
+        matches!(&refused, Err(pvault_native::ipc::ClientError::Daemon(e)) if e.code == ErrorCode::BadRequest),
+        "the seed is refused"
     );
     assert_eq!(
         keys.inner.approvals.load(Ordering::SeqCst),
-        4,
+        3,
         "one YubiKey touch per value (TM-R23/TM-R40)"
     );
     // Shown twice per value: before the PIN (the synthetic key wants one) and for the touch. The
     // counter is the rogue UI task's, which reads the event stream on its own: the reply can come
     // back before that task has seen the last prompt event (a flaky 7 under load), so wait for it.
     for _ in 0..200 {
-        if releases.load(Ordering::SeqCst) >= 8 {
+        if releases.load(Ordering::SeqCst) >= 6 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(
         releases.load(Ordering::SeqCst),
-        8,
+        6,
         "the rogue was shown each request"
     );
 
@@ -511,7 +507,7 @@ async fn p3b_same_uid_ipc_client_needs_a_touch_and_cannot_weaken_locking() {
         matches!(&e, pvault_native::ipc::ClientError::Daemon(e) if e.code == ErrorCode::MasterPasswordRequired),
         "{e:?}"
     );
-    assert_eq!(keys.inner.approvals.load(Ordering::SeqCst), 4);
+    assert_eq!(keys.inner.approvals.load(Ordering::SeqCst), 3);
     // The owner's day goes on (with the command line as the owner connection).
     call(
         &owner,

@@ -351,9 +351,16 @@ canvas.tile-icon { display: block; background: transparent; }
 .code-row .row-text { flex: 1 1 0; }
 .code-value { flex: none; font-family: var(--font-mono); font-size: 22px; letter-spacing: 0.02em; direction: ltr; unicode-bidi: isolate; }
 .code-value.field-masked { font-size: 16px; }
-.section-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
-.passkey { align-items: center; }
+.section-title { margin: 0; font-size: 15px; font-weight: 700; }
+/* Title, card and note: the title close to its card, the note at the page's usual gap (.detail). */
+.passkeys { display: flex; flex-direction: column; gap: 8px; }
+.passkeys > .hint { margin-top: 10px; }
+/* No button at the end of a passkey row: the same inner margin on both sides, icon and words on one
+   line at any width. */
+.passkey { flex-wrap: nowrap; align-items: center; gap: 12px; padding-right: 16px; }
+.passkey .row-text { flex: 1 1 0; }
 .passkey .row-title, .passkey .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.passkey .passkey-dates { overflow-wrap: normal; }
 .passkey-icon { flex: none; width: 20px; height: 20px; stroke: var(--text-muted); }
 
 /* ---- narrow (S-Web-Phone, 390): list, or the item with "← Results" ------------------------- */
@@ -371,6 +378,21 @@ canvas.tile-icon { display: block; background: transparent; }
   .back { display: inline-block; }
   .field { gap: 8px 12px; }
   .field-label { width: 96px; }
+  /* A code row in two lines: title over code and countdown, the tile and Copy beside both, so the
+     title keeps the width and Copy never wraps. */
+  .code-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "tile text text copy" "tile code left copy";
+    gap: 2px 12px;
+  }
+  .code-row > .tile { grid-area: tile; }
+  .code-row > .row-text { grid-area: text; }
+  .code-row > .code-value { grid-area: code; }
+  .code-row > .otp-left { grid-area: left; align-self: center; }
+  .code-row > .row-text + .otp-left { grid-area: code / code / left / left; }
+  .code-row > .btn-copy { grid-area: copy; }
+  .code-row > .field-out { grid-column: 1 / -1; padding-top: 8px; }
 }
 
 /* ---- pages: Items | Paste (D72, paste.md §8.7) --------------------------------------------- */

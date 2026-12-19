@@ -1430,7 +1430,7 @@ fn is_builtin(f: &FieldView, name: &str) -> bool {
 }
 
 /// The field to reveal or copy: by id, label (case-insensitive) or kind; by default the password,
-/// else a note's body, else the only concealed field.
+/// else a note's body, else the only concealed field. Never the built-in `otp` (D112).
 fn pick_field<'a>(view: &'a ItemView, wanted: Option<&str>) -> Result<&'a FieldView, CliError> {
     let fields = &view.fields;
     let found = match wanted {
@@ -1448,13 +1448,22 @@ fn pick_field<'a>(view: &'a ItemView, wanted: Option<&str>) -> Result<&'a FieldV
             .find(|f| is_builtin(f, kinds::PASSWORD))
             .or_else(|| fields.iter().find(|f| is_builtin(f, kinds::NOTE_BODY)))
             .or_else(|| {
-                let mut c = fields.iter().filter(|f| f.concealed);
+                let mut c = fields
+                    .iter()
+                    .filter(|f| f.concealed && !is_builtin(f, kinds::OTP));
                 match (c.next(), c.next()) {
                     (Some(f), None) => Some(f),
                     _ => None,
                 }
             }),
     };
+    // Codes, never seeds (D112, TM-R61): the stored `otpauth://` URI is never printed or copied.
+    if found.is_some_and(|f| is_builtin(f, kinds::OTP)) {
+        return Err(CliError::Usage(
+            "the seed of a one-time code is never shown; `pvault otp <item>` gives the current code"
+                .into(),
+        ));
+    }
     found.ok_or_else(|| {
         let names: Vec<_> = fields.iter().map(|f| clean(&f.label)).collect();
         CliError::NotFound(match wanted {
@@ -1532,6 +1541,15 @@ mod tests {
             field("otp", "One-time code", "otp", true),
         ]);
         assert_eq!(pick_field(&v, None).unwrap().id, "password");
+        // D112: the seed is never picked, by id, label or kind, nor as the only concealed field.
+        for w in ["otp", "one-time code"] {
+            assert!(matches!(pick_field(&v, Some(w)), Err(CliError::Usage(_))));
+        }
+        let v = view(vec![
+            field("username", "Username", "text", false),
+            field("otp", "One-time code", "otp", true),
+        ]);
+        assert!(matches!(pick_field(&v, None), Err(CliError::NotFound(_))));
     }
 
     #[test]

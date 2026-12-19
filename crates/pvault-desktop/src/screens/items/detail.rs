@@ -1910,6 +1910,9 @@ pub fn passkey_names(p: &PasskeyView) -> (String, String) {
     (clean(&p.rp_id), user)
 }
 
+/// The gap between a passkey row's icon and its words (the rename editor is indented by icon + gap).
+const PASSKEY_ICON_GAP: f32 = 10.0;
+
 /// The login's passkeys: site, user name, label, created, last used day; Rename (the label only,
 /// AP-D8) and Delete (asks first, AP-D2). `None` without passkeys.
 fn passkeys_view(s: &State, busy: bool) -> Option<Element<'_, Msg>> {
@@ -1942,22 +1945,35 @@ fn passkeys_view(s: &State, busy: bool) -> Option<Element<'_, Msg>> {
         let id = &p.credential_id_b64;
         let editing = s.renaming.as_ref().filter(|(r, _)| r == id);
         let body: Element<'_, Msg> = if let Some((_, label)) = editing {
+            // The icon and the words stay where they were; the editor goes under the words.
             column![
-                words,
                 row![
-                    ui::input("A name for this passkey", label, pvault_ui::Field::Normal)
-                        .id(PASSKEY_LABEL_INPUT)
-                        .on_input(Msg::PasskeyLabel)
-                        .on_submit(Msg::SaveLabel)
-                        .width(Length::Fill),
-                    ghost("Save", Some("Enter"), (!busy).then_some(Msg::SaveLabel)),
-                    ghost("Cancel", None, Some(Msg::Cancel)),
+                    icons::icon(Icon::Passkey, 16.0, color::text_muted()),
+                    container(words).width(Length::Fill).clip(true),
+                ]
+                .spacing(PASSKEY_ICON_GAP)
+                .align_y(Alignment::Center),
+                column![
+                    row![
+                        ui::input("A name for this passkey", label, pvault_ui::Field::Normal)
+                            .id(PASSKEY_LABEL_INPUT)
+                            .on_input(Msg::PasskeyLabel)
+                            .on_submit(Msg::SaveLabel)
+                            .width(Length::Fill),
+                        ghost("Save", Some("Enter"), (!busy).then_some(Msg::SaveLabel)),
+                        ghost("Cancel", None, Some(Msg::Cancel)),
+                    ]
+                    .spacing(space::S)
+                    .align_y(Alignment::Center),
+                    ui::caption(
+                        "Only your own name for it changes; the site's user name stays as it is."
+                    ),
                 ]
                 .spacing(space::S)
-                .align_y(Alignment::Center),
-                ui::caption(
-                    "Only your own name for it changes; the site's user name stays as it is."
-                ),
+                .padding(Padding {
+                    left: 16.0 + PASSKEY_ICON_GAP,
+                    ..Padding::ZERO
+                }),
             ]
             .spacing(space::S)
             .into()
@@ -1978,7 +1994,7 @@ fn passkeys_view(s: &State, busy: bool) -> Option<Element<'_, Msg>> {
                     ),
                 ]),
             ]
-            .spacing(10)
+            .spacing(PASSKEY_ICON_GAP)
             .align_y(Alignment::Center)
             .into()
         };

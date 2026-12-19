@@ -1755,3 +1755,18 @@ gate.
 
 `Otp` (§2.4) is unchanged: HOTP stepping writes `counter` as today's merge rule expects (`max`). No new
 item type, no server table, nothing new the server learns (§6) except the revision timing of 21.2.
+
+### 21.6 Conflict copies (D112, owner 2026-12-19)
+
+A conflict copy (api.md §5.5, the local version of a login under a new id with `conflict_of`) never
+carries:
+
+- `passkeys` / `passkey_secrets`: the copy has none (two items holding one private key would be two
+  places to delete it from, and a resurrected copy of a key the owner deleted on the other device);
+- an HOTP `otp` (its seed, and with it the counter): the copy has no `otp` and no `otp_kind`. Two items
+  stepping one counter would reuse codes. A TOTP `otp` is kept in the copy.
+
+These stay only in the merged item. Everything else of the copy is unchanged (password, notes, custom
+fields, …). Consequence: when the merge keeps no merged item (the remote part can't be written by this
+reader, or the result breaks an invariant, api.md §5.5 rule 5), a passkey or HOTP seed that existed only
+in the local version is not kept anywhere.

@@ -301,6 +301,15 @@ async fn signup_unlock_items_quick_unlock_lock() {
             .unwrap(),
         "pw-one-synthetic"
     );
+    // Codes, never seeds (D112): the built-in `otp` is refused before any lookup or gate.
+    assert_eq!(
+        client
+            .reveal_field(saved.item_id.clone(), "otp".into())
+            .await
+            .unwrap_err()
+            .code(),
+        "bad_request"
+    );
     // Edit: keep the username and notes, change the password.
     let mut draft = login_draft("Git", "", "pw-two-synthetic");
     draft.fields[0] = FieldDraft {

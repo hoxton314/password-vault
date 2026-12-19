@@ -915,7 +915,7 @@ pub enum Request {
         /// Item id.
         item: String,
     },
-    /// → [`Reply::Secret`].
+    /// → [`Reply::Secret`]. The built-in `otp` is refused (`bad_request`; codes only, D112).
     RevealField {
         /// Item id.
         item: String,
@@ -3447,7 +3447,9 @@ pub mod kinds {
     pub const USERNAME: &str = "username";
     /// Login password (details `password`, concealed).
     pub const PASSWORD: &str = "password";
-    /// Login one-time-password seed as an `otpauth://` URI (details `otp`, concealed).
+    /// Login one-time password (details `otp`, concealed). A draft sets it from an `otpauth://`
+    /// URI or keeps it; `RevealField` / `CopyField` refuse it (`bad_request`): codes only, through
+    /// [`Request::Otp`](super::Request::Otp) (D112, TM-R61).
     pub const OTP: &str = "otp";
     /// Secure note body (details `body`, concealed).
     pub const NOTE_BODY: &str = "body";

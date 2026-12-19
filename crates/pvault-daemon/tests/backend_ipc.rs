@@ -663,6 +663,27 @@ async fn signup_unlock_items_enrol_revoke_over_ipc() {
         panic!()
     };
     assert_eq!((code.len(), period_seconds), (6, 30));
+    // Codes, never seeds (D112): revealing or copying the stored `otp` is refused, before the D24
+    // prompt (none is raised).
+    let mut ev = a.client.events();
+    for r in [
+        Request::RevealField {
+            item: broker.clone(),
+            field: "otp".into(),
+        },
+        Request::CopyField {
+            item: broker.clone(),
+            field: "otp".into(),
+        },
+    ] {
+        assert_eq!(a.fail(r).await, ErrorCode::BadRequest);
+    }
+    while let Ok(e) = ev.try_recv() {
+        assert!(
+            !matches!(e, Event::Prompt(_)),
+            "no prompt for a refused seed"
+        );
+    }
     assert!(
         a.items(false)
             .await

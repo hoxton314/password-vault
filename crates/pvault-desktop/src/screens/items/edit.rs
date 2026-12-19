@@ -802,9 +802,13 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
             }
         }
         Msg::RevealToEdit(i) => {
+            // A one-time code's seed is never revealed (D112); "Replace" is its only edit.
             if let (Some(item), Some(id)) = (
                 s.item_id().map(str::to_owned),
-                s.fields.get(i).and_then(|f| f.id.clone()),
+                s.fields
+                    .get(i)
+                    .filter(|f| f.kind != kinds::OTP)
+                    .and_then(|f| f.id.clone()),
             ) {
                 return Effect::call(Request::RevealField { item, field: id }, move |o| {
                     Msg::Revealed(i, o)
@@ -1034,18 +1038,20 @@ fn rule_segments(i: usize, current: &str) -> Element<'static, Msg> {
 }
 
 /// A stored concealed value the form keeps without revealing it: masked, with "Reveal to edit"
-/// and "Replace".
-fn kept_box(i: usize) -> Element<'static, Msg> {
+/// (not for a one-time code: its seed is never revealed, D112) and "Replace".
+fn kept_box(i: usize, revealable: bool) -> Element<'static, Msg> {
+    let mut r = row![
+        container(ui::masked(size::SUBTITLE))
+            .width(Length::Fill)
+            .clip(true)
+    ];
+    if revealable {
+        r = r.push(ui::link("Reveal to edit", Some(Msg::RevealToEdit(i))));
+    }
     container(
-        row![
-            container(ui::masked(size::SUBTITLE))
-                .width(Length::Fill)
-                .clip(true),
-            ui::link("Reveal to edit", Some(Msg::RevealToEdit(i))),
-            ui::link("Replace", Some(Msg::Replace(i))),
-        ]
-        .spacing(space::XS)
-        .align_y(Alignment::Center),
+        r.push(ui::link("Replace", Some(Msg::Replace(i))))
+            .spacing(space::XS)
+            .align_y(Alignment::Center),
     )
     .height(pvault_ui::layout::SECRET_FIELD)
     .width(Length::Fill)
@@ -1168,7 +1174,7 @@ fn field_view<'a>(
                     Some(Msg::FieldText(i, SecretInput::new(c.0.into()))),
                 )
             })),
-            (Value::Kept, _) => kept_box(i),
+            (Value::Kept, k) => kept_box(i, k != kinds::OTP),
             (Value::Text(v), _) if f.concealed => secret_edit(i, f, v, false),
             (Value::Text(v), _) => ui::input("", v.expose(), Field::Normal)
                 .on_input(move |x| Msg::FieldText(i, SecretInput::new(x)))
@@ -1806,6 +1812,17 @@ mod tests {
         );
         assert_eq!(d.tags.unwrap(), ["work", "Home"]);
         assert_eq!(d.sensitive, Some(false));
+    }
+
+    #[test]
+    fn a_kept_one_time_code_is_never_revealed() {
+        let mut s = State::edit(&login_view());
+        let i = s.fields.iter().position(|f| f.kind == kinds::OTP).unwrap();
+        assert!(
+            update(&mut s, Msg::RevealToEdit(i))
+                .request_list()
+                .is_empty()
+        );
     }
 
     #[test]
