@@ -36,8 +36,11 @@ use crate::model::{Extra, Ms, PasskeyRef, PasskeySecret};
 use crate::rng::SecureRng;
 use crate::secret::SecretBytes;
 
+mod manage;
 #[cfg(test)]
 mod tests;
+
+pub use manage::{DAY_MS, PasskeyInfo, mark_used, passkey_infos, remove, set_label, utc_day};
 
 /// COSE algorithm ES256 (ECDSA P-256 with SHA-256), the only one this authenticator creates.
 pub const COSE_ES256: i64 = -7;
@@ -123,6 +126,9 @@ pub enum PasskeyError {
     /// The credential id is held by more than one login and none was named (review P4C-5).
     #[error("credential id held by several logins")]
     Ambiguous,
+    /// A passkey label longer than 128 characters (data-model §21.1).
+    #[error("passkey label too long")]
+    LabelTooLong,
 }
 
 impl PasskeyError {
@@ -148,6 +154,7 @@ impl PasskeyError {
             Self::VaultChoiceRequired => "vault_choice_required",
             Self::NotWritable => "not_writable",
             Self::Ambiguous => "passkey_ambiguous",
+            Self::LabelTooLong => "passkey_label_too_long",
         }
     }
 }
@@ -654,6 +661,7 @@ pub fn make_credential<R: SecureRng>(
                 .filter(|d| !d.is_empty())
                 .map(str::to_owned),
             created_at: now,
+            label: None,
             extra: Extra::default(),
         },
         secret: PasskeySecret {

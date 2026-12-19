@@ -7,6 +7,12 @@
 //! - [`OtpConfig`] + [`parse_otpauth_uri`]: the parsed form of an `otpauth://` URI, with the same
 //!   fields as data-model's `Otp` record.
 //! - [`parse_base32_secret`]: a seed typed or pasted by hand.
+//! - [`migration`]: `otpauth-migration://` export payloads (data-model.md §21.4).
+//! - [`OtpConfig::from_model`] / [`OtpConfig::to_model`]: between the stored `Otp` and this form;
+//!   [`hotp_step`]: the HOTP counter step (audit C6).
+//!
+//! No API here returns a stored seed in a showable form other than [`OtpSecret::to_base32`] (manual
+//! re-enrolment, pre-AP); the Phase AP APIs return codes only (D111 AP-D1, TM-R61).
 //!
 //! Codes come back as [`SecretString`]: a code is a live credential for up to one period.
 //!
@@ -23,6 +29,7 @@
 //! - Unknown parameters (`image`, `color`, …) are ignored.
 
 mod base32;
+pub mod migration;
 mod uri;
 
 pub use base32::parse_base32_secret;
@@ -267,6 +274,113 @@ impl OtpConfig {
     }
 }
 
+impl OtpConfig {
+    /// The configuration of a stored `Otp` (data-model.md §2.4), or `None` when it can't make a code
+    /// (unknown kind or algorithm, digits other than 6–8, period 0 or above [`MAX_PERIOD`], a seed of
+    /// the wrong length, HOTP without a counter).
+    pub fn from_model(otp: &crate::model::Otp) -> Option<Self> {
+        use crate::model::{OtpAlg, OtpKind as Kind};
+        if !otp.is_usable() {
+            return None;
+        }
+        let kind = match otp.kind {
+            Kind::Totp => OtpKind::Totp {
+                period: Period::new(u32::try_from(otp.period_or_default()).ok()?).ok()?,
+            },
+            Kind::Hotp => OtpKind::Hotp {
+                counter: otp.counter?,
+            },
+            Kind::Unknown(_) => return None,
+        };
+        Some(Self {
+            kind,
+            secret: OtpSecret::from_bytes(otp.secret.clone_secret()).ok()?,
+            algorithm: match otp.alg {
+                OtpAlg::Sha1 => OtpAlgorithm::Sha1,
+                OtpAlg::Sha256 => OtpAlgorithm::Sha256,
+                OtpAlg::Sha512 => OtpAlgorithm::Sha512,
+                OtpAlg::Unknown(_) => return None,
+            },
+            digits: Digits::new(u8::try_from(otp.digits).ok()?).ok()?,
+            issuer: otp.issuer.clone(),
+            label: otp.label.clone(),
+        })
+    }
+
+    /// The stored form (data-model.md §2.4): TOTP with its period, HOTP with its counter.
+    pub fn to_model(&self) -> crate::model::Otp {
+        use crate::model::{Extra, OtpAlg, OtpKind as Kind};
+        let (kind, period, counter) = match self.kind {
+            OtpKind::Totp { period } => (Kind::Totp, Some(u64::from(period.get())), None),
+            OtpKind::Hotp { counter } => (Kind::Hotp, None, Some(counter)),
+        };
+        crate::model::Otp {
+            kind,
+            secret: SecretBytes::from_slice(self.secret.expose_secret()),
+            alg: match self.algorithm {
+                OtpAlgorithm::Sha1 => OtpAlg::Sha1,
+                OtpAlgorithm::Sha256 => OtpAlg::Sha256,
+                OtpAlgorithm::Sha512 => OtpAlg::Sha512,
+            },
+            digits: u64::from(self.digits.get()),
+            period,
+            counter,
+            issuer: self.issuer.clone(),
+            label: self.label.clone(),
+            extra: Extra::default(),
+        }
+    }
+}
+
+/// Why [`hotp_step`] can't step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum HotpStepError {
+    /// The `Otp` isn't a usable HOTP (TOTP, unknown values, no counter).
+    #[error("not a usable HOTP")]
+    NotHotp,
+    /// The counter is at `u64::MAX`.
+    #[error("the HOTP counter is exhausted")]
+    CounterExhausted,
+    /// The login is sensitive (D24): the caller must pass a fresh re-auth.
+    #[error("re-authentication required")]
+    ReauthRequired,
+}
+
+impl HotpStepError {
+    /// Stable error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotHotp => "not_hotp",
+            Self::CounterExhausted => "hotp_counter_exhausted",
+            Self::ReauthRequired => "reauth_required",
+        }
+    }
+}
+
+/// The HOTP counter step of audit C6 (data-model §21.5): the stored `counter` is the **next** counter
+/// to use (`otpauth://` `counter=`). Increments it and returns the counter whose code the caller may
+/// show **once this write is committed** ([`hotp_code`]). After a concurrent change (the merge keeps
+/// the higher counter, api §5.5) the caller steps again from the committed item: `max` + 1.
+pub fn hotp_step(otp: &mut crate::model::Otp) -> Result<u64, HotpStepError> {
+    if OtpConfig::from_model(otp).is_none_or(|c| !matches!(c.kind, OtpKind::Hotp { .. })) {
+        return Err(HotpStepError::NotHotp);
+    }
+    let current = otp.counter.ok_or(HotpStepError::NotHotp)?;
+    otp.counter = Some(
+        current
+            .checked_add(1)
+            .ok_or(HotpStepError::CounterExhausted)?,
+    );
+    Ok(current)
+}
+
+/// The HOTP code for `counter` of a stored `Otp` (the value [`hotp_step`] returned, after its write
+/// was committed). `None` for an `Otp` that isn't a usable HOTP.
+pub fn hotp_code(otp: &crate::model::Otp, counter: u64) -> Option<SecretString> {
+    let c = OtpConfig::from_model(otp)?;
+    matches!(c.kind, OtpKind::Hotp { .. }).then(|| hotp(&c.secret, c.algorithm, c.digits, counter))
+}
+
 /// HOTP(K, C) per RFC 4226 §5.3: HMAC over the 8-byte big-endian counter, dynamic truncation,
 /// modulo 10^digits, zero-padded on the left.
 pub fn hotp(
@@ -331,6 +445,46 @@ fn truncate<M: Mac + KeyInit>(secret: &OtpSecret, msg: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hotp_step_writes_before_the_code() {
+        use crate::model::{Extra, Otp, OtpAlg, OtpKind as Kind};
+        let mut otp = Otp {
+            kind: Kind::Hotp,
+            secret: SecretBytes::from_slice(b"12345678901234567890"),
+            alg: OtpAlg::Sha1,
+            digits: 6,
+            period: None,
+            counter: Some(0),
+            issuer: None,
+            label: None,
+            extra: Extra::default(),
+        };
+        // RFC 4226 Appendix D: counters 0 and 1.
+        let c = hotp_step(&mut otp).unwrap();
+        assert_eq!((c, otp.counter), (0, Some(1)));
+        assert_eq!(hotp_code(&otp, c).unwrap().expose_secret(), "755224");
+        let c = hotp_step(&mut otp).unwrap();
+        assert_eq!(hotp_code(&otp, c).unwrap().expose_secret(), "287082");
+        otp.counter = Some(u64::MAX);
+        assert_eq!(hotp_step(&mut otp), Err(HotpStepError::CounterExhausted));
+        otp.counter = None;
+        assert_eq!(hotp_step(&mut otp), Err(HotpStepError::NotHotp));
+        otp.kind = Kind::Totp;
+        otp.counter = Some(1);
+        assert_eq!(hotp_step(&mut otp), Err(HotpStepError::NotHotp));
+        assert!(hotp_code(&otp, 1).is_none());
+        // TOTP round-trips through the model form.
+        let cfg = OtpConfig::from_model(&otp).unwrap();
+        assert_eq!(
+            cfg.to_model(),
+            Otp {
+                counter: None,
+                period: Some(30),
+                ..otp
+            }
+        );
+    }
+
     use super::*;
 
     fn secret(bytes: &[u8]) -> OtpSecret {

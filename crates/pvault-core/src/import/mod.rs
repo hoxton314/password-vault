@@ -44,6 +44,7 @@
 
 mod apply;
 mod cp1250;
+pub mod migration;
 mod plan;
 mod reader;
 

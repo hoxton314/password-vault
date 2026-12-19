@@ -310,6 +310,7 @@ core_from!(
     crate::import::ApplyError,
     crate::sig::SigError,
     crate::passkey::PasskeyError,
+    crate::otp::HotpStepError,
     crate::rotation::TransitionError,
     crate::icon::IconError,
     crate::formfill::teach::CorrectionError,

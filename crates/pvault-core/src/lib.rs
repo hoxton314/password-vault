@@ -36,6 +36,8 @@ pub mod passkey;
 pub mod paste;
 pub mod persist;
 pub mod policy;
+#[cfg(feature = "qr")]
+pub mod qr;
 pub mod rotation;
 pub mod strength;
 pub mod text;
