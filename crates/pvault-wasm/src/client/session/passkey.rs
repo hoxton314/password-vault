@@ -375,6 +375,23 @@ impl<T: Transport> Session<T> {
                 true,
             )
             .map_err(ce)?;
+        self.passkey_used = Some((vault_id, item_id, credential_id.to_vec()));
         Ok(passkey::assertion_response_json(&cdj, &a.assertion))
+    }
+
+    /// After a successful [`passkey_get`](Self::passkey_get) (AP-D3, data-model §21.2): records the
+    /// use of that passkey (`Client::passkey_record_use`: `last_used_at` = today's UTC day, at most
+    /// one write per passkey per day). Only the passkey that last signed is recorded, once; `false`
+    /// when there was none or no write was due. The sign-in itself never depends on this call.
+    pub(crate) async fn passkey_record_use(&mut self) -> Result<bool, Code> {
+        let Some((v, i, cred)) = self.passkey_used.take() else {
+            return Ok(false);
+        };
+        Ok(self
+            .client
+            .passkey_record_use(v, i, &cred)
+            .await
+            .map_err(ce)?
+            .is_some())
     }
 }

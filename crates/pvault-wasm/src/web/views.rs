@@ -14,9 +14,11 @@
 //! `otpauth://` URI with the seed. Password history and attachments aren't offered (not built in
 //! Phase 5).
 
-use pvault_core::encoding::{ItemId, VaultId};
+use pvault_core::client::OtpListEntry;
+use pvault_core::encoding::{ItemId, VaultId, encode_b64url};
 use pvault_core::matcher::normalise;
 use pvault_core::model::{CustomFieldId, Details, DetailsBody, OtpKind, Overview, OverviewBody};
+use pvault_core::passkey::PasskeyInfo;
 use pvault_core::secret::{SecretBytes, SecretString};
 use serde::Serialize;
 
@@ -612,5 +614,179 @@ pub(crate) fn reveal_field(
                 .ok_or(NONE),
         },
         _ => Err(NONE),
+    }
+}
+
+/// `otpList()`'s JSON (api.md §22, AP-D4): TOTP rows only (HOTP left out: the viewer can't write the
+/// counter), in the core's order (title). `code` and `remaining_s` are `null` for a sensitive login
+/// (D24), an unusable `otp`, and an item `newer` says a newer version saved. **The codes are
+/// secrets**: built in a wiping buffer.
+pub(crate) fn otp_list_json(
+    rows: &[OtpListEntry],
+    newer: impl Fn(&VaultId, &ItemId) -> bool,
+) -> zeroize::Zeroizing<String> {
+    #[derive(Serialize)]
+    struct Row<'a> {
+        vault_id: String,
+        item_id: String,
+        title: &'a str,
+        issuer: Option<&'a str>,
+        label: Option<&'a str>,
+        digits: Option<u64>,
+        period: Option<u64>,
+        sensitive: bool,
+        code: Option<&'a str>,
+        remaining_s: Option<u32>,
+    }
+    let mut code_len = 0;
+    let out: Vec<Row<'_>> = rows
+        .iter()
+        .filter(|e| e.kind == OtpKind::Totp)
+        .map(|e| {
+            let code = e
+                .code
+                .as_ref()
+                .filter(|_| !e.sensitive && !newer(&e.vault_id, &e.item_id))
+                .map(|c| c.expose_secret());
+            code_len += code.map_or(0, str::len);
+            Row {
+                vault_id: e.vault_id.to_b64url(),
+                item_id: e.item_id.to_b64url(),
+                title: &e.title,
+                issuer: e.issuer.as_deref(),
+                label: e.label.as_deref(),
+                digits: e.digits,
+                period: e.period,
+                sensitive: e.sensitive,
+                remaining_s: code.and(e.remaining),
+                code,
+            }
+        })
+        .collect();
+    crate::client::session::secret_json(&out, code_len)
+}
+
+/// `passkeys(vaultId, itemId)`'s JSON (api.md §22 `PasskeyList` fields): metadata only, no key
+/// material.
+pub(crate) fn passkeys_json(list: &[PasskeyInfo]) -> String {
+    let out: Vec<serde_json::Value> = list
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "credential_id_b64": encode_b64url(&p.credential_id),
+                "rp_id": p.rp_id,
+                "user_name": p.user_name,
+                "user_display_name": p.user_display_name,
+                "label": p.label,
+                "created_at": p.created_at,
+                "last_used_at": p.last_used_at,
+            })
+        })
+        .collect();
+    super::to_json(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use pvault_core::secret::SecretString;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    use super::*;
+
+    fn row(title: &str, kind: OtpKind, sensitive: bool, code: Option<&str>) -> OtpListEntry {
+        let totp = kind == OtpKind::Totp;
+        OtpListEntry {
+            vault_id: VaultId::from_bytes([1; 16]),
+            item_id: ItemId::from_bytes([title.len() as u8; 16]),
+            title: title.into(),
+            issuer: (!sensitive).then(|| "Issuer".into()),
+            label: (!sensitive).then(|| "alex@example.com".into()),
+            kind,
+            digits: (!sensitive).then_some(6),
+            period: (!sensitive && totp).then_some(30),
+            sensitive,
+            code: code.map(SecretString::from_str_copy),
+            remaining: code.map(|_| 17),
+        }
+    }
+
+    fn parse(s: &str) -> serde_json::Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    /// AP-D4: TOTP only, D24 rows without a code, newer-version rows without a code; no seed field.
+    #[test]
+    fn otp_list_is_totp_codes_only() {
+        let rows = [
+            row("A", OtpKind::Totp, false, Some("123456")),
+            row("Bb", OtpKind::Hotp, false, None),
+            row("Ccc", OtpKind::Totp, true, None),
+            row("Dddd", OtpKind::Totp, false, Some("654321")),
+            row("Eeeee", OtpKind::Totp, false, None),
+        ];
+        let newer_id = rows[3].item_id;
+        let j = parse(&otp_list_json(&rows, |_, i| *i == newer_id));
+        let list = j.as_array().unwrap();
+        let titles: Vec<&str> = list.iter().map(|r| r["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["A", "Ccc", "Dddd", "Eeeee"], "no HOTP");
+        assert_eq!(list[0]["code"], "123456");
+        assert_eq!(list[0]["remaining_s"], 17);
+        assert_eq!(list[0]["period"], 30);
+        assert_eq!(list[0]["digits"], 6);
+        assert_eq!(list[0]["issuer"], "Issuer");
+        assert_eq!(list[0]["item_id"], rows[0].item_id.to_b64url());
+        assert_eq!(list[1]["sensitive"], true);
+        for k in ["code", "remaining_s", "issuer", "label", "digits", "period"] {
+            assert!(list[1][k].is_null(), "sensitive {k}");
+        }
+        assert!(
+            list[2]["code"].is_null() && list[2]["remaining_s"].is_null(),
+            "newer"
+        );
+        assert!(list[3]["code"].is_null(), "unusable otp");
+        let keys: Vec<&String> = list[0].as_object().unwrap().keys().collect();
+        assert_eq!(
+            keys.len(),
+            10,
+            "exactly the documented fields, no seed: {keys:?}"
+        );
+    }
+
+    /// The defence in depth: a sensitive row never carries a code, even if one were given.
+    #[test]
+    fn otp_list_never_codes_a_sensitive_row() {
+        let j = parse(&otp_list_json(
+            &[row("S", OtpKind::Totp, true, Some("111111"))],
+            |_, _| false,
+        ));
+        assert!(j[0]["code"].is_null());
+    }
+
+    #[test]
+    fn passkeys_are_metadata_only() {
+        let p = PasskeyInfo {
+            credential_id: vec![1, 2, 3, 250],
+            rp_id: "example.test".into(),
+            user_name: "alex".into(),
+            user_display_name: None,
+            label: Some("Work laptop".into()),
+            created_at: 1_700_000_000_000,
+            last_used_at: Some(1_700_006_400_000),
+        };
+        let j = parse(&passkeys_json(&[p]));
+        assert_eq!(
+            j,
+            serde_json::json!([{
+                "credential_id_b64": "AQID-g",
+                "rp_id": "example.test",
+                "user_name": "alex",
+                "user_display_name": null,
+                "label": "Work laptop",
+                "created_at": 1_700_000_000_000_i64,
+                "last_used_at": 1_700_006_400_000_i64,
+            }])
+        );
+        assert_eq!(passkeys_json(&[]), "[]");
     }
 }

@@ -31,4 +31,7 @@ fi
 export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-300}"
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
 cd "$root"
-exec cargo test -p pvault-wasm --target wasm32-unknown-unknown --locked
+cargo test -p pvault-wasm --target wasm32-unknown-unknown --locked
+# The web viewer's feature set (web/viewer/build-wasm.sh): src/web compiles for wasm32 only with
+# `web`, so its wasm32 tests (the codes list and passkey list views) run in this build.
+exec cargo test -p pvault-wasm --target wasm32-unknown-unknown --no-default-features --features web --locked --lib

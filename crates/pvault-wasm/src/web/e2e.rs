@@ -1144,6 +1144,78 @@ async fn newer_version_items_give_no_value() {
     s.lock().await;
 }
 
+/// AP-D4 (api.md §22): `otpList()` is TOTP codes only (no HOTP, nothing archived or trashed), a
+/// sensitive login listed without a code until re-auth; `passkeys` is a read-only list. Nothing is
+/// written (the viewer's read-only route set).
+#[tokio::test]
+async fn codes_list_and_passkeys_read_only() {
+    let app = Arc::new(wa::app().await);
+    let (mut laptop, sd, mut keys) = signup(&app).await;
+    let now = (laptop.config().clock)();
+    let (mut hov, mut hdet) = login_item("Counter", false, sd.custom, now);
+    if let (OverviewBody::Login(lo), DetailsBody::Login(ld)) = (&mut hov.body, &mut hdet.body) {
+        lo.otp_kind = Some(OtpKind::Hotp);
+        let o = ld.otp.as_mut().unwrap();
+        o.kind = OtpKind::Hotp;
+        o.period = None;
+        o.counter = Some(0);
+    }
+    let mut archived = login_item("Archived", false, sd.custom, now);
+    archived.0.common.archived_at = Some(now);
+    let edits = vec![
+        ItemEdit::new_item(sd.vault, &hov, &hdet).unwrap(),
+        ItemEdit::new_item(sd.vault, &archived.0, &archived.1).unwrap(),
+    ];
+    let hotp = edits[0].item_id;
+    laptop.sync().await.unwrap();
+    laptop.commit(sd.vault, edits, vec![]).await.unwrap();
+
+    let b = Browser::new(&app);
+    let mut s = enrol(&b, &app, &test_keys::ed25519(), &mut keys[0], None).await;
+    b.clear_log();
+    let list = json(&s.otp_list().unwrap());
+    let rows = list.as_array().unwrap();
+    let titles: Vec<&str> = rows.iter().map(|r| r["title"].as_str().unwrap()).collect();
+    assert_eq!(
+        titles,
+        ["Bank", "Example"],
+        "TOTP only, no archived/trashed"
+    );
+    assert!(rows.iter().all(|r| r["item_id"] != hotp.to_b64url()));
+    let (bank, example) = (&rows[0], &rows[1]);
+    assert_eq!(bank["sensitive"], true);
+    assert!(
+        bank["code"].is_null() && bank["remaining_s"].is_null(),
+        "D24"
+    );
+    assert_eq!(example["item_id"], sd.login.to_b64url());
+    assert_eq!(example["vault_id"], sd.vault.to_b64url());
+    assert_eq!(example["period"], 30);
+    assert_eq!(example["digits"], 6);
+    let t = json(&s.totp(sd.vault, sd.login).unwrap());
+    assert_eq!(example["code"], t["code"], "the same code as the item's");
+    let left = example["remaining_s"].as_u64().unwrap();
+    assert!((1..=30).contains(&left));
+    // The sensitive code still comes only through re-auth.
+    s.reauthenticate(sd.vault, sd.sensitive, secret(MP))
+        .unwrap();
+    assert!(json(&s.totp(sd.vault, sd.sensitive).unwrap())["code"].is_string());
+    assert!(
+        json(&s.otp_list().unwrap())[0]["code"].is_null(),
+        "the list never fetches a D24 code"
+    );
+
+    // Passkeys: read only, metadata; none here.
+    assert_eq!(s.passkeys(&sd.vault, &sd.login).unwrap(), "[]");
+    assert_eq!(s.passkeys(&sd.vault, &sd.note).unwrap(), "[]");
+    assert_eq!(
+        s.passkeys(&sd.vault, &sd.trashed).err(),
+        Some("unknown_item")
+    );
+    assert!(b.seen().is_empty(), "local reads, no server call");
+    s.lock().await;
+}
+
 /// A stored state of another platform, or one with a `KEK`-wrapped key, isn't a web state.
 #[test]
 fn only_web_states_decode() {

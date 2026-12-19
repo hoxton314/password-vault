@@ -153,4 +153,17 @@ impl VaultSession {
             s.passkey_get(&options_json, v, i, &cred, frame, mp)
         })
     }
+
+    /// Records the use of the passkey the last successful `passkeyGet` signed with (AP-D3,
+    /// data-model §21.2): `last_used_at` = today (UTC), written at most once per passkey per day as
+    /// an ordinary item write. Call it after the credential went back to the page; a failure doesn't
+    /// affect the sign-in. Resolves to whether a write was made (`false`: nothing pending or already
+    /// recorded today). Errors: `transport`, api codes.
+    #[wasm_bindgen(js_name = passkeyRecordUse, unchecked_return_type = "Promise<boolean>")]
+    pub fn passkey_record_use(&self) -> Promise {
+        self.call(move |mut s| async move {
+            let r = s.passkey_record_use().await;
+            (s, r)
+        })
+    }
 }

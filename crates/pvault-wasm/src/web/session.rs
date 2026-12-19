@@ -805,6 +805,48 @@ impl<T: Transport> Session<T> {
         ))
     }
 
+    /// The codes list (api.md §22 `otpList()`, D111 AP-D4, TM-R61): JSON `[{vault_id, item_id, title,
+    /// issuer, label, digits, period, sensitive, code, remaining_s}]`, sorted by title (audit C7).
+    /// **TOTP only**: HOTP logins are left out (the viewer can't write the counter, AP-D4). Archived
+    /// and trashed logins are left out. A sensitive login (D24) is listed with `code`, `issuer`,
+    /// `label`, `digits` and `period` `null` and never gets a code here: its code comes from `totp`
+    /// after `reauthenticate`. An item a newer version saved, or an `otp` that can't make a code, has
+    /// `code: null`. Codes only, never a seed (AP-D1). **The codes are secrets.**
+    pub(crate) fn otp_list(&self) -> Result<Zeroizing<String>, Code> {
+        let rows = self
+            .client
+            .otp_list(self.now_ms() / 1000)
+            .map_err(map_error)?;
+        // An item a newer version saved gives no value (data-model §1.2 rule 3, as `totp`).
+        let mut newer = Vec::new();
+        for e in rows.iter().filter(|e| e.code.is_some()) {
+            let (ov, det) = self
+                .client
+                .item(&e.vault_id, &e.item_id)
+                .map_err(map_error)?;
+            if ov.version.needs_newer_reader() || det.version.needs_newer_reader() {
+                newer.push((e.vault_id, e.item_id));
+            }
+        }
+        Ok(views::otp_list_json(&rows, |v, i| {
+            newer.contains(&(*v, *i))
+        }))
+    }
+
+    /// A login's passkeys, read only (api.md §22 `passkeys(itemId)`, AP-D4): JSON
+    /// `[{credential_id_b64, rp_id, user_name, user_display_name, label, created_at, last_used_at}]`
+    /// in the item's order (`created_at` in ms, `last_used_at` a UTC day in ms or `null`); `[]` for a
+    /// login without passkeys or another item type. Metadata only, no key material; not a secret.
+    /// Errors: `unknown_item`.
+    pub(crate) fn passkeys(&self, vault_id: &VaultId, item_id: &ItemId) -> Result<String, Code> {
+        self.parts(vault_id, item_id)?;
+        let list = self
+            .client
+            .passkey_list(vault_id, item_id)
+            .map_err(map_error)?;
+        Ok(views::passkeys_json(&list))
+    }
+
     fn totp_of(&self, det: &Details) -> Result<(SecretString, u32, u32), Code> {
         let DetailsBody::Login(l) = &det.body else {
             return Err("no_totp");

@@ -324,6 +324,9 @@ pub(crate) struct Session<T> {
     reauth_failures: u8,
     /// Passkey creates by request id, prepared or committed (review P4C-4, session/passkey.rs).
     passkey_creates: Vec<(String, passkey::CreateState)>,
+    /// The passkey of the last successful `passkey_get`, not yet recorded as used (AP-D3,
+    /// data-model §21.2): `passkey_record_use` writes its `last_used_at` and clears it.
+    passkey_used: Option<(VaultId, ItemId, Vec<u8>)>,
     /// Rotation and health state in RAM (attempts started here, HIBP results), session/rotation.rs.
     rotation: rotation::Ram,
     /// Item icon writes of this extension instance (data-model §17): one per item per minute, a small
@@ -446,6 +449,7 @@ impl<T: Transport> Session<T> {
             reauth: None,
             reauth_failures: 0,
             passkey_creates: Vec::new(),
+            passkey_used: None,
             rotation: rotation::Ram::default(),
             icon_limiter: pvault_core::icon::IconRateLimiter::new(),
             correction_limiter: pvault_core::formfill::teach::CorrectionRateLimiter::new(),

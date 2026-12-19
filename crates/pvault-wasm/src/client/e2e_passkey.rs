@@ -197,6 +197,31 @@ async fn passkeys_with_webauthn_rs_as_the_relying_party() {
     assert!(result.backup_eligible() && result.backup_state());
     assert_eq!(result.counter(), 0);
 
+    // "Last used" (AP-D3, data-model §21.2): the extension records the use after the assertion,
+    // once; the write is an ordinary item write the laptop syncs; one per passkey per day.
+    assert_eq!(s.passkey_record_use().await, Ok(true));
+    assert_eq!(s.passkey_record_use().await, Ok(false), "nothing pending");
+    laptop.sync().await.unwrap();
+    let (_, det) = login_details(&laptop, v, pk_item);
+    let DetailsBody::Login(ld) = &det.body else {
+        panic!("login");
+    };
+    let day = ld.passkey_secrets[0].last_used_at.expect("last_used_at");
+    assert_eq!(day % pvault_core::passkey::DAY_MS, 0, "a UTC day");
+    let (rcr2, _) = rp
+        .start_passkey_authentication(std::slice::from_ref(&passkey))
+        .unwrap();
+    s.passkey_get(
+        &public_key(&rcr2),
+        v,
+        pk_item,
+        &cred_id,
+        Frame::of(FRAME, None),
+        Some(secret(MP)),
+    )
+    .unwrap();
+    assert_eq!(s.passkey_record_use().await, Ok(false), "once a day");
+
     // A subdomain page may use the parent's passkey. Every use needs the MP (TM-R26 per-use UV,
     // C2), also when the RP only prefers UV, and the assertion then says UV.
     let preferred = serde_json::json!({
