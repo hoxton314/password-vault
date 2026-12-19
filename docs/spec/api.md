@@ -1629,6 +1629,7 @@ disk):
 | `history` | union by `(password, retired_at)`, newest first, cap 100 |
 | HOTP `counter` | `max` |
 | `passkeys` / `passkey_secrets` | union by `credential_id` |
+| A conflict copy of a login | holds no `passkeys` / `passkey_secrets` and no HOTP `otp` (seed); those stay only in the merged item (D112, data-model §21.6) |
 | `tags` | union |
 | Same field changed to different values | remote wins; the local version becomes a **conflict copy** (new item id, `conflict_of`, same folder), listed in a "Conflicts" view; a local `password` also goes to the item's `history` with reason `sync_conflict` |
 | Remote deleted (purged), local edited | local edit becomes a new item (ids are not reused) |
@@ -2953,10 +2954,16 @@ Additions to §5.5:
 | A `passkeys`/`passkey_secrets` element deleted on one side, changed (label, `last_used_at`) on the other | the delete wins on both lists |
 | `PasskeySecret.last_used_at` | `max` |
 | `PasskeyRef.label` changed on both sides | the newer side's label (overview `updated_at`, remote on a tie), no conflict copy (D111 follow-up, owner 2026-12-19) |
-| `details.otp` changed on both sides with a different `secret` (one side replaced the code, the other stepped the old HOTP counter) | the `otp` is one field: the "same field" row (remote wins, the local version is the conflict copy); `counter` takes `max` only when both sides hold the same `secret` (AP final review L6, 2026-12-19) |
+| `details.otp` changed on both sides with a different `secret` (one side replaced the code, the other stepped the old HOTP counter) | the `otp` is one field: the "same field" row (remote wins; the conflict copy holds no HOTP `otp`, D112); `counter` takes `max` only when both sides hold the same `secret` (AP final review L6, 2026-12-19) |
+| Any conflict copy of a login with passkeys or an HOTP `otp` | the copy has no `passkeys`, no `passkey_secrets`, no HOTP `otp` / `otp_kind`; a TOTP `otp` stays (D112, owner 2026-12-19; `merge_item`) |
 
 Daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
 panel except `OtpList` without HOTP):
+
+- `RevealField` / `CopyField` of the built-in `otp` → `bad_request` (codes only, D112): refused before
+  the D24 prompt and, for a non-owner connection, without the TM-R40 touch (nothing is released). The
+  FFI `reveal_field` refuses `otp` the same way (`bad_request`); the CLI's `get` / `copy` refuse it with
+  a usage error naming `pvault otp`.
 
 - `OtpList` → `[{vault, item, title, issuer, label, kind, digits, period, sensitive, code?,
   remaining?}]`: TOTP codes for every non-sensitive, non-archived, non-trashed login with `otp`; HOTP

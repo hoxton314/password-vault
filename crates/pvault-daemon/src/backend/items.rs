@@ -14,6 +14,9 @@
 //! | `history:<n>` | reveal only: password `n` of a login's history (0 = newest) |
 //! | `attachment:<id>` | reveal only: an attachment's name (the gate before a download) |
 //!
+//! The built-in `otp` is never revealed or copied (codes only, D112, TM-R61); a draft keeps it or
+//! replaces it from an `otpauth://` URI.
+//!
 //! A draft carries the item's whole field list: a field with `keep = true` keeps its stored value,
 //! a field missing from the list is deleted, a field without an id whose `kind` isn't a built-in name
 //! of the item's type is a new custom field. Derived ssh fields (`public_key`, `fingerprint`,
@@ -273,51 +276,6 @@ fn model_otp(cfg: &OtpConfig) -> Otp {
         label: cfg.label.clone(),
         extra: Extra::default(),
     }
-}
-
-fn pct(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
-/// The `otpauth://` URI of a stored OTP (what `otp` reveals, and what a draft's `otp` field holds).
-pub(crate) fn otp_uri(o: &Otp) -> Result<SecretString, IpcError> {
-    let seed = OtpSecret::from_bytes(SecretBytes::from_slice(o.secret.expose_secret()))
-        .map_err(|e| internal(e.code()))?
-        .to_base32();
-    let label = match (&o.issuer, &o.label) {
-        (Some(i), Some(l)) => format!("{}:{}", pct(i), pct(l)),
-        (None, Some(l)) => pct(l),
-        (Some(i), None) => pct(i),
-        (None, None) => String::new(),
-    };
-    let mut uri = zeroize::Zeroizing::new(format!(
-        "otpauth://{}/{label}?secret={}",
-        o.kind.as_str(),
-        seed.expose_secret()
-    ));
-    if let Some(i) = &o.issuer {
-        uri.push_str(&format!("&issuer={}", pct(i)));
-    }
-    uri.push_str(&format!(
-        "&algorithm={}&digits={}",
-        o.alg.as_str().to_ascii_uppercase(),
-        o.digits
-    ));
-    if let Some(p) = o.period {
-        uri.push_str(&format!("&period={p}"));
-    }
-    if let Some(c) = o.counter {
-        uri.push_str(&format!("&counter={c}"));
-    }
-    Ok(SecretString::from_string(std::mem::take(&mut *uri)))
 }
 
 /// The current TOTP code of a login: `(code, period, seconds left)`.
@@ -1428,6 +1386,15 @@ fn list_index(field: &str, name: &str) -> Option<usize> {
         .filter(|n| *n > 0)
 }
 
+/// The refusal for the built-in `otp` field: a stored TOTP/HOTP seed (its `otpauth://` URI) is never
+/// revealed or copied, only the current code (D112, TM-R61).
+pub(crate) fn seed_refused() -> IpcError {
+    IpcError::new(
+        ErrorCode::BadRequest,
+        "the seed of a one-time code is never revealed; ask for the current code",
+    )
+}
+
 /// A field's value (ids in the [module docs](self)).
 pub(crate) fn reveal_field(
     ov: &Overview,
@@ -1472,7 +1439,9 @@ pub(crate) fn reveal_field(
             match field {
                 kinds::USERNAME => pl(&lo.username),
                 kinds::PASSWORD => cl(&ld.password),
-                kinds::OTP => ld.otp.as_ref().ok_or_else(none).and_then(otp_uri),
+                // Codes, never seeds (D111/D112, TM-R61): the stored seed is never revealed or
+                // copied; the current code comes from `otp_code`.
+                kinds::OTP => Err(seed_refused()),
                 _ => Err(none()),
             }
         }
@@ -1643,10 +1612,15 @@ mod tests {
             reveal_field(&ov, &det, &hidden).unwrap().expose_secret(),
             "pin-1"
         );
-        // The URI round-trips through the model.
-        let uri = reveal_field(&ov, &det, "otp").unwrap();
-        let back = parse_otpauth_uri(uri.expose_secret()).unwrap();
-        assert_eq!(back.issuer.as_deref(), Some("Example"));
+        // Codes, never seeds (D112): the stored URI is not revealed.
+        assert_eq!(
+            reveal_field(&ov, &det, "otp").unwrap_err().code,
+            ErrorCode::BadRequest
+        );
+        let DetailsBody::Login(ld) = &det.body else {
+            unreachable!()
+        };
+        assert_eq!(ld.otp.as_ref().unwrap().issuer.as_deref(), Some("Example"));
         // RFC 6238 style check: same seed, same code as core's own config.
         let cfg = parse_otpauth_uri(URI).unwrap();
         let (code, period, left) = otp_code(&det, 59).unwrap();

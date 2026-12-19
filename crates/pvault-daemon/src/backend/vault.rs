@@ -28,7 +28,7 @@ use tokio::sync::{MutexGuard, broadcast};
 use super::errors::{SESSION_GONE, bad, ce, internal, ipc, is_chain_error};
 use super::items::{
     apply_draft, attachment_views, field_views, history_views, kind_name, matches, new_parts,
-    otp_code, reveal_field, summary,
+    otp_code, reveal_field, seed_refused, summary,
 };
 use super::seams::DaemonSigner;
 use super::store::Store;
@@ -1050,6 +1050,10 @@ impl<T: Transport> Vault<T> {
         prompts: &Prompter,
     ) -> Result<SecretString, IpcError> {
         let id = parse_item(item)?;
+        // Codes, never seeds (D112): refused before the D24 prompt, which would be for nothing.
+        if field == pvault_native::ipc::kinds::OTP {
+            return Err(seed_refused());
+        }
         if field != "username" {
             self.gate(&id, prompts).await?;
         }

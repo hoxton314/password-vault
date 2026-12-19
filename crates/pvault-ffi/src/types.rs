@@ -683,8 +683,9 @@ pub struct FieldDraft {
     pub field_id: Option<String>,
     /// Label.
     pub label: String,
-    /// Field kind (the built-in name: `username`, `password`, `otp` (an `otpauth://` URI), `number`,
-    /// …; a custom field: `text`, `hidden`, `custom_<kind>`).
+    /// Field kind (the built-in name: `username`, `password`, `otp` (set from an `otpauth://` URI;
+    /// never revealed, codes only, D112), `number`, …; a custom field: `text`, `hidden`,
+    /// `custom_<kind>`).
     pub kind: String,
     /// Value (ignored with `keep`).
     pub value: String,

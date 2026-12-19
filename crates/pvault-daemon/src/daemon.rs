@@ -1689,13 +1689,19 @@ pub fn describe_peer(peer: &PeerInfo) -> String {
 fn release_of(request: &Request) -> Option<(String, Option<String>)> {
     let field_name = |f: &str| match f {
         "password" => "the password".to_owned(),
-        "otp" => "the TOTP secret".to_owned(),
         "notes" => "the notes".to_owned(),
         f if f.starts_with("history:") => "an old password".to_owned(),
         f if f.starts_with("attachment:") => "an attachment".to_owned(),
         f => format!("the field {}", pvault_native::ipc::text::clean(f)),
     };
     match request {
+        // The built-in `otp` releases nothing: the backend refuses its seed (codes only, D112),
+        // so no touch is asked for it.
+        Request::RevealField { field, .. } | Request::CopyField { field, .. }
+            if field == pvault_native::ipc::kinds::OTP =>
+        {
+            None
+        }
         Request::RevealField { item, field } | Request::CopyField { item, field } => {
             Some((field_name(field), Some(item.clone())))
         }

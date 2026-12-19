@@ -491,12 +491,16 @@ impl VaultClient {
     /// the clipboard (marked sensitive, cleared after 30 s, D22) or fill it, then drop it; never log
     /// it. On a `sensitive` item (D24) every field but `username` needs a
     /// [`SensitivePurpose::Reveal`] proof first (`reauth_required` otherwise; module docs of
-    /// `sensitive` / README "D24"). Field ids: `username`, `password`, `otp` (the `otpauth://`
-    /// URI), `notes`, `history:<n>`, `cf:<id>`, …
+    /// `sensitive` / README "D24"). Field ids: `username`, `password`, `notes`, `history:<n>`,
+    /// `cf:<id>`, …; `otp` is refused before any gate (codes, never seeds: D112, TM-R61; use
+    /// [`Self::otp_code`]).
     pub async fn reveal_field(&self, item_id: String, field_id: String) -> Result<String> {
         let id = item_id_of(&item_id)?;
         self.op(move |g| async move {
             let v = locate(&g.client, &id)?;
+            if field_id == kinds::OTP {
+                Err(model::seed_refused())?;
+            }
             let (ov, det) = g.client.item(&v, &id)?;
             if field_id != kinds::USERNAME {
                 g.gate()

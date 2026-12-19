@@ -30,6 +30,9 @@
 //!   conflict copy (new item id, `conflict_of`), and a conflicting local `password` also goes to the
 //!   item's `history` with reason `sync_conflict`.
 //!
+//! A conflict copy never carries passkeys (`passkeys` / `passkey_secrets`) or an HOTP `otp`: they stay
+//! only in the merged item (D112, owner 2026-12-19).
+//!
 //! Then the invariants run on the result (input 5), including `has_candidate ⇒ in_progress`
 //! (data-model §3.2): one side abandoning or confirming while the other saves a candidate would keep
 //! the remote state and the local candidate. A result that breaks one, or an item this reader can't
@@ -151,9 +154,40 @@ pub fn merge_item(
     let remote_typed = remote.decode();
     let decoy_key = set_once_decoy_key(base, &local_det, remote_typed.as_ref().ok());
     let keyring = set_once_keyring(base, &local_ov, remote_typed.as_ref().ok());
+    // D112 (owner, 2026-12-19): a conflict copy never carries a passkey's private key or an HOTP
+    // seed; they stay only in the merged item (a second copy of a key, or a second counter for the
+    // same seed, is the worse failure). The copy keeps every other local value.
+    let hotp = |ld: &crate::model::LoginDetails| {
+        ld.otp
+            .as_ref()
+            .is_some_and(|o| o.kind == crate::model::OtpKind::Hotp)
+    };
+    let strip = match (&local_ov.body, &local_det.body) {
+        (OverviewBody::Login(lo), DetailsBody::Login(ld)) => {
+            !lo.passkeys.is_empty() || !ld.passkey_secrets.is_empty() || hotp(ld)
+        }
+        _ => false,
+    };
     let copy = || -> Result<ItemPlain, crate::model::ModelError> {
         let mut ov = local_ov.clone();
         ov.common.conflict_of = Some(item_id);
+        if strip {
+            let mut d = local.decode()?.1;
+            if let (OverviewBody::Login(lo), DetailsBody::Login(ld)) = (&mut ov.body, &mut d.body) {
+                lo.passkeys.clear();
+                ld.passkey_secrets.clear();
+                if hotp(ld) {
+                    ld.otp = None;
+                    lo.otp_kind = None;
+                }
+            }
+            ov.common.updated_at = ov.common.updated_at.max(now);
+            return Ok(ItemPlain {
+                item_type: local.item_type,
+                overview: encode_overview(&ov)?,
+                details: encode_details(&d)?,
+            });
+        }
         // A settings copy carries the item's D73 binding (data-model §19.1).
         if let OverviewBody::VaultSettings(s) = &mut ov.body {
             s.keyring = keyring.clone();
@@ -871,14 +905,9 @@ mod tests {
         let otp = d.otp.unwrap();
         assert_eq!(otp.secret.expose_secret(), &[1; 20]);
         assert_eq!(otp.counter, Some(6));
-        let (_, _, cd) = parts(&copy);
-        let otp = cd.otp.unwrap();
-        assert_eq!(
-            otp.secret.expose_secret(),
-            &[2; 20],
-            "the copy keeps the replacement"
-        );
-        assert_eq!(otp.counter, Some(0));
+        let (_, clo, cd) = parts(&copy);
+        assert!(cd.otp.is_none(), "D112: no HOTP seed in a conflict copy");
+        assert_eq!(clo.otp_kind, None);
         // Local step, remote replace: the replacement whole, not max(6, 0) on the new seed.
         let MergeOutcome::Conflict { item, .. } =
             merge_item(Some(&base), &stepped, &replaced, id(), 5_000).unwrap()
@@ -1353,6 +1382,91 @@ mod tests {
             passkey_state(&merged(&base, &deleted, &added)),
             vec![(2, None, None), (3, None, None)]
         );
+    }
+
+    /// Sets the password of `p` (a conflicting field next to the passkey or code change).
+    fn with_password(p: ItemPlain, pw: &str) -> ItemPlain {
+        let (o, mut d) = p.decode().unwrap();
+        if let DetailsBody::Login(ld) = &mut d.body {
+            ld.password = Some(SecretString::from_str_copy(pw));
+        }
+        ItemPlain::from_parts(&o, &d).unwrap()
+    }
+
+    /// D112: a passkey deleted on one side and a conflicting field on the other: the merged item
+    /// has the delete, and the conflict copy (the local version) holds no passkey key at all.
+    #[test]
+    fn a_conflict_copy_holds_no_passkey_key() {
+        let base = with_passkeys(&[(1, None, None), (2, None, None)]);
+        let remote = with_password(with_passkeys(&[(2, None, None)]), "pw-remote");
+        let local = with_password(
+            with_passkeys(&[(1, Some("work"), None), (2, None, None), (3, None, None)]),
+            "pw-local",
+        );
+        let MergeOutcome::Conflict { item, copy, notes } =
+            merge_item(Some(&base), &local, &remote, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        assert_eq!(
+            notes.conflicting_fields,
+            vec!["details.password".to_owned()]
+        );
+        // The merged item: the delete wins, the local add stays, each key once.
+        assert_eq!(
+            passkey_state(&item.unwrap()),
+            vec![(2, None, None), (3, None, None)]
+        );
+        let (_, lo, ld) = parts(&copy);
+        assert!(lo.passkeys.is_empty() && ld.passkey_secrets.is_empty());
+        assert_eq!(
+            ld.password.unwrap().expose_secret(),
+            "pw-local",
+            "the rest is kept"
+        );
+        // No private key's bytes anywhere in the copy's payload.
+        for c in [1u8, 2, 3] {
+            assert!(
+                !copy
+                    .details
+                    .expose_secret()
+                    .windows(32)
+                    .any(|w| w == [c; 32])
+            );
+        }
+    }
+
+    /// D112: an HOTP login in a conflict: the copy has no `otp` (seed and counter stay only in the
+    /// merged item); a TOTP `otp` is kept in the copy.
+    #[test]
+    fn a_conflict_copy_holds_no_hotp_seed() {
+        let base = with_password(with_otp(1, OtpKind::Hotp, Some(5)), "pw1");
+        let local = with_password(with_otp(1, OtpKind::Hotp, Some(6)), "pw-local");
+        let remote = with_password(with_otp(1, OtpKind::Hotp, Some(5)), "pw-remote");
+        let MergeOutcome::Conflict { item, copy, .. } =
+            merge_item(Some(&base), &local, &remote, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        assert_eq!(parts(&item.unwrap()).2.otp.unwrap().counter, Some(6));
+        let (_, lo, ld) = parts(&copy);
+        assert!(ld.otp.is_none() && lo.otp_kind.is_none());
+        assert!(
+            !copy
+                .details
+                .expose_secret()
+                .windows(20)
+                .any(|w| w == [1; 20])
+        );
+        let base = with_password(with_otp(1, OtpKind::Totp, None), "pw1");
+        let local = with_password(with_otp(1, OtpKind::Totp, None), "pw-local");
+        let remote = with_password(with_otp(1, OtpKind::Totp, None), "pw-remote");
+        let MergeOutcome::Conflict { copy, .. } =
+            merge_item(Some(&base), &local, &remote, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        assert!(parts(&copy).2.otp.is_some(), "TOTP stays");
     }
 
     #[test]

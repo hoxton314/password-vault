@@ -12,8 +12,8 @@
 //!   this form;
 //!   [`hotp_step`]: the HOTP counter step (audit C6).
 //!
-//! No API here returns a stored seed in a showable form other than [`OtpSecret::to_base32`] (manual
-//! re-enrolment, pre-AP); the Phase AP APIs return codes only (D111 AP-D1, TM-R61).
+//! No API here returns a stored seed in a showable form: codes only (D111 AP-D1, D112, TM-R61).
+//! `OtpSecret::to_base32` exists for this module's tests only.
 //!
 //! Codes come back as [`SecretString`]: a code is a live credential for up to one period.
 //!
@@ -204,8 +204,9 @@ impl OtpSecret {
         self.0.is_empty()
     }
 
-    /// The seed as unpadded upper-case Base32, for showing or re-enrolling by hand.
-    pub fn to_base32(&self) -> SecretString {
+    /// The seed as unpadded upper-case Base32 (tests only: no client shows a seed, D112).
+    #[cfg(test)]
+    pub(crate) fn to_base32(&self) -> SecretString {
         let enc = data_encoding::BASE32_NOPAD;
         let mut buf = Zeroizing::new(vec![0u8; enc.encode_len(self.len())]);
         enc.encode_mut(self.expose_secret(), &mut buf);
