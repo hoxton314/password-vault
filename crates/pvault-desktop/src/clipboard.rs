@@ -318,6 +318,51 @@ mod wayland {
     }
 }
 
+// --- reading an image (Phase AP, TM-R63/R64) -------------------------------------------------
+
+/// Why no image came off the clipboard: a code the screen turns into a sentence.
+pub type ImageError = &'static str;
+
+/// The SHA-256 of an image read off the clipboard, kept for the "clear the clipboard if unchanged"
+/// offer after an import (TM-R64): the image itself is not kept.
+pub type ImageHash = [u8; 32];
+
+/// The hash [`clear_image_if`] compares.
+pub fn image_hash(bytes: &[u8]) -> ImageHash {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).into()
+}
+
+/// Reads a PNG or JPEG image from the clipboard, at most `max` bytes. Only on the owner's explicit
+/// "paste image" (TM-R63: never by itself). Blocking: run it off the UI thread. Errors:
+/// `clipboard_no_image`, `clipboard_image_too_large`, `clipboard_unavailable`.
+#[cfg(unix)]
+pub fn read_image(max: usize) -> Result<Zeroizing<Vec<u8>>, ImageError> {
+    wayland::read_image(max)
+}
+
+/// No clipboard image reading on this platform yet (Windows: the image file only).
+#[cfg(not(unix))]
+pub fn read_image(_max: usize) -> Result<Zeroizing<Vec<u8>>, ImageError> {
+    Err("clipboard_unavailable")
+}
+
+/// Clears the clipboard if it still holds the image with `hash` (TM-R64). `true` if it cleared.
+/// Blocking.
+#[cfg(unix)]
+pub fn clear_image_if(hash: &ImageHash, max: usize) -> bool {
+    match wayland::read_image(max) {
+        Ok(b) if image_hash(&b) == *hash => wayland::clear(),
+        _ => false,
+    }
+}
+
+/// No clipboard image on this platform.
+#[cfg(not(unix))]
+pub fn clear_image_if(_hash: &ImageHash, _max: usize) -> bool {
+    false
+}
+
 #[cfg(unix)]
 mod wayland {
     use std::io::Read;
@@ -347,6 +392,47 @@ mod wayland {
             .map_err(|e| e.to_string())?;
         slot.take();
         Ok(())
+    }
+
+    /// The image types read, in order.
+    const IMAGE_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/jpg"];
+
+    /// Reads the first PNG/JPEG offer, at most `max` bytes.
+    pub(super) fn read_image(max: usize) -> Result<Zeroizing<Vec<u8>>, super::ImageError> {
+        let mut reachable = false;
+        for mime in IMAGE_TYPES {
+            match paste::get_contents(
+                paste::ClipboardType::Regular,
+                paste::Seat::Unspecified,
+                paste::MimeType::Specific(mime),
+            ) {
+                Ok((pipe, _)) => {
+                    let mut got = Zeroizing::new(Vec::new());
+                    pipe.take(max as u64 + 1)
+                        .read_to_end(&mut got)
+                        .map_err(|_| "clipboard_unavailable")?;
+                    if got.len() > max {
+                        return Err("clipboard_image_too_large");
+                    }
+                    if got.is_empty() {
+                        return Err("clipboard_no_image");
+                    }
+                    return Ok(got);
+                }
+                Err(paste::Error::NoMimeType | paste::Error::ClipboardEmpty) => reachable = true,
+                Err(_) => {}
+            }
+        }
+        Err(if reachable {
+            "clipboard_no_image"
+        } else {
+            "clipboard_unavailable"
+        })
+    }
+
+    /// Clears the regular clipboard.
+    pub(super) fn clear() -> bool {
+        copy::clear(copy::ClipboardType::Regular, copy::Seat::All).is_ok()
     }
 
     /// Clears the clipboard if it holds exactly `expected`. `true` if it cleared.

@@ -147,6 +147,7 @@ skip = [
     { crate = "windows-result@0.2.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only" },
     { crate = "windows-strings@0.1.0", reason = "pvault-desktop: iced -> wgpu-hal dx12, Windows only" },
     { crate = "windows-sys@0.52.0", reason = "pvault-desktop: iced -> winit/wgpu, Windows only" },
+    { crate = "lru@0.16.4", reason = "pvault-desktop: iced -> cryoglyph (core's rqrr, feature qr, is on 0.18)" },
     { crate = "foldhash@0.1.5", reason = "pvault-desktop: iced -> cosmic-text/wgpu hash maps" },
     { crate = "hashbrown@0.15.5", reason = "pvault-desktop: iced -> wgpu/naga" },
     { crate = "hashbrown@0.16.1", reason = "pvault-desktop: iced -> cosmic-text/wgpu" },

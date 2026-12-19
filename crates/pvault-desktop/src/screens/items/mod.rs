@@ -485,7 +485,12 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         d.keyring_role = role;
                     }
                     // Audit run 1, C3: whether another app renamed it.
-                    return detail::load_rename_notice(id).map(Msg::Detail);
+                    let mut e = detail::load_rename_notice(id.clone());
+                    // Phase AP: a login's passkeys (metadata only).
+                    if v.summary.kind == kinds::LOGIN {
+                        e = e.and(detail::load_passkeys(id));
+                    }
+                    return e.map(Msg::Detail);
                 }
                 Ok(_) => {}
                 Err(e) => s.error = Some(e.text()),
@@ -658,7 +663,9 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 Some(
                     detail::Op::AddAttachment
                     | detail::Op::RemoveAttachment
-                    | detail::Op::RemoveCorrection,
+                    | detail::Op::RemoveCorrection
+                    | detail::Op::RenamePasskey
+                    | detail::Op::DeletePasskey,
                 ) => {
                     e = e.and(get_item(item));
                 }

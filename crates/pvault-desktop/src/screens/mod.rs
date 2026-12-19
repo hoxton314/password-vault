@@ -17,6 +17,7 @@
 
 pub mod account_policy;
 pub mod approvals;
+pub mod codes;
 pub mod devices;
 pub mod enrol;
 pub mod health;
@@ -73,6 +74,8 @@ pub enum Route {
     Pastes,
     /// IP-4: sign-ins waiting for an approval (keyless accounts, crypto §26.4).
     Approvals,
+    /// Phase AP: one-time codes (all codes, add a code, import).
+    Codes,
 }
 
 impl Route {
@@ -103,6 +106,7 @@ impl Route {
             Self::Health => "Vault health",
             Self::Pastes => "Paste",
             Self::Approvals => "Approve sign-ins",
+            Self::Codes => "One-time codes",
         }
     }
 
@@ -119,6 +123,7 @@ impl Route {
             Self::Health => Icon::Rotate,
             Self::Pastes => Icon::Copy,
             Self::Approvals => Icon::Devices,
+            Self::Codes => Icon::Totp,
             Self::Unlock => Icon::Unlock,
             Self::Restore => Icon::History,
             Self::Connect | Self::Welcome | Self::Signup | Self::Enrol => Icon::Lock,
@@ -164,6 +169,7 @@ pub fn resolve(connected: bool, status: Option<&SessionStatus>, wanted: Route) -
             | Route::Health
             | Route::Pastes
             | Route::Approvals
+            | Route::Codes
             // The last step of these wizards lands while the session is already unlocked.
             | Route::Signup
             | Route::Enrol
@@ -222,6 +228,8 @@ pub enum Screen {
     Pastes(Box<pastes::State>),
     /// Approvals.
     Approvals(approvals::State),
+    /// One-time codes.
+    Codes(Box<codes::State>),
 }
 
 /// Screen messages.
@@ -255,6 +263,8 @@ pub enum Msg {
     Pastes(pastes::Msg),
     /// Approvals.
     Approvals(approvals::Msg),
+    /// One-time codes.
+    Codes(codes::Msg),
 }
 
 impl Screen {
@@ -303,6 +313,7 @@ impl Screen {
                 Msg::Pastes,
             ),
             Route::Approvals => wrap(approvals::enter(ctx), Self::Approvals, Msg::Approvals),
+            Route::Codes => wrap(codes::enter(ctx), |s| Self::Codes(Box::new(s)), Msg::Codes),
         }
     }
 
@@ -332,6 +343,7 @@ impl Screen {
             Self::Health(_) => Route::Health,
             Self::Pastes(_) => Route::Pastes,
             Self::Approvals(_) => Route::Approvals,
+            Self::Codes(_) => Route::Codes,
         }
     }
 
@@ -357,6 +369,7 @@ impl Screen {
             (Self::Approvals(s), Msg::Approvals(m)) => {
                 approvals::update(s, m, ctx).map(Msg::Approvals)
             }
+            (Self::Codes(s), Msg::Codes(m)) => codes::update(s, m, ctx).map(Msg::Codes),
             _ => Effect::None,
         }
     }
@@ -370,6 +383,7 @@ impl Screen {
             Self::Rotation(s) => rotation::on_event(s, ev, ctx).map(Msg::Rotation),
             Self::Health(s) => health::on_event(s, ev, ctx).map(Msg::Health),
             Self::Pastes(s) => pastes::on_event(s, ev, ctx).map(Msg::Pastes),
+            Self::Codes(s) => codes::on_event(s, ev, ctx).map(Msg::Codes),
             _ => Effect::None,
         }
     }
@@ -392,6 +406,7 @@ impl Screen {
             Self::Health(s) => health::view(s, ctx).map(Msg::Health),
             Self::Pastes(s) => pastes::view(s, ctx).map(Msg::Pastes),
             Self::Approvals(s) => approvals::view(s, ctx).map(Msg::Approvals),
+            Self::Codes(s) => codes::view(s, ctx).map(Msg::Codes),
         }
     }
 
@@ -418,6 +433,7 @@ impl Screen {
             Self::Pastes(s) => {
                 pastes::on_key(s, key, mods, captured, ctx).map(|e| e.map(Msg::Pastes))
             }
+            Self::Codes(_) => codes::on_key(key, mods).map(|e| e.map(Msg::Codes)),
             _ => None,
         }
     }
@@ -435,6 +451,7 @@ impl Screen {
             Self::Rotation(s) => rotation::escape(s, ctx).map(Msg::Rotation),
             Self::Health(s) => health::escape(s, ctx).map(Msg::Health),
             Self::Pastes(s) => pastes::update(s, pastes::Msg::Escape, ctx).map(Msg::Pastes),
+            Self::Codes(s) => codes::update(s, codes::Msg::Escape, ctx).map(Msg::Codes),
             _ => Effect::None,
         }
     }
@@ -453,10 +470,16 @@ impl Screen {
         }
     }
 
-    /// The window's 1 s tick (Paste hides a revealed Secret after 30 s).
-    pub fn tick(&mut self, now_ms: i64) {
-        if let Self::Pastes(s) = self {
-            pastes::tick(s, now_ms);
+    /// The window's 1 s tick (Paste hides a revealed Secret after 30 s; the codes list is asked
+    /// again when a code expires).
+    pub fn tick(&mut self, now_ms: i64) -> Effect<Msg> {
+        match self {
+            Self::Pastes(s) => {
+                pastes::tick(s, now_ms);
+                Effect::None
+            }
+            Self::Codes(s) => codes::tick(s, now_ms).map(Msg::Codes),
+            _ => Effect::None,
         }
     }
 
