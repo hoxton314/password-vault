@@ -499,6 +499,13 @@ pub trait Backend: Send + Sync + 'static {
         None
     }
 
+    /// Work a request left for after its answer (a passkey's `last_used_at` write, AP-D3, final
+    /// review M1), if any is waiting. The daemon runs it in the background after each unlocked
+    /// request and on its timer, and drops it if the vault locks. The default has none.
+    fn deferred_step(&self, _vault: &Arc<Self::Vault>) -> Option<BoxedStep> {
+        None
+    }
+
     /// The account's UI theme in `vault` (data-model §2.9 `vault_settings.theme`, parsed: missing
     /// or unknown = graphite). `None` (the default): can't be read now; the daemon keeps the theme
     /// it has.
@@ -697,6 +704,24 @@ fn with_clipboard_time(reply: Reply, seconds: u32) -> Reply {
         Reply::OtpList { entries, .. } => Reply::OtpList {
             entries,
             clear_after_seconds: seconds,
+        },
+        r => r,
+    }
+}
+
+/// The tray panel's `OtpList`: TOTP rows only (api §22 "never the tray panel except `OtpList`
+/// without HOTP", audit C9).
+fn totp_only(reply: Reply) -> Reply {
+    match reply {
+        Reply::OtpList {
+            entries,
+            clear_after_seconds,
+        } => Reply::OtpList {
+            entries: entries
+                .into_iter()
+                .filter(|e| e.kind == pvault_native::ipc::OtpKindView::Totp)
+                .collect(),
+            clear_after_seconds,
         },
         r => r,
     }
@@ -2454,6 +2479,9 @@ impl<B: Backend> Daemon<B> {
         }
         // Phase 6: the HIBP driver (PHASE6-IPC §2), on the same tick on every platform. One step
         // at a time; the step is dropped if the vault locks.
+        if let Some(v) = &vault {
+            self.spawn_deferred(v);
+        }
         if let Some(v) = vault
             && let Some(step) = self.backend.hibp_tick(&v)
             && let Ok(rt) = tokio::runtime::Handle::try_current()
@@ -2555,7 +2583,27 @@ impl<B: Backend> Daemon<B> {
         let vault = self.wait_unlocked(reason, timeout).await?;
         let r = self.until_lock(f(vault.clone())).await;
         self.check_alive(&vault);
+        self.spawn_deferred(&vault);
         r
+    }
+
+    /// Runs the backend's deferred work ([`Backend::deferred_step`]) in the background, dropped if
+    /// the vault locks first.
+    pub(crate) fn spawn_deferred(&self, vault: &Arc<B::Vault>) {
+        // Subscribed before the step is taken: a lock in between cancels it at once.
+        let mut epoch = self.lock_epoch.subscribe();
+        epoch.borrow_and_update();
+        if let Some(step) = self.backend.deferred_step(vault)
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            rt.spawn(async move {
+                tokio::select! {
+                    biased;
+                    _ = epoch.changed() => {}
+                    () = step => {}
+                }
+            });
+        }
     }
 
     /// One background sync of the unlocked vault (the timer in `main.rs` calls this).
@@ -3249,10 +3297,15 @@ impl<B: Backend> Handler for Daemon<B> {
     }
 
     async fn handle(&self, peer: &PeerInfo, request: Request) -> Result<Reply, IpcError> {
+        // api §22 / audit C9: the tray panel's all-codes list has no HOTP rows.
+        let panel_codes = matches!(request, Request::OtpList) && self.is_panel(peer);
         let reply = REQUEST_CONN
             .scope(peer.conn_id, boxed(|| self.handle_request(peer, request)))
             .await;
-        reply.map(|r| with_clipboard_time(r, self.policy().clipboard_clear_seconds))
+        reply.map(|r| {
+            let r = if panel_codes { totp_only(r) } else { r };
+            with_clipboard_time(r, self.policy().clipboard_clear_seconds)
+        })
     }
 }
 
@@ -3974,6 +4027,7 @@ impl<B: Backend> Daemon<B> {
                     let _ = self.events.send(Event::StateChanged(self.status()));
                 }
                 self.check_alive(&vault);
+                self.spawn_deferred(&vault);
                 reply
             }
             r => {
@@ -4941,6 +4995,35 @@ mod tests {
             );
         }
         assert!(saw_locked);
+    }
+
+    /// Final review L3: the codes' own refreshes (`OtpList`, `Otp`) are no user activity, so an
+    /// open Codes screen doesn't hold off the idle lock.
+    #[tokio::test]
+    async fn code_refreshes_do_not_hold_off_the_idle_lock() {
+        let (d, clock, drops) = rig();
+        d.handle(
+            &peer(),
+            Request::UnlockWithPassword {
+                master_password: SecretField::from_str_copy("right"),
+            },
+        )
+        .await
+        .unwrap();
+        for _ in 0..3 {
+            clock.0.fetch_add(4 * 60_000, Ordering::SeqCst);
+            d.handle(&peer(), Request::OtpList).await.unwrap();
+            d.handle(&peer(), Request::Otp { item: "x".into() })
+                .await
+                .unwrap();
+            d.tick();
+            assert_ne!(d.status().state, SessionState::Locked);
+        }
+        // 16 minutes since the unlock, the last real request: the 15-minute idle lock.
+        clock.0.fetch_add(4 * 60_000, Ordering::SeqCst);
+        d.tick();
+        assert_eq!(d.status().state, SessionState::Locked);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

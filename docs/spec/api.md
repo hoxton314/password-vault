@@ -2953,6 +2953,7 @@ Additions to §5.5:
 | A `passkeys`/`passkey_secrets` element deleted on one side, changed (label, `last_used_at`) on the other | the delete wins on both lists |
 | `PasskeySecret.last_used_at` | `max` |
 | `PasskeyRef.label` changed on both sides | the newer side's label (overview `updated_at`, remote on a tie), no conflict copy (D111 follow-up, owner 2026-12-19) |
+| `details.otp` changed on both sides with a different `secret` (one side replaced the code, the other stepped the old HOTP counter) | the `otp` is one field: the "same field" row (remote wins, the local version is the conflict copy); `counter` takes `max` only when both sides hold the same `secret` (AP final review L6, 2026-12-19) |
 
 Daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
 panel except `OtpList` without HOTP):

@@ -52,6 +52,63 @@ use crate::daemon::{Prompter, request_connection};
 /// Most kept creates (prepared or committed), daemon-wide; the oldest goes first.
 const MAX_KEPT: usize = 16;
 
+/// Most passkey uses waiting for their `last_used_at` write; more are dropped (a day stamp, best
+/// effort).
+const MAX_QUEUED_USES: usize = 16;
+
+/// How long one `last_used_at` commit may hold the client (final review M1): a hung server holds
+/// up other requests at most this long, and the write is given up (logged) after it.
+pub(crate) const RECORD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Queues the `last_used_at` write of a passkey that just signed in (once per passkey in the
+/// queue).
+fn queue_use<T: DaemonTransport>(vault: &Vault<T>, v: VaultId, i: ItemId, cred: Vec<u8>) {
+    let mut q = vault.passkey_uses.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < MAX_QUEUED_USES && !q.iter().any(|(qv, qi, qc)| (qv, qi, qc) == (&v, &i, &cred)) {
+        q.push((v, i, cred));
+    }
+}
+
+/// The background step that writes the queued passkey uses (AP-D3), if any are queued. The daemon
+/// spawns it after the request that queued them (and on its timer), and drops it if the vault
+/// locks. Each write holds the client at most [`RECORD_TIMEOUT`]; a failure is logged and a gone
+/// session noted, never an error of the sign-in.
+pub(crate) fn record_uses<T: DaemonTransport>(
+    vault: &std::sync::Arc<Vault<T>>,
+) -> Option<crate::daemon::BoxedStep> {
+    if vault.is_dead() {
+        return None;
+    }
+    let uses = std::mem::take(&mut *vault.passkey_uses.lock().unwrap_or_else(|e| e.into_inner()));
+    if uses.is_empty() {
+        return None;
+    }
+    let vault = vault.clone();
+    Some(Box::pin(async move {
+        for (v, i, cred) in uses {
+            record_use(&vault, v, i, &cred).await;
+        }
+    }))
+}
+
+async fn record_use<T: DaemonTransport>(vault: &Vault<T>, v: VaultId, i: ItemId, cred: &[u8]) {
+    let mut cl = vault.client().await;
+    match tokio::time::timeout(RECORD_TIMEOUT, cl.passkey_record_use(v, i, cred)).await {
+        Ok(Ok(Some(_))) => {
+            if let Err(e) = vault.save(&cl) {
+                tracing::warn!(code = ?e.code, "passkey last-used: device state not saved");
+            }
+            vault.changed(&cl);
+        }
+        Ok(Ok(None)) => {}
+        Ok(Err(e)) => {
+            let err = vault.note_error(&cl, &e).await;
+            tracing::warn!(code = ?err.code, "passkey last-used not recorded");
+        }
+        Err(_) => tracing::warn!("passkey last-used not recorded: the commit timed out"),
+    }
+}
+
 /// Codes a passkey request may fail with (the core's [`passkey::PasskeyError`] codes and this
 /// module's own), carried as the error message.
 const CODES: &[&str] = &[
@@ -294,7 +351,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                     )
                     .await?;
                 let cdj = client_data_json(Ceremony::Get, &o.challenge, &c);
-                let mut cl = vault.client().await;
+                let cl = vault.client().await;
                 if locate(&cl, &item_id)? != vault_id {
                     return Err(refused("no_match"));
                 }
@@ -311,21 +368,13 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                         reauth,
                     )
                     .map_err(pk)?;
+                drop(cl);
                 // AP-D3 (data-model §21.2): "last used", written at most once per passkey per UTC
-                // day as an ordinary item commit. The sign-in doesn't depend on it: a failed write
-                // is noted (a gone session locks as usual) and the assertion still answers.
-                match cl.passkey_record_use(vault_id, item_id, &cred).await {
-                    Ok(Some(_)) => {
-                        vault.save(&cl)?;
-                        vault.changed(&cl);
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        let err = vault.note_error(&cl, &e).await;
-                        tracing::warn!(code = ?err.code, "passkey last-used not recorded");
-                    }
-                }
+                // day as an ordinary item commit. The sign-in doesn't wait for it (final review
+                // M1): the write is queued and runs after this answer as a background step
+                // ([`record_uses`]), bounded by [`RECORD_TIMEOUT`]; its failure is only logged.
                 vault.ensure_live()?;
+                queue_use(vault, vault_id, item_id, cred);
                 Ok(Reply::Passkey {
                     json: passkey::assertion_response_json(&cdj, &a.assertion),
                 })

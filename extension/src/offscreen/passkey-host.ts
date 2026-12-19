@@ -8,6 +8,7 @@ import { MAX } from "../shared/messages.js";
 import { CodeError, type RpcHandler } from "../shared/port-rpc.js";
 import { hasExactly, isB64Url, isHttpUrl, isObj, isStr, type Obj } from "../shared/validate.js";
 import { MAX_ANCESTORS, MAX_OPTIONS_JSON } from "../passkey/protocol.js";
+import type { Handler } from "./hibp-pacer.js";
 
 /** The passkey part of the binding's `VaultSession` (wasm-api.ts has the rest). */
 export interface PasskeySession {
@@ -96,8 +97,8 @@ function asPasskeySession(s: unknown): PasskeySession {
   return x as PasskeySession;
 }
 
-/** Handlers over the current session (`null` = locked). */
-export function passkeyHandlers(session: () => unknown): Readonly<Record<string, RpcHandler>> {
+/** Handlers over the current session (`null` = locked). `recorder` records a sign-in's use (AP-D3). */
+export function passkeyHandlers(session: () => unknown, recorder: UseRecorder = new UseRecorder()): Readonly<Record<string, RpcHandler>> {
   const need = (): PasskeySession => asPasskeySession(session());
   return {
     passkeyCreatePreflight: async (p) => {
@@ -147,24 +148,124 @@ export function passkeyHandlers(session: () => unknown): Readonly<Record<string,
         ancestors(o["ancestors"]),
         mp(o["mp"]),
       );
-      recordUse(s);
+      recorder.record(s);
       return { credentialJson };
     },
   };
 }
 
+/** Timers (injected in the unit tests). */
+export interface RecorderDeps {
+  readonly later: (f: () => void) => void;
+  readonly setTimer: (fn: () => void, ms: number) => unknown;
+  readonly clearTimer: (t: unknown) => void;
+}
+
+const DEFAULT_DEPS: RecorderDeps = {
+  later: (f) => void setTimeout(f, 0),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+};
+
 /**
  * AP-D3 (data-model §21.2): after a sign-in, `last_used_at` is written best effort. Started on a later
- * task, so the credential's answer goes out first and isn't delayed; never awaited, and any failure
- * (thrown or rejected, a binding without the method) is dropped: it never fails the sign-in.
+ * task, so the credential's answer goes out first and isn't delayed; never awaited by the sign-in, and
+ * any failure (thrown or rejected, a binding without the method) is dropped: it never fails the
+ * sign-in.
+ *
+ * The write is a network commit that holds the one-call WASM session (`busy` for any other call) until
+ * it ends, so it is tracked: the other handlers wait for it first ([`withRecordWait`], final review L1).
  */
-export function recordUse(s: Partial<Pick<PasskeySession, "passkeyRecordUse">>, later: (f: () => void) => void = (f) => void setTimeout(f, 0)): void {
-  later(() => {
+export class UseRecorder {
+  private inflight: Promise<unknown> | null = null;
+
+  constructor(private readonly d: RecorderDeps = DEFAULT_DEPS) {}
+
+  /** Records the last `passkeyGet`'s use on a later task. */
+  record(s: Partial<Pick<PasskeySession, "passkeyRecordUse">>): void {
+    this.d.later(() => {
+      try {
+        if (typeof s.passkeyRecordUse !== "function") return;
+        const tracked: Promise<unknown> = s
+          .passkeyRecordUse()
+          .catch(() => undefined)
+          .finally(() => {
+            if (this.inflight === tracked) this.inflight = null;
+          });
+        this.inflight = tracked;
+      } catch {
+        // best effort
+      }
+    });
+  }
+
+  /** Whether a record is in flight now. */
+  get busy(): boolean {
+    return this.inflight !== null;
+  }
+
+  /** Resolves true once no record is in flight, or false after `maxMs` with one still running. */
+  async settled(maxMs: number): Promise<boolean> {
+    if (!this.inflight) return true;
+    let timer: unknown = null;
+    const late = new Promise<false>((r) => {
+      timer = this.d.setTimer(() => r(false), maxMs);
+    });
     try {
-      if (typeof s.passkeyRecordUse !== "function") return;
-      void s.passkeyRecordUse().catch(() => undefined);
-    } catch {
-      // best effort
+      while (this.inflight) {
+        const done = await Promise.race([this.inflight.then(() => true as const), late]);
+        if (!done) return false;
+      }
+      return true;
+    } finally {
+      this.d.clearTimer(timer);
     }
-  });
+  }
+}
+
+/** The one-shot form of [`UseRecorder.record`] (untracked). */
+export function recordUse(s: Partial<Pick<PasskeySession, "passkeyRecordUse">>, later: (f: () => void) => void = DEFAULT_DEPS.later): void {
+  new UseRecorder({ ...DEFAULT_DEPS, later }).record(s);
+}
+
+/**
+ * Sign-in and fill calls: they wait for a passkey use being recorded up to [`RECORD_WAIT_LONG_MS`]
+ * instead of failing `busy` (final review L1): a record ends within the transport's 30 s cap per request.
+ */
+export const SIGN_IN_AND_FILL: readonly string[] = [
+  "passkeyGetCandidates",
+  "passkeyGet",
+  "match",
+  "fillValues",
+  "manualFillValues",
+  "totp",
+  "identityValues",
+  "identityIdValue",
+  "cardValues",
+];
+/** How long a sign-in or fill call waits for a record in flight. */
+export const RECORD_WAIT_LONG_MS = 45_000;
+/** How long any other call waits for it (as for an HIBP step, hibp-pacer.ts `HIBP_WAIT_MS`). */
+export const RECORD_WAIT_MS = 5_000;
+
+/**
+ * Wraps the offscreen handlers (offscreen/index.ts): each one but `exempt` first waits for a passkey
+ * use being recorded (it holds the WASM session): a sign-in or fill call ([`SIGN_IN_AND_FILL`]) up to
+ * `longMs`, any other up to `shortMs`, then fails with `busy` instead of hanging.
+ */
+export function withRecordWait(
+  handlers: Record<string, Handler>,
+  recorder: Pick<UseRecorder, "settled">,
+  exempt: readonly string[],
+  shortMs = RECORD_WAIT_MS,
+  longMs = RECORD_WAIT_LONG_MS,
+): void {
+  for (const [name, h] of Object.entries(handlers)) {
+    if (exempt.includes(name)) continue;
+    const maxMs = SIGN_IN_AND_FILL.includes(name) ? longMs : shortMs;
+    handlers[name] = async (p) => {
+      if (!(await recorder.settled(maxMs))) throw new CodeError("busy");
+      return h(p);
+    };
+  }
 }

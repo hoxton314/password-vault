@@ -72,7 +72,41 @@ const PASSWORD: &str = "synthetic-Pw-1";
 const BANK_PW: &str = "synthetic-Bank-2";
 const TOTP_URI: &str = "otpauth://totp/Forge:synthetic?secret=JBSWY3DPEHPK3PXP&issuer=Forge";
 
-type D = Daemon<DaemonBackend<UnixTransport>>;
+type D = Daemon<DaemonBackend<Hooked>>;
+
+/// [`Hooked::mode`]: vault commits go through.
+const COMMIT_PASS: u8 = 0;
+/// Vault commits never answer.
+const COMMIT_HANG: u8 = 1;
+/// Vault commits fail (a transport error).
+const COMMIT_FAIL: u8 = 2;
+
+/// The backend's transport: the dev server's, with vault commits that can be made to hang or fail
+/// (final review M1: a passkey's `last_used_at` write must not hold up the sign-in).
+#[derive(Clone)]
+struct Hooked {
+    inner: UnixTransport,
+    mode: Arc<std::sync::atomic::AtomicU8>,
+}
+
+impl pvault_core::client::Transport for Hooked {
+    async fn send(
+        &self,
+        req: pvault_core::client::Request,
+    ) -> Result<pvault_core::client::Response, pvault_core::client::TransportError> {
+        let commit = req.method == pvault_core::client::Method::Post
+            && req.path.starts_with("/v1/vaults/")
+            && req.path.ends_with("/commit");
+        if commit {
+            match self.mode.load(Ordering::SeqCst) {
+                COMMIT_HANG => std::future::pending::<()>().await,
+                COMMIT_FAIL => return Err(pvault_core::client::TransportError::Timeout),
+                _ => {}
+            }
+        }
+        self.inner.send(req).await
+    }
+}
 
 // --- the daemon -------------------------------------------------------------------------------
 
@@ -82,6 +116,8 @@ struct Rig {
     _stop: tokio::sync::oneshot::Sender<()>,
     /// The pairing limit's clock.
     clock: Arc<TestClock>,
+    /// What vault commits do ([`COMMIT_PASS`], [`COMMIT_HANG`], [`COMMIT_FAIL`]).
+    commits: Arc<std::sync::atomic::AtomicU8>,
 }
 
 /// The boot clock, moved forward by the test (the pairing limit's cool-down).
@@ -127,8 +163,12 @@ async fn start_with(
     let mut instance = listen::bind(&paths).unwrap();
     let transport = UnixTransport::new(&server.socket, DEV_PEER, TransportOptions::default());
     let store = Store::new(paths.data_dir.clone(), paths.runtime_dir.clone());
+    let commits = Arc::new(std::sync::atomic::AtomicU8::new(COMMIT_PASS));
     let backend = DaemonBackend::new(
-        transport.clone(),
+        Hooked {
+            inner: transport.clone(),
+            mode: commits.clone(),
+        },
         store.clone(),
         BackendParts {
             signers: StoredP256Signers::new(&store),
@@ -174,6 +214,7 @@ async fn start_with(
         _daemon: daemon,
         _stop: tx,
         clock,
+        commits,
     }
 }
 
@@ -5198,11 +5239,13 @@ async fn ap_passkey_list_rename_delete_and_last_used_over_ipc() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
-    let used = list(item.clone()).await[0].last_used_at.expect("written");
+    // Written after the answer, in the background (final review M1).
+    let used = last_used(&list, &item).await.expect("written");
     assert_eq!(used % day, 0, "a UTC day");
     assert!(now - used < day);
     let rev = owner_item(owner, &item).await.summary.revision;
     assert!(nm(a, get()).await["result"].is_string());
+    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
         owner_item(owner, &item).await.summary.revision,
         rev,
@@ -5295,4 +5338,181 @@ async fn ap_passkey_list_rename_delete_and_last_used_over_ipc() {
         let e = cli.call(r).await.unwrap_err();
         assert_eq!(daemon_code(&e).0, ErrorCode::Unauthorized, "{e:?}");
     }
+}
+
+/// A passkey's `last_used_at` once written (the write runs after the sign-in answered), `None`
+/// if it isn't within 5 s.
+async fn last_used<F, Fut>(list: &F, item: &str) -> Option<u64>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Vec<pvault_native::ipc::PasskeyView>>,
+{
+    for _ in 0..50 {
+        if let Some(t) = list(item.to_owned()).await[0].last_used_at {
+            return Some(t);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+/// Final review M1: the sign-in answers before the `last_used_at` commit, which neither holds it up
+/// nor fails it when it hangs or fails; other requests wait at most the write's bound.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ap_passkey_sign_in_answers_while_the_last_used_write_hangs_or_fails() {
+    use webauthn_rs::prelude::{RegisterPublicKeyCredential, Uuid};
+    let p = signed_up_and_paired().await;
+    let (a, owner, ui, vault) = (&p.peer, &p.owner, &p.ui, p.vault.clone());
+    ui.reauth.store(true, Ordering::SeqCst);
+    let rp = rp();
+    let (ccr, reg) = rp
+        .start_passkey_registration(Uuid::from_bytes([12; 16]), "alex", "Alex", None)
+        .unwrap();
+    let opts = public_key(&ccr);
+    let rid = "rap00000000000000000000000000001";
+    let r = nm(
+        a,
+        json!({"type":"passkey_create_prepare","id":1,"options_json":opts,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"vault_id":null,"request_id":rid}),
+    )
+    .await;
+    assert_eq!(r["type"], "result", "{r}");
+    let out = nm(
+        a,
+        json!({"type":"passkey_create_commit","id":2,"request_id":rid}),
+    )
+    .await;
+    let reg_cred: RegisterPublicKeyCredential =
+        serde_json::from_value(out["result"]["credential"].clone()).unwrap();
+    let passkey = rp.finish_passkey_registration(&reg_cred, &reg).unwrap();
+    let item = out["result"]["item_id"].as_str().unwrap().to_owned();
+    let list = |item: String| async move {
+        let Reply::Passkeys(v) = owner.call(Request::PasskeyList { item }).await.unwrap() else {
+            panic!()
+        };
+        v
+    };
+    let cred = list(item.clone()).await[0].credential_id_b64.clone();
+    let (rcr, _) = rp
+        .start_passkey_authentication(std::slice::from_ref(&passkey))
+        .unwrap();
+    let gopts = public_key(&rcr);
+    let get = || json!({"type":"passkey_get","id":3,"options_json":gopts,"vault_id":vault,"item_id":item,"credential_id":cred,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"uv":false});
+
+    // A commit that never answers: the sign-in answers at once all the same.
+    p.rig.commits.store(COMMIT_HANG, Ordering::SeqCst);
+    let g = tokio::time::timeout(Duration::from_secs(2), nm(a, get()))
+        .await
+        .expect("the assertion doesn't wait for the last-used write");
+    assert!(g["result"].is_string(), "{g}");
+    // The hung write holds the client at most its bound (3 s), then it is given up.
+    let l = tokio::time::timeout(Duration::from_secs(10), list(item.clone()))
+        .await
+        .expect("other requests aren't held up past the write's bound");
+    assert!(l[0].last_used_at.is_none(), "not written");
+
+    // A commit that fails: the sign-in answers, nothing is written, the vault stays unlocked.
+    p.rig.commits.store(COMMIT_FAIL, Ordering::SeqCst);
+    let g = tokio::time::timeout(Duration::from_secs(5), nm(a, get()))
+        .await
+        .unwrap();
+    assert!(g["result"].is_string(), "{g}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(list(item.clone()).await[0].last_used_at.is_none());
+
+    // Commits work again: the next sign-in records the day.
+    p.rig.commits.store(COMMIT_PASS, Ordering::SeqCst);
+    assert!(nm(a, get()).await["result"].is_string());
+    assert!(
+        last_used(&list, &item).await.is_some(),
+        "written after the answer"
+    );
+}
+
+/// Final review L2 and L4: `MigrationApply` writing codes into sensitive (D24) logins asks for the
+/// re-auth once, before anything is written (refused: nothing written, the plan kept); only the
+/// latest migration plan is kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ap_migration_into_sensitive_logins_asks_once_and_keeps_only_the_latest_plan() {
+    use pvault_core::otp::migration::encode::{payload, uri};
+    let p = signed_up_and_paired().await;
+    let (owner, ui, vault) = (&p.owner, &p.ui, p.vault.clone());
+    let alpha = create(
+        owner,
+        &vault,
+        login("Alpha", "https://alpha.test/", PASSWORD, None, true),
+    )
+    .await;
+    let beta = create(
+        owner,
+        &vault,
+        login("Beta", "https://beta.test/", PASSWORD, None, true),
+    )
+    .await;
+    // (secret, name, issuer, algorithm SHA1 = 1, digits SIX = 1, type TOTP = 2, counter)
+    let export = uri(&payload(
+        &[
+            (&b"synthetic-alpha-sd-1"[..], USER, "Alpha", 1, 1, 2, 0),
+            (&b"synthetic-beta-seed-2"[..], USER, "Beta", 1, 1, 2, 0),
+        ],
+        (1, 0, 9),
+    ));
+    let preview = || Request::MigrationPreview {
+        vault: vault.clone(),
+        payloads: vec![SecretField::from_str_copy(&export)],
+    };
+    let apply = |plan_id| Request::MigrationApply {
+        plan_id,
+        choices: vec![],
+    };
+    let Reply::MigrationPlan(first) = owner.call(preview()).await.unwrap() else {
+        panic!()
+    };
+    let Reply::MigrationPlan(plan) = owner.call(preview()).await.unwrap() else {
+        panic!()
+    };
+    // L4: the earlier plan is gone once a newer one is made.
+    let e = owner.call(apply(first.plan_id)).await.unwrap_err();
+    assert_eq!(daemon_code(&e).0, ErrorCode::BadRequest);
+    let targets: Vec<(&str, Option<&str>)> = plan
+        .rows
+        .iter()
+        .map(|r| (r.target.action.as_str(), r.target.item.as_deref()))
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            ("add_to", Some(alpha.as_str())),
+            ("add_to", Some(beta.as_str()))
+        ]
+    );
+    let coded = |list: Vec<pvault_native::ipc::OtpListEntryView>| {
+        list.into_iter()
+            .filter(|e| e.item == alpha || e.item == beta)
+            .count()
+    };
+
+    // L2: refused re-auth: nothing written, the plan stays.
+    ui.reauth.store(false, Ordering::SeqCst);
+    let before = ui.reauths.load(Ordering::SeqCst);
+    assert!(owner.call(apply(plan.plan_id)).await.is_err());
+    assert_eq!(ui.reauths.load(Ordering::SeqCst), before + 1, "asked");
+    assert_eq!(coded(otp_list(owner).await), 0, "nothing written");
+
+    // Confirmed: asked once for both logins, both written.
+    ui.reauth.store(true, Ordering::SeqCst);
+    let Reply::ImportApplied {
+        created,
+        updated,
+        skipped,
+    } = owner.call(apply(plan.plan_id)).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!((created, updated, skipped), (0, 2, 0));
+    assert_eq!(
+        ui.reauths.load(Ordering::SeqCst),
+        before + 2,
+        "once more, not per login"
+    );
+    assert_eq!(coded(otp_list(owner).await), 2);
 }

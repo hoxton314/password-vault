@@ -516,9 +516,28 @@ fn imported_panel(i: &Imported) -> Element<'_, Msg> {
         ));
         return ui::card(c);
     }
-    let mut c = column![ui::subtitle("Imported")].spacing(space::M);
+    let mut c = column![ui::subtitle(if i.partial {
+        "Partly imported"
+    } else {
+        "Imported"
+    })]
+    .spacing(space::M);
+    if i.partial {
+        c = c.push(parts::notice(
+            Tone::Attention,
+            "Not finished",
+            vec![
+                parts::note(
+                    "Some codes were imported, but the rest weren't written. Preview the export \
+                     again to finish: what's already imported is skipped.",
+                )
+                .into(),
+            ],
+        ));
+    }
     c = c.push(parts::note(format!(
-        "{} new login{}, {} code{} added to existing logins, {} skipped.",
+        "{}{} new login{}, {} code{} added to existing logins, {} skipped.",
+        if i.partial { "Written: " } else { "" },
         i.created,
         if i.created == 1 { "" } else { "s" },
         i.updated,

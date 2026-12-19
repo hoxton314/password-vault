@@ -621,3 +621,7 @@ mod review_p4c;
 // D72 pastes (paste.md §8.6): the paste API of both browser sessions.
 #[path = "e2e_paste.rs"]
 mod e2e_paste;
+
+// Phase AP final review: the core's HOTP step and migration commits against the server.
+#[path = "e2e_authenticator.rs"]
+mod e2e_authenticator;

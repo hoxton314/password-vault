@@ -7,7 +7,9 @@
 //! - both changed it to the same value → that value;
 //! - both changed a map → merge the map per key, at every level;
 //! - both changed a list with an element identity (input 2) → merge per element;
-//! - `updated_at` → the newer one; HOTP `counter` → max; a passkey's `last_used_at` → max (api §22);
+//! - `updated_at` → the newer one; HOTP `counter` → max (for the same seed: an `otp` whose
+//!   `secret` differs between the sides merges as one field, final review L6); a passkey's
+//!   `last_used_at` → max (api §22);
 //!   `attempt_count` → base + both increments (input 3); the mirror fields are recomputed from the
 //!   merged details;
 //! - a passkey (`passkeys` / `passkey_secrets` element) deleted on one side and changed on the other
@@ -383,6 +385,11 @@ fn as_u64(v: Option<&Value>) -> Option<u64> {
         .and_then(|i| u64::try_from(i).ok())
 }
 
+/// The `secret` of an `otp` map (`None` without one).
+fn otp_secret(v: Option<&Value>) -> Option<&Value> {
+    v.and_then(|v| get(v, "secret"))
+}
+
 fn merge_value(
     path: &str,
     b: Option<&Value>,
@@ -417,6 +424,13 @@ fn merge_value(
         // A label holds no secret: the newer side wins, never a conflict copy (owner 2026-12-19).
         "label" if path == "overview.passkeys[].label" => {
             return if cx.local_newer { l } else { r }.cloned();
+        }
+        // A seed and its counter belong together (final review L6): when the two sides hold
+        // different secrets (one replaced the `otp`, the other stepped the old one), the `otp`
+        // merges as one field by the "same field" row; `counter` is `max` only for the same seed.
+        "otp" if path == "details.otp" && otp_secret(l) != otp_secret(r) => {
+            cx.conflicts.push(path.to_owned());
+            return r.cloned();
         }
         "counter" if path.ends_with("otp.counter") => {
             return as_u64(l)
@@ -817,6 +831,92 @@ mod tests {
         assert_eq!(o.common.tags, vec!["a", "c", "b"]);
         assert_eq!(d.otp.unwrap().counter, Some(9));
         assert_eq!(lo.otp_kind, Some(OtpKind::Hotp));
+    }
+
+    fn with_otp(secret: u8, kind: OtpKind, counter: Option<u64>) -> ItemPlain {
+        let p = login("T", "u", Some("pw"), &[], 1_000);
+        let (mut o, mut d) = p.decode().unwrap();
+        if let (OverviewBody::Login(lo), DetailsBody::Login(ld)) = (&mut o.body, &mut d.body) {
+            ld.otp = Some(Otp {
+                kind: kind.clone(),
+                secret: SecretBytes::from_slice(&[secret; 20]),
+                alg: OtpAlg::Sha1,
+                digits: 6,
+                period: (kind == OtpKind::Totp).then_some(30),
+                counter,
+                issuer: None,
+                label: None,
+                extra: Default::default(),
+            });
+            lo.otp_kind = Some(kind);
+        }
+        ItemPlain::from_parts(&o, &d).unwrap()
+    }
+
+    /// Final review L6: a replaced `otp` (new seed) against an HOTP step of the old one never mixes
+    /// the new seed with the old counter; the `otp` is one field then (remote wins, conflict copy).
+    #[test]
+    fn an_otp_replace_against_an_hotp_step_merges_the_otp_as_one_unit() {
+        let base = with_otp(1, OtpKind::Hotp, Some(5));
+        let stepped = with_otp(1, OtpKind::Hotp, Some(6));
+        let replaced = with_otp(2, OtpKind::Hotp, Some(0));
+        // Local replace, remote step: the remote otp whole (old seed, counter 6).
+        let MergeOutcome::Conflict { item, copy, notes } =
+            merge_item(Some(&base), &replaced, &stepped, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        assert_eq!(notes.conflicting_fields, vec!["details.otp".to_owned()]);
+        let (_, _, d) = parts(&item.unwrap());
+        let otp = d.otp.unwrap();
+        assert_eq!(otp.secret.expose_secret(), &[1; 20]);
+        assert_eq!(otp.counter, Some(6));
+        let (_, _, cd) = parts(&copy);
+        let otp = cd.otp.unwrap();
+        assert_eq!(
+            otp.secret.expose_secret(),
+            &[2; 20],
+            "the copy keeps the replacement"
+        );
+        assert_eq!(otp.counter, Some(0));
+        // Local step, remote replace: the replacement whole, not max(6, 0) on the new seed.
+        let MergeOutcome::Conflict { item, .. } =
+            merge_item(Some(&base), &stepped, &replaced, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        let (_, lo, d) = parts(&item.unwrap());
+        let otp = d.otp.unwrap();
+        assert_eq!(otp.secret.expose_secret(), &[2; 20]);
+        assert_eq!(otp.counter, Some(0), "no counter from the other seed");
+        assert_eq!(lo.otp_kind, Some(OtpKind::Hotp));
+        // A replace by a TOTP against a step: the TOTP whole, no stray counter.
+        let totp = with_otp(3, OtpKind::Totp, None);
+        let MergeOutcome::Conflict { item, .. } =
+            merge_item(Some(&base), &stepped, &totp, id(), 5_000).unwrap()
+        else {
+            panic!("conflict")
+        };
+        let (_, lo, d) = parts(&item.unwrap());
+        let otp = d.otp.unwrap();
+        assert_eq!((otp.kind, otp.counter), (OtpKind::Totp, None));
+        assert_eq!(lo.otp_kind, Some(OtpKind::Totp));
+        // Both stepped the same seed: max, no conflict.
+        let seven = with_otp(1, OtpKind::Hotp, Some(7));
+        let MergeOutcome::Merged { item, notes } =
+            merge_item(Some(&base), &seven, &stepped, id(), 5_000).unwrap()
+        else {
+            panic!("clean merge")
+        };
+        assert!(notes.conflicting_fields.is_empty());
+        assert_eq!(parts(&item).2.otp.unwrap().counter, Some(7));
+        // Only one side changed the otp (a replace): taken as it is.
+        let MergeOutcome::Merged { item, .. } =
+            merge_item(Some(&base), &base, &replaced, id(), 5_000).unwrap()
+        else {
+            panic!("clean merge")
+        };
+        assert_eq!(parts(&item).2.otp.unwrap().secret.expose_secret(), &[2; 20]);
     }
 
     #[test]

@@ -102,6 +102,10 @@ pub struct Vault<T: Transport> {
     pub(crate) migrations:
         Mutex<HashMap<u64, (VaultId, pvault_core::import::migration::MigrationPlan)>>,
     pub(crate) next_plan: AtomicU64,
+    /// AP-D3 (data-model §21.2): passkeys used by an assertion whose `last_used_at` write is still
+    /// to do. The assertion answers first; the write runs after it as a background step
+    /// (`passkeys::record_uses`, final review M1). RAM only, dropped on lock.
+    pub(crate) passkey_uses: Mutex<Vec<(VaultId, ItemId, Vec<u8>)>>,
     pub(crate) pending_kit: Mutex<Option<PendingKit>>,
     /// A user-key rotation's new kit, shown and waiting for its self-test (crypto §9).
     pub(crate) pending_rotation: Mutex<Option<pvault_core::client::PendingRotation>>,
@@ -129,6 +133,7 @@ impl<T: Transport> Drop for Vault<T> {
         lock(&self.bases).clear();
         lock(&self.imports).clear();
         lock(&self.migrations).clear();
+        lock(&self.passkey_uses).clear();
         lock(&self.pending_kit).take();
         lock(&self.pending_rotation).take();
         self.rot.clear();
@@ -249,6 +254,7 @@ impl<T: Transport> Vault<T> {
             imports: Mutex::new(HashMap::new()),
             migrations: Mutex::new(HashMap::new()),
             next_plan: AtomicU64::new(1),
+            passkey_uses: Mutex::new(Vec::new()),
             pending_kit: Mutex::new(None),
             pending_rotation: Mutex::new(None),
             heads: Mutex::new(heads),
@@ -360,6 +366,7 @@ impl<T: Transport> Vault<T> {
         lock(&self.bases).clear();
         lock(&self.imports).clear();
         lock(&self.migrations).clear();
+        lock(&self.passkey_uses).clear();
         lock(&self.pending_kit).take();
         lock(&self.pending_rotation).take();
         lock(&self.key_ids).take();
