@@ -2966,10 +2966,18 @@ panel except `OtpList` without HOTP):
   most 3 attempts, so up to 3 counter values can be used for one code). Replaces the `NotImplemented`
   in `backend/items.rs`.
 - `OtpAdd {item?, uri}`: adds/replaces an item's `otp` from an `otpauth://` URI (the desktop decoded the
-  QR, TM-R63); replace asks for confirmation in the UI. Without `item` it makes a new login in a
-  required `vault`, titled issuer, else label, else "Untitled". Replies `ItemSaved`.
-- `MigrationPreview {vault, payloads: [string]}` (vault required) / `MigrationApply {plan_id, choices}`
-  (replies `ImportApplied`): data-model §21.4.
+  QR, TM-R63); replace asks for confirmation in the UI. Shape `OtpAdd {item?, vault?, uri}`: without
+  `item` it makes a new login in `vault`, titled issuer, else label, else "Untitled"; without both
+  it is refused `BadRequest` `vault_choice_required` (`vault` is ignored with `item`). Replies
+  `ItemSaved`.
+- `MigrationPreview {vault, payloads: [string]}` (vault required) / `MigrationApply {plan_id, choices}`:
+  data-model §21.4. Refusal reasons in the preview are the core's codes (`md5`, `unknown_algorithm`,
+  `unknown_digits`, `unknown_type`, `secret_length`, `bad_counter`, `duplicate_in_import`);
+  `qr_too_complex` is the desktop's decode refusal and never reaches the daemon. `MigrationApply`
+  replies `ImportApplied {created, updated, skipped}` when everything was written (conflict copies
+  count as `created`). If a later commit chunk fails after earlier ones were written, the reply is an
+  **error** (never `ImportApplied`) with the cause's code and `server_code`, message
+  `migration_partial: created=N updated=N conflict_copies=N skipped=N; …` naming what was written.
 - `PasskeyList {item}` → `[{credential_id_b64, rp_id, user_name, user_display_name?, label?, created_at,
   last_used_at?}]` (no key material); `PasskeyRename {item, credential_id, label}`;
   `PasskeyDelete {item, credential_id}` (after the UI's confirmation and D66 verification). Rename and

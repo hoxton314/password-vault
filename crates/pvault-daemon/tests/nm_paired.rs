@@ -5010,15 +5010,19 @@ async fn ap_codes_hotp_step_otp_add_and_migration_over_ipc() {
 
     // --- otpauth-migration:// (data-model §21.4): a 2-part export, part 1 scanned.
     use pvault_core::otp::migration::encode::{payload, uri};
-    const SEED: &[u8] = b"12345678901234567890";
-    const OTHER: &[u8] = b"abcdefghijklmnopqrst";
+    // The logins' username is the entries' account (review F3). Distinct seeds: the core refuses a seed repeated in one import (`duplicate_in_import`) and
+    // finds one already in the vault (Bank holds RFC 4226's seed) as present.
+    const NEW: &[u8] = b"synthetic-newsite-01";
+    const PAY: &[u8] = b"synthetic-pay-seed-2";
+    const FORGE: &[u8] = b"synthetic-forge-sd-3";
+    const OLD: &[u8] = b"synthetic-legacy-s-4";
     // (secret, name, issuer, algorithm SHA1 = 1 / MD5 = 4, digits SIX = 1, type TOTP = 2, counter)
     let part0 = uri(&payload(
         &[
-            (SEED, "new@example.com", "Newsite", 1, 1, 2, 0),
-            (OTHER, "alice", "Pay", 1, 1, 2, 0),
-            (OTHER, "x", "Forge", 1, 1, 2, 0),
-            (SEED, "old", "Legacy", 4, 1, 2, 0),
+            (NEW, "new@example.com", "Newsite", 1, 1, 2, 0),
+            (PAY, USER, "Pay", 1, 1, 2, 0),
+            (FORGE, USER, "Forge", 1, 1, 2, 0),
+            (OLD, "old", "Legacy", 4, 1, 2, 0),
         ],
         (2, 0, 77),
     ));
@@ -5065,7 +5069,7 @@ async fn ap_codes_hotp_step_otp_add_and_migration_over_ipc() {
     assert_eq!(plan.payload_errors[0].payload, 1);
     // No seed in the preview: its CBOR holds none of the seeds' bytes or Base32.
     let dbg = format!("{plan:?}");
-    assert!(!dbg.contains("GEZDGNBV") && !dbg.contains("abcdefghijklmnopqrst"));
+    assert!(!dbg.contains("synthetic-pay-seed") && !dbg.contains("synthetic-newsite"));
     // A choice on a row that isn't a conflict is refused, and the plan stays.
     let e = owner
         .call(Request::MigrationApply {

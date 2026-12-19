@@ -34,7 +34,7 @@ impl std::fmt::Display for TargetChoice {
     }
 }
 
-/// "New login in <vault>" for every vault a login can go to, then "Add to <login>" for every login
+/// "New login in `<vault>`" for every vault a login can go to, then "Add to `<login>`" for every login
 /// (a login that has a code says so: adding replaces it, after a question).
 pub fn target_choices(s: &State) -> Vec<TargetChoice> {
     let mut v: Vec<TargetChoice> = s

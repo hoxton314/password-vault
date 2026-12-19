@@ -15,7 +15,7 @@
 //!   user verification as for a passkey create ([`DaemonBackend::verify`]: the quick-unlock PIN or
 //!   the master password; the master password for a sensitive login) before the write.
 
-use pvault_core::client::{Error as ClientError, ItemEdit};
+use pvault_core::client::{Error as ClientError, ItemEdit, MigrationApplied};
 use pvault_core::encoding::{ItemId, VaultId, decode_b64url, encode_b64url};
 use pvault_core::import::migration::{MigrationChoice, MigrationPlan, MigrationTarget};
 use pvault_core::model::{
@@ -209,6 +209,39 @@ fn plan_view<T: DaemonTransport>(
             .collect(),
         repeated_payloads: plan.repeated_payloads.iter().map(|i| index(*i)).collect(),
     })
+}
+
+/// The `MigrationApply` answer (api.md §22). All written: [`Reply::ImportApplied`], conflict copies
+/// counted in `created` (each is a new login holding the imported version). A later chunk failed
+/// (core `MigrationApplied::failed`, review F8): never reported as success but as an error with the
+/// cause's code and `server_code`, its message starting `migration_partial:` with what *was*
+/// written, so an older client shows a failure, not "imported".
+fn applied_reply(a: &MigrationApplied, cause: Option<IpcError>) -> Result<Reply, IpcError> {
+    let (created, updated, copies, skipped) = (
+        index(a.created.len()),
+        index(a.updated.len()),
+        index(a.conflict_copies.len()),
+        index(a.skipped.len()),
+    );
+    match cause {
+        None => Ok(Reply::ImportApplied {
+            created: created.saturating_add(copies),
+            updated,
+            skipped,
+        }),
+        Some(cause) => {
+            let mut e = IpcError::new(
+                cause.code,
+                format!(
+                    "migration_partial: created={created} updated={updated} \
+                     conflict_copies={copies} skipped={skipped}; the rest was not written: {}",
+                    cause.message
+                ),
+            );
+            e.server_code = cause.server_code;
+            Err(e)
+        }
+    }
 }
 
 impl<T: DaemonTransport> DaemonBackend<T> {
@@ -457,17 +490,18 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                 .ok_or_else(|| bad("no such migration plan"))?
         };
         let mut c = vault.client().await;
-        let applied = match c.commit_migration(vault_id, &plan).await {
+        let mut applied = match c.commit_migration(vault_id, &plan).await {
             Ok(a) => a,
             Err(e) => return Err(self.write_error(vault, &c, &e).await),
         };
+        // What was committed is saved also when a later chunk failed.
         vault.save(&c)?;
         vault.changed(&c);
-        Ok(Reply::ImportApplied {
-            created: index(applied.created.len()),
-            updated: index(applied.updated.len()),
-            skipped: index(applied.skipped.len()),
-        })
+        let cause = match applied.failed.take() {
+            Some(e) => Some(self.write_error(vault, &c, &e).await),
+            None => None,
+        };
+        applied_reply(&applied, cause)
     }
 
     async fn passkey_delete(
@@ -519,5 +553,50 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             item: id.to_b64url(),
             revision: revision(&c, &v, &id),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pvault_core::client::TransportError;
+
+    fn id(b: u8) -> ItemId {
+        ItemId::from_bytes([b; 16])
+    }
+
+    #[test]
+    fn a_partial_migration_write_is_an_error_with_the_counts() {
+        let mut a = MigrationApplied {
+            created: vec![id(1), id(2)],
+            updated: vec![id(3)],
+            skipped: vec![4],
+            conflict_copies: vec![id(5)],
+            ..Default::default()
+        };
+        let Ok(Reply::ImportApplied {
+            created,
+            updated,
+            skipped,
+        }) = applied_reply(&a, None)
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (created, updated, skipped),
+            (3, 1, 1),
+            "copies are new logins"
+        );
+        // A later chunk failed: never success.
+        a.failed = Some(ClientError::Transport(TransportError::Timeout));
+        let cause = super::super::errors::ipc(a.failed.as_ref().unwrap());
+        let e = applied_reply(&a, Some(cause)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Timeout);
+        assert!(
+            e.message
+                .starts_with("migration_partial: created=2 updated=1 conflict_copies=1 skipped=1;"),
+            "{}",
+            e.message
+        );
     }
 }
