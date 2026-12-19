@@ -2525,10 +2525,18 @@ async fn d65_pairing_limit() {
     secrets.extend(s);
     shorts.push((short, "abandoned"));
     drop(c);
-    // 2. A bad reveal.
+    // 2. A bad reveal. The daemon ends the abandoned pairing when it sees the connection close:
+    // until then a new one is `busy` (not counted).
     let c = peer(&p.rig.paths).await;
     hello(&c).await;
-    let (r, nonce) = begin(&c, &ext, LABEL).await;
+    let (mut r, mut nonce) = begin(&c, &ext, LABEL).await;
+    for _ in 0..100 {
+        if r["code"] != "busy" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        (r, nonce) = begin(&c, &ext, LABEL).await;
+    }
     assert_eq!(r["type"], "pair_pending", "{r}");
     let (s, short) = secrets_of(&ext, &dk, &r, &nonce);
     secrets.extend(s);
