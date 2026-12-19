@@ -1687,11 +1687,15 @@ PasskeyRef = {
 
 - "Rename" in the desktop app sets `label`; it **never** changes `user_name` / `user_display_name`, which
   are the relying party's values (the iOS identity store, Android Credential Manager and the extension's
-  account chooser keep showing them; D45 rule unchanged). Empty string = remove the label.
+  account chooser keep showing them; D45 rule unchanged). Empty string = remove the label. Control
+  characters and line breaks are dropped before the length check (review F9, 2026-12-19).
 - Lives in the overview (no secret; the list needs it without decrypting details). An older reader keeps
   it as an unknown key (§1.2 rule 1), so no format version bump.
-- Merge (api.md §5.5): part of the `passkeys` element; a rename on both sides follows the "same field"
-  row, a rename on one side and a delete on the other: the delete wins (see 21.3).
+- Merge (api.md §5.5): part of the `passkeys` element; a rename on both sides: **the newer label wins,
+  no conflict copy** (a label holds no secret, and a copy would duplicate the passkey's private key).
+  "Newer" is the §5.5 `updated_at` order: the side whose overview `updated_at` is larger, the remote
+  side on a tie (D111 follow-up, owner 2026-12-19). A rename on one side and a delete on the other: the
+  delete wins (see 21.3).
 
 ### 21.2 `PasskeySecret.last_used_at`
 
@@ -1699,7 +1703,9 @@ The field exists (§2.4) but was never written (`passkey/mod.rs` created it as `
 (D111, AP-D3): after a successful assertion the asserting client writes `last_used_at`, rounded down to
 the UTC day, **at most once per passkey per day** (no write if the stored day is today), as an ordinary
 item commit. The server thereby sees an item revision near sign-in days, at most one per passkey per day
-(threat-model TM-R66). Merge: `max` (like HOTP `counter`), never a conflict copy.
+(threat-model TM-R66). Merge: `max` (like HOTP `counter`), never a conflict copy. The write
+(`Client::passkey_record_use`) asks for no D24 re-auth: the assertion it records already passed that
+gate.
 
 ### 21.3 Passkey delete
 
@@ -1710,6 +1716,8 @@ item commit. The server thereby sees an item revision near sign-in days, at most
 - Merge (api.md §5.5): with the three-way merge a delete on one side and no change on the other removes
   the element; a delete on one side and an edit (rename, `last_used_at`) of the same element on the
   other: **the delete wins** for both lists (a resurrected key the owner deleted is the worse failure).
+  This needs the common base revision: a merge without one (§5.5 "this device has nothing") can't tell
+  a delete from an add, so there a deleted passkey can come back.
 - Only the desktop app (D38 management client) deletes in AP; the web viewer and the extension don't (D111, AP-D2). A delete asks for confirmation and the D66 user verification.
 
 ### 21.4 `otpauth-migration://` import
@@ -1720,16 +1728,28 @@ item commit. The server thereby sees an item revision near sign-in days, at most
   `version`, `batch_size`, `batch_index`, `batch_id`.
 - Each entry is mapped to an `Otp` (§2.4) with the same limits as `otpauth://` (seed 10–256 B, digits
   6/7/8, default period 30). Refused per entry with a reason code, never silently changed: `MD5`,
-  unknown algorithm/digits/type, short seed. The export has no `period`: 30 s is assumed (the format has
+  unknown or unspecified algorithm/digits/type, a seed shorter than 10 or longer than 256 B
+  (`secret_length`), a negative HOTP counter; a seed that came earlier in the same import
+  (`duplicate_in_import`) is imported once. The export has no `period`: 30 s is assumed (the format has
   no field for it).
 - A multi-QR export (`batch_size` > 1) is collected by `batch_id` until all `batch_index` values are seen;
   a partial set can still be imported after a warning listing the missing parts.
-- Entries go through the import planner (`pvault_core::import::plan`) as a preview before anything is
-  written: each entry becomes either "add to an existing login" (match: the login has no `otp`
-  and its title or a URL host matches the issuer, case-folded) or "new login" (title = issuer, else
-  name). An existing login that already has an `otp` is never overwritten; it is listed as a conflict for
-  the owner to choose. Rows are shown with issuer and account name only, never the seed.
-- `source_kind`/`via`: `import` (as CSV import).
+- Entries go through a planner of their own, `pvault_core::import::migration` (next to the CSV
+  planner `import::plan`, whose rows carry a password), as a preview before anything is written:
+  - an entry whose seed is already in any login of the vault: "already present", skipped;
+  - else, matching logins: title or a URL host matches the issuer, case-folded; a host matches as a
+    whole, by its registrable domain, or by the registrable domain's first label (`GitHub` ~
+    `github.com`). A login whose username is set and differs from the entry's account name is not a
+    match (review F3);
+  - "add to an existing login": a matching login with no `otp`, not already taken by an earlier entry,
+    preferring the one whose username equals the account name;
+  - "conflict": only matching logins with another `otp` (never overwritten; the owner chooses skip or a
+    new login);
+  - else "new login" (title = issuer, else account name, else "Untitled"), also when every matching
+    login is taken by earlier entries.
+  Rows are shown with issuer and account name only, never the seed.
+- A new login gets `source: {kind: "import", imported_at}` (`SourceKind::Import`); there is no `via`
+  (that is a history field) and no rotation queueing (no password was imported).
 
 ### 21.5 What this doesn't change
 

@@ -213,3 +213,113 @@ fn two_part_migration_batch_from_images() {
     assert_eq!(otp.counter, Some(7));
     assert_eq!(otp.secret.expose_secret(), b"synthetic-seed-0003!");
 }
+
+/// Hostile images of review F1/F2: (name, png).
+fn hostile() -> Vec<(&'static str, Vec<u8>)> {
+    // 300 × 300 tiled with 7 × 7 finder-like patterns (1 px modules, 1 px gap).
+    let side = 300usize;
+    let mut tile = vec![255u8; side * side];
+    for y in 0..side {
+        for x in 0..side {
+            let (mx, my) = (x % 8, y % 8);
+            if mx < 7 && my < 7 {
+                let ring = mx.min(my).min(6 - mx).min(6 - my);
+                if ring != 1 {
+                    tile[y * side + x] = 0;
+                }
+            }
+        }
+    }
+    let noise = |side: usize, seed: u64| {
+        let mut s = seed;
+        let px: Vec<u8> = (0..side * side)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                if s & 1 == 0 { 0 } else { 255 }
+            })
+            .collect();
+        encode_png(side as u32, side as u32, png::ColorType::Grayscale, &px)
+    };
+    vec![
+        (
+            "finder-tiles-300",
+            encode_png(300, 300, png::ColorType::Grayscale, &tile),
+        ),
+        ("noise-600", noise(600, 0x9e37_79b9_7f4a_7c15)),
+        ("noise-3990", noise(3990, 0x2545_f491_4f6c_dd1d)),
+    ]
+}
+
+#[test]
+fn hostile_images_are_bounded() {
+    for (name, img) in hostile() {
+        let t = std::time::Instant::now();
+        let r = decode_otp_qr(&img);
+        let ms = t.elapsed().as_millis();
+        eprintln!(
+            "{name}: {:?} in {ms} ms",
+            r.as_ref().map(|v| v.len()).map_err(|e| e.code())
+        );
+        assert!(r.is_err(), "{name}");
+        // Generous for unoptimised test builds; release timings are in the PR.
+        assert!(ms < 20_000, "{name} took {ms} ms");
+    }
+    // A real QR still decodes after the guard and the downscale (a 4000 px wide image).
+    let img = render_png(TOTP, EcLevel::M, 40, 0);
+    assert_eq!(texts(decode_otp_qr(&img).unwrap()), vec![TOTP.to_owned()]);
+}
+
+/// Timing probe (run with `--release --ignored --nocapture`): images just under the finder limit,
+/// which reach rqrr.
+#[test]
+#[ignore]
+fn timing_probe() {
+    for (n, module) in [(7usize, 2usize), (7, 4), (8, 3)] {
+        let side = n * 8 * module + 16;
+        let mut px = vec![255u8; side * side];
+        for y in 0..n * 8 * module {
+            for x in 0..n * 8 * module {
+                let (mx, my) = ((x / module) % 8, (y / module) % 8);
+                if mx < 7 && my < 7 && mx.min(my).min(6 - mx).min(6 - my) != 1 {
+                    px[(y + 8) * side + x + 8] = 0;
+                }
+            }
+        }
+        let img = encode_png(side as u32, side as u32, png::ColorType::Grayscale, &px);
+        let t = std::time::Instant::now();
+        let r = decode_otp_qr(&img);
+        eprintln!(
+            "{}x{} finders, {module}px: {:?} in {} ms",
+            n,
+            n,
+            r.map(|v| v.len()).map_err(|e| e.code()),
+            t.elapsed().as_millis()
+        );
+    }
+    for (name, img) in hostile() {
+        let t = std::time::Instant::now();
+        let r = decode_otp_qr(&img);
+        eprintln!(
+            "{name}: {:?} in {} ms",
+            r.map(|v| v.len()).map_err(|e| e.code()),
+            t.elapsed().as_millis()
+        );
+    }
+    for f in [
+        "totp.png",
+        "totp-photo.jpg",
+        "migration-1of2.png",
+        "migration-2of2.jpg",
+    ] {
+        let img = std::fs::read(format!("{DIR}/{f}")).unwrap();
+        let t = std::time::Instant::now();
+        let r = decode_otp_qr(&img);
+        eprintln!(
+            "{f}: {:?} in {} ms",
+            r.map(|v| v.len()).map_err(|e| e.code()),
+            t.elapsed().as_millis()
+        );
+    }
+}

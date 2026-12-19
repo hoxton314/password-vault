@@ -76,8 +76,14 @@ pub struct MigrationApplied {
     /// Rows (index into the plan's rows) not written: skipped by choice, already present, or the
     /// login got an `otp` (or went away) since the plan was made.
     pub skipped: Vec<usize>,
+    /// Conflict copies the commits made (an existing login changed concurrently; the copy holds this
+    /// import's version).
+    pub conflict_copies: Vec<ItemId>,
     /// The commits (at most 200 puts each).
     pub reports: Vec<CommitReport>,
+    /// A commit after the first failed: what is listed above was written, the rest was not
+    /// (review F8). A failure of the first commit is returned as the error instead.
+    pub failed: Option<Error>,
 }
 
 impl<T: Transport, S: DeviceSigner> Client<T, S> {
@@ -87,7 +93,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     pub fn otp_list(&self, unix_time: u64) -> Result<Vec<OtpListEntry>> {
         let mut out = Vec::new();
         for vault_id in self.vault_ids() {
-            for (item_id, ov) in self.overviews(&vault_id)? {
+            for (item_id, ov) in self.readable_overviews(&vault_id)? {
                 let OverviewBody::Login(lo) = &ov.body else {
                     continue;
                 };
@@ -112,8 +118,9 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
                     remaining: None,
                 };
                 if !sensitive {
-                    let (_, det) = self.item(&vault_id, &item_id)?;
-                    if let DetailsBody::Login(ld) = &det.body
+                    // An item that doesn't decrypt is listed without a code (review F9).
+                    if let Ok((_, det)) = self.item(&vault_id, &item_id)
+                        && let DetailsBody::Login(ld) = &det.body
                         && let Some(otp) = &ld.otp
                     {
                         e.issuer = otp.issuer.clone();
@@ -140,8 +147,10 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// The HOTP step (api §22 `OtpHotpNext`, audit C6): increments the login's `counter` in an item
     /// write and returns the code for the counter only after that write is committed. After a
     /// concurrent change of the item (a merge, a conflict copy) it steps again from the committed,
-    /// merged counter (`max` + 1), at most 3 times (`conflict_retries_exhausted`). A sensitive login
-    /// needs `reauth` (`reauth_required`).
+    /// merged counter (`max` + 1), at most 3 times (`conflict_retries_exhausted`). Each attempt
+    /// commits a step, so a contended call can use up to 3 counter values without showing a code
+    /// for the skipped ones (the HOTP look-ahead window absorbs them). A sensitive login needs
+    /// `reauth` (`reauth_required`).
     pub async fn otp_hotp_next(
         &mut self,
         vault_id: VaultId,
@@ -243,7 +252,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// Records a successful assertion with this login's passkey (data-model §21.2, AP-D3): writes
     /// `last_used_at` = today's UTC day, at most once per passkey per day. The asserting client calls
     /// it after [`passkey_assert`](Self::passkey_assert) succeeded. `Ok(None)` when no write was
-    /// due.
+    /// due. No D24 re-auth is asked here: the assertion it records already passed that gate.
     pub async fn passkey_record_use(
         &mut self,
         vault_id: VaultId,
@@ -292,7 +301,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         payloads: &[SecretString],
     ) -> Result<MigrationPlan> {
         let mut logins = Vec::new();
-        for (id, ov) in self.overviews(vault_id)? {
+        for (id, ov) in self.readable_overviews(vault_id)? {
             let OverviewBody::Login(lo) = &ov.body else {
                 continue;
             };
@@ -301,21 +310,30 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             }
             // Only a login with an `otp` is opened: its seed is compared, never shown.
             let otp = match lo.otp_kind {
-                Some(_) => match self.item(vault_id, &id)?.1.body {
-                    DetailsBody::Login(ld) => ld.otp,
+                // Unreadable details: no seed to compare; it still counts as having an `otp`.
+                Some(_) => match self.item(vault_id, &id).map(|i| i.1.body) {
+                    Ok(DetailsBody::Login(ld)) => ld.otp,
                     _ => None,
                 },
                 None => None,
             };
             let has = lo.otp_kind.is_some();
-            logins.push((id, ov.common.title.clone(), lo.urls.clone(), otp, has));
+            logins.push((
+                id,
+                ov.common.title.clone(),
+                lo.urls.clone(),
+                lo.username.clone(),
+                otp,
+                has,
+            ));
         }
         let views: Vec<OtpVaultLogin<'_>> = logins
             .iter()
-            .map(|(id, title, urls, otp, _)| OtpVaultLogin {
+            .map(|(id, title, urls, username, otp, _)| OtpVaultLogin {
                 id: *id,
                 title,
                 urls,
+                username: username.as_deref(),
                 otp: otp.as_ref(),
             })
             .collect();
@@ -325,7 +343,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             if let Some(item) = r.add_to()
                 && logins
                     .iter()
-                    .any(|(id, _, _, otp, has)| *id == item && *has && otp.is_none())
+                    .any(|(id, _, _, _, otp, has)| *id == item && *has && otp.is_none())
             {
                 r.target = crate::import::migration::MigrationTarget::Conflict {
                     item,
@@ -386,20 +404,55 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             edits.push(ItemEdit::update(base, &ov, &det)?);
         }
         while !edits.is_empty() {
-            let rest = edits.split_off(edits.len().min(super::MAX_PUTS_PER_COMMIT));
+            let n = edits.len().min(super::MAX_PUTS_PER_COMMIT);
+            let rest = edits.split_off(n);
             let chunk = core::mem::replace(&mut edits, rest);
-            applied
-                .reports
-                .push(self.commit(vault_id, chunk, vec![]).await?);
-        }
-        for (id, new) in kinds {
-            if new {
-                applied.created.push(id);
-            } else {
-                applied.updated.push(id);
+            let chunk_kinds: Vec<(ItemId, bool)> = kinds.drain(..n).collect();
+            let report = match self.commit(vault_id, chunk, vec![]).await {
+                Ok(r) => r,
+                Err(e) if applied.reports.is_empty() => return Err(e),
+                Err(e) => {
+                    applied.failed = Some(e);
+                    break;
+                }
+            };
+            // What was written, by the commit's own report (review F8).
+            for (id, new) in chunk_kinds {
+                let mut id = id;
+                let mut new = new;
+                for note in &report.notes {
+                    match note {
+                        CommitNote::Recreated { old_id, new_id } if *old_id == id => {
+                            id = *new_id;
+                            new = true;
+                        }
+                        CommitNote::ConflictCopy {
+                            item_id, copy_id, ..
+                        } if *item_id == id => {
+                            applied.conflict_copies.push(*copy_id);
+                        }
+                        _ => {}
+                    }
+                }
+                if new {
+                    applied.created.push(id);
+                } else {
+                    applied.updated.push(id);
+                }
             }
+            applied.reports.push(report);
         }
         Ok(applied)
+    }
+
+    /// A vault's overviews, skipping any record that doesn't decrypt (review F9): one bad record
+    /// doesn't hide the rest of the list.
+    fn readable_overviews(&self, vault_id: &VaultId) -> Result<Vec<(ItemId, Overview)>> {
+        let v = self.vault(vault_id)?;
+        Ok(v.records
+            .values()
+            .filter_map(|r| Some((r.item_id, super::sync::open_overview(v, r).ok()?)))
+            .collect())
     }
 
     fn touch(&self, ov: &mut Overview) {

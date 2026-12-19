@@ -44,12 +44,17 @@ pub enum QrError {
     /// Zero, over [`MAX_SIDE`] a side or over [`MAX_PIXELS`] (from the header).
     #[error("the image dimensions are out of range")]
     Dimensions,
-    /// The image decoder refused it (truncated, malformed, over its memory limit).
+    /// The image decoder refused it (truncated, malformed, over its memory limit), or the QR
+    /// detector failed on it.
     #[error("the image doesn't decode")]
     Undecodable,
     /// No QR code could be read.
     #[error("no readable QR code in the image")]
     NotFound,
+    /// More than [`MAX_FINDER_CANDIDATES`] finder-like patterns: refused before the detector
+    /// runs, which would take too long (review F1).
+    #[error("the image has too many QR-like patterns")]
+    TooManyFinders,
     /// QR codes were read, but none holds a one-time-code URI.
     #[error("the QR code is not a one-time-code QR")]
     NotOtp,
@@ -64,6 +69,7 @@ impl QrError {
             Self::Dimensions => "qr_image_dimensions",
             Self::Undecodable => "qr_image_undecodable",
             Self::NotFound => "qr_not_found",
+            Self::TooManyFinders => "qr_too_complex",
             Self::NotOtp => "qr_not_otp",
         }
     }
@@ -82,13 +88,24 @@ pub fn is_otp_payload(text: &str) -> bool {
 /// Decodes the one-time-code QR codes in a PNG or JPEG image (crypto §27): the payloads in the order
 /// found, duplicates removed. Other QR codes in the image are skipped.
 pub fn decode_otp_qr(image: &[u8]) -> Result<Vec<SecretString>, QrError> {
-    let grey = decode_grey(image)?;
-    let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(
-        grey.width as usize,
-        grey.height as usize,
-        |x, y| grey.pixels[y * grey.width as usize + x],
-    );
-    drop(grey);
+    let grey = downscale(decode_grey(image)?);
+    // Bound rqrr's work (review F1): its finder grouping is super-linear in the number of
+    // finder-like patterns, so an image with many of them is refused before it runs.
+    if finder_candidates(&grey, MAX_FINDER_CANDIDATES + 1) > MAX_FINDER_CANDIDATES {
+        return Err(QrError::TooManyFinders);
+    }
+    // rqrr 0.11 can panic on hostile input (an arithmetic overflow in its grid code, review F2):
+    // a panic is a refusal. Its message names no payload.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_rqrr(&grey)))
+        .unwrap_or(Err(QrError::Undecodable))
+}
+
+fn run_rqrr(grey: &Grey) -> Result<Vec<SecretString>, QrError> {
+    let w = grey.width as usize;
+    let mut prepared =
+        rqrr::PreparedImage::prepare_from_greyscale(w, grey.height as usize, |x, y| {
+            grey.pixels[y * w + x]
+        });
     let grids = prepared.detect_grids();
     let mut any = false;
     let mut out: Vec<SecretString> = Vec::new();
@@ -111,6 +128,144 @@ pub fn decode_otp_qr(image: &[u8]) -> Result<Vec<SecretString>, QrError> {
         (true, true) => Err(QrError::NotOtp),
         (true, false) => Err(QrError::NotFound),
     }
+}
+
+/// Longest side handed to the QR detector; larger images are box-downscaled first (review F1).
+pub const DETECT_MAX_SIDE: u32 = 1024;
+/// Most finder-pattern candidates an image may have (review F1; a QR has 3 per code).
+pub const MAX_FINDER_CANDIDATES: usize = 64;
+
+/// Box-downscales to at most [`DETECT_MAX_SIDE`] on the longest side.
+fn downscale(g: Grey) -> Grey {
+    let long = g.width.max(g.height);
+    if long <= DETECT_MAX_SIDE {
+        return g;
+    }
+    let f = long.div_ceil(DETECT_MAX_SIDE) as usize;
+    let (w, h) = (g.width as usize, g.height as usize);
+    let (nw, nh) = (w.div_ceil(f), h.div_ceil(f));
+    let mut px = Zeroizing::new(Vec::with_capacity(nw * nh));
+    for ny in 0..nh {
+        for nx in 0..nw {
+            let (mut sum, mut n) = (0u32, 0u32);
+            for y in ny * f..((ny + 1) * f).min(h) {
+                for x in nx * f..((nx + 1) * f).min(w) {
+                    sum += u32::from(g.pixels[y * w + x]);
+                    n += 1;
+                }
+            }
+            px.push((sum / n.max(1)) as u8);
+        }
+    }
+    Grey {
+        width: nw as u32,
+        height: nh as u32,
+        pixels: px,
+    }
+}
+
+/// Counts finder-pattern candidates on the image thresholded at its mean, stopping at `stop`: a
+/// 1:1:3:1:1 dark/light/dark/light/dark run on a row whose centre column shows the same ratio at a
+/// similar size; hits within half a pattern of each other count once. An approximation of what
+/// rqrr's detector looks at, used only as an upper bound on its work (review F1).
+fn finder_candidates(g: &Grey, stop: usize) -> usize {
+    let (w, h) = (g.width as usize, g.height as usize);
+    let sum: u64 = g.pixels.iter().map(|&p| u64::from(p)).sum();
+    let mean = (sum / (w * h).max(1) as u64) as u8;
+    let dark = |x: usize, y: usize| g.pixels[y * w + x] < mean;
+    // (centre x, centre y, size)
+    let mut cands: Vec<(usize, usize, usize)> = Vec::new();
+    let mut runs: Vec<(usize, bool)> = Vec::with_capacity(w);
+    for y in 0..h {
+        runs.clear();
+        let mut start = 0;
+        for x in 1..=w {
+            if x == w || dark(x, y) != dark(start, y) {
+                runs.push((x - start, dark(start, y)));
+                start = x;
+            }
+        }
+        let mut x0 = 0;
+        for i in 0..runs.len() {
+            if i + 5 <= runs.len() && runs[i].1 {
+                let r = &runs[i..i + 5];
+                let total: usize = r.iter().map(|r| r.0).sum();
+                let cx = x0 + r[0].0 + r[1].0 + r[2].0 / 2;
+                if total >= 7
+                    && is_finder(r, total)
+                    && let Some(cy) = vertical_finder(&dark, cx, y, h, total)
+                    && !cands.iter().any(|&(px, py, size)| {
+                        px.abs_diff(cx) <= size / 2 && py.abs_diff(cy) <= size / 2
+                    })
+                {
+                    cands.push((cx, cy, total));
+                    if cands.len() >= stop {
+                        return cands.len();
+                    }
+                }
+            }
+            x0 += runs[i].0;
+        }
+    }
+    cands.len()
+}
+
+/// The column `x` through row `y` (inside the centre dark run) shows a 1:1:3:1:1 pattern of about
+/// `size` pixels; returns its centre row.
+fn vertical_finder(
+    dark: &impl Fn(usize, usize) -> bool,
+    x: usize,
+    y: usize,
+    h: usize,
+    size: usize,
+) -> Option<usize> {
+    if !dark(x, y) {
+        return None;
+    }
+    let limit = size * 2;
+    // Runs upwards: centre (partial), light, dark; downwards likewise.
+    let walk = |up: bool| -> Option<[usize; 3]> {
+        let mut out = [0usize; 3];
+        let mut yy = y as isize;
+        let mut want = true;
+        for slot in &mut out {
+            while (0..h as isize).contains(&yy) && dark(x, yy as usize) == want {
+                *slot += 1;
+                yy += if up { -1 } else { 1 };
+                if *slot > limit {
+                    return None;
+                }
+            }
+            if *slot == 0 {
+                return None;
+            }
+            want = !want;
+        }
+        Some(out)
+    };
+    let u = walk(true)?;
+    let d = walk(false)?;
+    let centre = u[0] + d[0] - 1;
+    let r = [
+        (u[2], true),
+        (u[1], false),
+        (centre, true),
+        (d[1], false),
+        (d[2], true),
+    ];
+    let total: usize = r.iter().map(|r| r.0).sum();
+    (total * 2 >= size && total <= size * 2 && is_finder(&r, total))
+        .then(|| y + d[0] - centre.div_ceil(2))
+}
+
+/// The five runs are 1:1:3:1:1 within half a module.
+fn is_finder(r: &[(usize, bool)], total: usize) -> bool {
+    let unit = total as f64 / 7.0;
+    let tol = unit / 2.0 + 0.5;
+    [1.0, 1.0, 3.0, 1.0, 1.0]
+        .iter()
+        .zip(r)
+        .all(|(m, (len, _))| (*len as f64 - m * unit).abs() <= tol * m.max(1.0))
 }
 
 /// An 8-bit grey image (0 = black), wiped on drop.
