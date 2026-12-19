@@ -154,7 +154,7 @@ From the build PRs:
   - The CLI picks no default field that is the `otp`.
   - At ≤ 760 px the viewer's code row has two lines: title over code and countdown, with Copy beside
     both.
-- **Consequence of D112, to confirm:** when a merge keeps no merged item (the remote part needs a
+- **Consequence of D112, accepted by the owner (D113):** when a merge keeps no merged item (the remote part needs a
   newer reader, or the result breaks an invariant), a passkey or HOTP seed that existed only in the
   local version is lost, because the conflict copy is stripped.
 
