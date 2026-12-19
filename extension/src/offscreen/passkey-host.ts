@@ -34,6 +34,8 @@ export interface PasskeySession {
     ancestorOrigins: string[],
     mp: Uint8Array | null,
   ): string;
+  /** AP-D3: records the last `passkeyGet`'s use (`last_used_at`, at most once per passkey per day). */
+  passkeyRecordUse(): Promise<boolean>;
   ensureFresh(): Promise<void>;
   deviceState(): Uint8Array;
 }
@@ -145,7 +147,24 @@ export function passkeyHandlers(session: () => unknown): Readonly<Record<string,
         ancestors(o["ancestors"]),
         mp(o["mp"]),
       );
+      recordUse(s);
       return { credentialJson };
     },
   };
+}
+
+/**
+ * AP-D3 (data-model §21.2): after a sign-in, `last_used_at` is written best effort. Started on a later
+ * task, so the credential's answer goes out first and isn't delayed; never awaited, and any failure
+ * (thrown or rejected, a binding without the method) is dropped: it never fails the sign-in.
+ */
+export function recordUse(s: Partial<Pick<PasskeySession, "passkeyRecordUse">>, later: (f: () => void) => void = (f) => void setTimeout(f, 0)): void {
+  later(() => {
+    try {
+      if (typeof s.passkeyRecordUse !== "function") return;
+      void s.passkeyRecordUse().catch(() => undefined);
+    } catch {
+      // best effort
+    }
+  });
 }
