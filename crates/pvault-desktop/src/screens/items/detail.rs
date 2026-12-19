@@ -14,8 +14,8 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, mouse_area, progress_bar, responsive, row, stack};
 use iced::{Alignment, Element, Length, Padding, Task};
 use pvault_native::ipc::{
-    FieldView, HistoryEntryView, ItemSummary, ItemView, RenameNoticeView, Reply, Request,
-    SecretField, kinds,
+    FieldView, HistoryEntryView, ItemSummary, ItemView, PasskeyView, RenameNoticeView, Reply,
+    Request, SecretField, kinds,
 };
 use pvault_ui::ButtonKind as UiKind;
 use pvault_ui::blocks::{self, field_row, rows_card, section, sunken_secret};
@@ -71,6 +71,8 @@ pub enum Confirm {
     RemoveAttachment(String),
     /// Remove that field correction (form-fill §10.5).
     RemoveCorrection(String),
+    /// Delete the passkey with this credential id (AP-D2: names site and user; no undo).
+    DeletePasskey(String),
 }
 
 /// A path being typed for an attachment.
@@ -101,7 +103,16 @@ pub enum Op {
     RemoveCorrection,
     /// D73: move a keyring item to another Keyring vault (copy + trash).
     KeyringMove,
+    /// Phase AP: rename a passkey (its `label`).
+    RenamePasskey,
+    /// Phase AP: delete a passkey.
+    DeletePasskey,
 }
+
+/// The passkey label field.
+pub const PASSKEY_LABEL_INPUT: &str = "item-passkey-label";
+/// The longest passkey label (data-model §21.1).
+pub const PASSKEY_LABEL_MAX: usize = 128;
 
 /// State.
 pub struct State {
@@ -139,6 +150,10 @@ pub struct State {
     previews: Vec<Vec<(String, Mark)>>,
     /// D73: the item's vault's Keyring role (`VaultSummary::keyring_role`), set by the screen.
     pub keyring_role: Option<String>,
+    /// Phase AP: the login's passkeys (metadata only), once listed.
+    pub passkeys: Option<Vec<PasskeyView>>,
+    /// The passkey being renamed: (credential id, the label typed).
+    pub renaming: Option<(String, String)>,
 }
 
 /// The matcher's preview of each URL entry of `view`, computed by the editor's `UrlEdit` (the
@@ -233,6 +248,21 @@ pub enum Msg {
     KeepName,
     /// Answer to [`Msg::KeepName`].
     KeptName(Outcome),
+    /// Phase AP: the login's passkeys (`PasskeyList`).
+    Passkeys(Outcome),
+    /// Start renaming the passkey with this credential id.
+    RenamePasskey(String),
+    /// The label typed.
+    PasskeyLabel(String),
+    /// Save the label.
+    SaveLabel,
+    /// Ask before deleting the passkey with this credential id.
+    AskDeletePasskey(String),
+}
+
+/// Lists a login's passkeys (api §22 `PasskeyList`, metadata only), for [`Msg::Passkeys`].
+pub fn load_passkeys(item: String) -> Effect<Msg> {
+    Effect::call(Request::PasskeyList { item }, Msg::Passkeys)
 }
 
 /// Asks the daemon whether `item` was renamed by another app (C3), for [`Msg::RenameNotice`].
@@ -261,6 +291,8 @@ impl State {
             menu_open: false,
             rename: None,
             keyring_role: None,
+            passkeys: None,
+            renaming: None,
         }
         .with_previews()
     }
@@ -430,6 +462,8 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
             | Msg::Done(..)
             | Msg::RenameNotice(_)
             | Msg::KeptName(_)
+            | Msg::Passkeys(_)
+            | Msg::PasskeyLabel(_)
     ) {
         s.menu_open = false;
     }
@@ -451,6 +485,71 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                 Err(e) => s.error = Some(e.text()),
             }
             return Effect::None;
+        }
+        Msg::Passkeys(o) => {
+            match o.as_deref() {
+                Ok(Reply::Passkeys(v)) => {
+                    // A rename of a passkey that is gone ends.
+                    if let Some((id, _)) = &s.renaming
+                        && !v.iter().any(|p| p.credential_id_b64 == *id)
+                    {
+                        s.renaming = None;
+                    }
+                    s.passkeys = Some(v.clone());
+                }
+                // An older daemon without the request: no section.
+                Ok(_) => s.passkeys = None,
+                Err(e) if e.code == Some(pvault_native::ipc::ErrorCode::NotImplemented) => {
+                    s.passkeys = None;
+                }
+                Err(e) => s.error = crate::screens::codes::error_text(e),
+            }
+            return Effect::None;
+        }
+        Msg::RenamePasskey(id) => {
+            let label = s
+                .passkeys
+                .iter()
+                .flatten()
+                .find(|p| p.credential_id_b64 == id)
+                .and_then(|p| p.label.clone())
+                .unwrap_or_default();
+            s.renaming = Some((id, label));
+            s.confirm = None;
+            return Effect::Focus(PASSKEY_LABEL_INPUT);
+        }
+        Msg::PasskeyLabel(t) => {
+            if let Some((_, l)) = s.renaming.as_mut() {
+                *l = t;
+            }
+            return Effect::None;
+        }
+        Msg::SaveLabel if s.busy.is_none() => {
+            let Some((credential_id, label)) = s.renaming.clone() else {
+                return Effect::None;
+            };
+            let label = label.trim().to_owned();
+            if label.chars().count() > PASSKEY_LABEL_MAX {
+                s.error = Some(format!(
+                    "The name is too long ({PASSKEY_LABEL_MAX} characters at most)."
+                ));
+                return Effect::None;
+            }
+            s.error = None;
+            s.busy = Some(Op::RenamePasskey);
+            return Effect::call(
+                Request::PasskeyRename {
+                    item,
+                    credential_id,
+                    label,
+                },
+                |o| Msg::Done(Op::RenamePasskey, o),
+            );
+        }
+        Msg::SaveLabel => {}
+        Msg::AskDeletePasskey(id) => {
+            s.renaming = None;
+            s.confirm = Some(Confirm::DeletePasskey(id));
         }
         Msg::Reveal(f) => {
             return Effect::call(
@@ -574,12 +673,24 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                     Msg::Done(Op::RemoveCorrection, o)
                 });
             }
+            // The daemon asks for the D66 user verification before the write (AP-D2).
+            Some(Confirm::DeletePasskey(credential_id)) => {
+                s.busy = Some(Op::DeletePasskey);
+                return Effect::call(
+                    Request::PasskeyDelete {
+                        item,
+                        credential_id,
+                    },
+                    |o| Msg::Done(Op::DeletePasskey, o),
+                );
+            }
             None => {}
         },
         Msg::Confirm => {}
         Msg::Cancel => {
             s.confirm = None;
             s.path_ask = None;
+            s.renaming = None;
         }
         Msg::ToggleHistory => {
             s.history_open = !s.history_open;
@@ -736,6 +847,16 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                             .into(),
                     );
                 }
+                Ok(_) if matches!(op, Op::RenamePasskey | Op::DeletePasskey) => {
+                    s.error = None;
+                    s.renaming = None;
+                    let t = if op == Op::RenamePasskey {
+                        "Passkey renamed."
+                    } else {
+                        "Passkey deleted. Remove it on the site too."
+                    };
+                    return Effect::Notify(Toast::safe(t)).and(load_passkeys(item));
+                }
                 Ok(_) => {
                     s.error = None;
                     let t = match op {
@@ -747,8 +868,12 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                         Op::RemoveAttachment => "Attachment removed.",
                         Op::RemoveCorrection => "Fixed field removed.",
                         Op::KeyringMove => "Moved. The old copy is in the trash.",
+                        Op::RenamePasskey | Op::DeletePasskey => "Saved.",
                     };
                     return Effect::Notify(Toast::safe(t));
+                }
+                Err(e) if matches!(op, Op::RenamePasskey | Op::DeletePasskey) => {
+                    s.error = crate::screens::codes::error_text(&e);
                 }
                 Err(e) => s.error = err_text(&e),
             }
@@ -1262,6 +1387,11 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
         c = c.push(v);
     }
 
+    // Phase AP: passkeys (logins).
+    if let Some(v) = passkeys_view(s, busy) {
+        c = c.push(v);
+    }
+
     // Attachments.
     c = c.push(attachments_view(s, busy));
 
@@ -1299,6 +1429,9 @@ pub fn overlay<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
     let Some(cf) = &s.confirm else {
         return page;
     };
+    if let Confirm::DeletePasskey(id) = cf {
+        return delete_passkey_dialog(s, id, page);
+    }
     let (heading, body, go) = match cf {
         Confirm::DeleteForever => (
             "Delete this item for good?",
@@ -1315,6 +1448,7 @@ pub fn overlay<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
             "The browser decides that field by itself again, on every device.",
             "Remove",
         ),
+        Confirm::DeletePasskey(_) => return page,
     };
     blocks::confirm(
         page,
@@ -1746,6 +1880,160 @@ fn upload_bar<'a, M: 'a>(frac: f32) -> Element<'a, M> {
         .into()
 }
 
+// --- passkeys (Phase AP-2, D111) -----------------------------------------------------------------
+
+/// The UTC day of `ms` (`2026-12-18`), "—" for none.
+pub fn day(ms: Option<u64>) -> String {
+    match ms.and_then(|m| i64::try_from(m).ok()) {
+        Some(m) => fmt_time(m).chars().take(10).collect(),
+        None => "never".into(),
+    }
+}
+
+/// The passkey's site and user, cleaned for display (relying-party text is untrusted).
+pub fn passkey_names(p: &PasskeyView) -> (String, String) {
+    use pvault_native::ipc::text::clean;
+    let user = p
+        .user_display_name
+        .as_deref()
+        .filter(|d| !d.trim().is_empty() && *d != p.user_name)
+        .map_or_else(
+            || clean(&p.user_name),
+            |d| format!("{} ({})", clean(&p.user_name), clean(d)),
+        );
+    (clean(&p.rp_id), user)
+}
+
+/// The login's passkeys: site, user name, label, created, last used day; Rename (the label only,
+/// AP-D8) and Delete (asks first, AP-D2). `None` without passkeys.
+fn passkeys_view(s: &State, busy: bool) -> Option<Element<'_, Msg>> {
+    let list = s.passkeys.as_ref().filter(|l| !l.is_empty())?;
+    let writable = !s.view.summary.trashed;
+    let mut rows = Vec::new();
+    for p in list {
+        let (site, user) = passkey_names(p);
+        let mut words = column![
+            text(ui::ellipsize(&site, 60).into_owned())
+                .size(size::BODY)
+                .font(pvault_ui::fonts::ui_medium())
+                .wrapping(Wrapping::None),
+            ui::caption(ui::ellipsize(&user, 80).into_owned()),
+        ];
+        if let Some(l) = p.label.as_deref().filter(|l| !l.is_empty()) {
+            words = words.push(
+                ui::caption(format!(
+                    "Name: {}",
+                    ui::ellipsize(&pvault_native::ipc::text::clean(l), 80)
+                ))
+                .color(color::text()),
+            );
+        }
+        words = words.push(ui::caption(format!(
+            "Created {} · last used {}",
+            day(Some(p.created_at)),
+            day(p.last_used_at)
+        )));
+        let id = &p.credential_id_b64;
+        let editing = s.renaming.as_ref().filter(|(r, _)| r == id);
+        let body: Element<'_, Msg> = if let Some((_, label)) = editing {
+            column![
+                words,
+                row![
+                    ui::input("A name for this passkey", label, pvault_ui::Field::Normal)
+                        .id(PASSKEY_LABEL_INPUT)
+                        .on_input(Msg::PasskeyLabel)
+                        .on_submit(Msg::SaveLabel)
+                        .width(Length::Fill),
+                    ghost("Save", Some("Enter"), (!busy).then_some(Msg::SaveLabel)),
+                    ghost("Cancel", None, Some(Msg::Cancel)),
+                ]
+                .spacing(space::S)
+                .align_y(Alignment::Center),
+                ui::caption(
+                    "Only your own name for it changes; the site's user name stays as it is."
+                ),
+            ]
+            .spacing(space::S)
+            .into()
+        } else {
+            row![
+                icons::icon(Icon::Passkey, 16.0, color::text_muted()),
+                container(words).width(Length::Fill).clip(true),
+                actions(vec![
+                    ghost(
+                        "Rename…",
+                        None,
+                        (!busy && writable).then(|| Msg::RenamePasskey(id.clone())),
+                    ),
+                    ghost(
+                        "Delete…",
+                        None,
+                        (!busy && writable).then(|| Msg::AskDeletePasskey(id.clone())),
+                    ),
+                ]),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        };
+        rows.push(
+            container(body)
+                .padding(Padding {
+                    top: 8.0,
+                    right: 8.0,
+                    bottom: 8.0,
+                    left: 16.0,
+                })
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+    Some(section("Passkeys", None, rows_card(rows)))
+}
+
+/// AP-D2 / TM-R65: the delete question names the site and the user; no undo; the site keeps the
+/// credential until it is removed there; the daemon asks for the user verification next.
+fn delete_passkey_dialog<'a>(s: &'a State, id: &str, page: Element<'a, Msg>) -> Element<'a, Msg> {
+    let Some(p) = s
+        .passkeys
+        .iter()
+        .flatten()
+        .find(|p| p.credential_id_b64 == id)
+    else {
+        return page;
+    };
+    let (site, user) = passkey_names(p);
+    let site_short = ui::ellipsize(&site, 60).into_owned();
+    blocks::confirm(
+        page,
+        format!("passkey · {}", ui::ellipsize(&site, 40)),
+        "Delete this passkey?",
+        vec![
+            blocks::spans(vec![
+                blocks::plain("Site: "),
+                blocks::bold(site_short.clone()),
+            ]),
+            blocks::spans(vec![
+                blocks::plain("User: "),
+                blocks::bold(ui::ellipsize(&user, 60).into_owned()),
+            ]),
+            ui::small(format!(
+                "You can't sign in to {site_short} with it any more, on any device. This can't \
+                 be undone: the key isn't kept anywhere. {site_short} still lists the passkey \
+                 until you remove it in your account there. You'll be asked to confirm it's you."
+            ))
+            .color(color::text_muted())
+            .into(),
+        ],
+        ("Cancel", Msg::Cancel),
+        (
+            "Delete passkey",
+            UiKind::Danger,
+            s.busy.is_none().then_some(Msg::Confirm),
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::view as view_fn;
@@ -1792,6 +2080,121 @@ mod tests {
             }],
             field_corrections: Vec::new(),
         }
+    }
+
+    fn passkey(id: &str, label: Option<&str>) -> PasskeyView {
+        PasskeyView {
+            credential_id_b64: id.into(),
+            rp_id: "pk.example.com".into(),
+            user_name: "alice@example.com".into(),
+            user_display_name: Some("Alice".into()),
+            label: label.map(Into::into),
+            created_at: 1_766_016_000_000,
+            last_used_at: None,
+        }
+    }
+
+    fn with_passkeys() -> State {
+        let mut s = State::new(view(false), 0);
+        update(
+            &mut s,
+            Msg::Passkeys(ok(Reply::Passkeys(vec![
+                passkey("AQ", None),
+                passkey("Ag", Some("Laptop")),
+            ]))),
+            0,
+        );
+        s
+    }
+
+    #[test]
+    fn passkeys_list_and_rename_the_label_only() {
+        let mut s = with_passkeys();
+        assert_eq!(s.passkeys.as_ref().map(Vec::len), Some(2));
+        let (site, user) = passkey_names(&s.passkeys.as_ref().unwrap()[0]);
+        assert_eq!(site, "pk.example.com");
+        assert_eq!(user, "alice@example.com (Alice)");
+        assert_eq!(day(Some(1_766_016_000_000)), "2025-12-18");
+        assert_eq!(day(None), "never");
+        // Rename starts from the current label.
+        assert!(matches!(
+            update(&mut s, Msg::RenamePasskey("Ag".into()), 0),
+            Effect::Focus(PASSKEY_LABEL_INPUT)
+        ));
+        assert_eq!(s.renaming, Some(("Ag".into(), "Laptop".into())));
+        update(&mut s, Msg::PasskeyLabel("x".repeat(129)), 0);
+        assert!(update(&mut s, Msg::SaveLabel, 0).requests().is_empty());
+        assert!(s.error.as_deref().unwrap().contains("128"));
+        update(&mut s, Msg::PasskeyLabel(" Work laptop ".into()), 0);
+        let e = update(&mut s, Msg::SaveLabel, 0);
+        let reqs = e.request_list();
+        let [
+            Request::PasskeyRename {
+                item,
+                credential_id,
+                label,
+            },
+        ] = reqs.as_slice()
+        else {
+            panic!("{reqs:?}")
+        };
+        assert_eq!(
+            (item.as_str(), credential_id.as_str(), label.as_str()),
+            ("i1", "Ag", "Work laptop")
+        );
+        let m = e
+            .answer(ok(Reply::ItemSaved {
+                item: "i1".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        let e = update(&mut s, m, 0);
+        assert_eq!(e.requests(), ["passkey_list"]);
+        assert!(s.renaming.is_none() && s.busy.is_none());
+    }
+
+    #[test]
+    fn passkey_delete_asks_first_and_reports_daemon_codes() {
+        let mut s = with_passkeys();
+        assert!(
+            update(&mut s, Msg::AskDeletePasskey("AQ".into()), 0)
+                .requests()
+                .is_empty()
+        );
+        assert_eq!(s.confirm, Some(Confirm::DeletePasskey("AQ".into())));
+        // Cancel: nothing sent.
+        update(&mut s, Msg::Cancel, 0);
+        assert!(s.confirm.is_none());
+        update(&mut s, Msg::AskDeletePasskey("AQ".into()), 0);
+        let e = update(&mut s, Msg::Confirm, 0);
+        let reqs = e.request_list();
+        assert!(matches!(
+            reqs.as_slice(),
+            [Request::PasskeyDelete { item, credential_id }] if item == "i1" && credential_id == "AQ"
+        ));
+        // The D66 verification was cancelled: no banner.
+        let m = e
+            .answer(Err(UiError::with_code(ErrorCode::Cancelled, "cancelled")))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert!(s.error.is_none() && s.busy.is_none());
+        update(&mut s, Msg::AskDeletePasskey("AQ".into()), 0);
+        let m = update(&mut s, Msg::Confirm, 0)
+            .answer(Err(UiError::with_code(
+                ErrorCode::NotFound,
+                "passkey_no_credential",
+            )))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert!(s.error.as_deref().unwrap().contains("isn't in this login"));
+        // An older daemon: no section, no error.
+        let mut s = State::new(view(false), 0);
+        update(
+            &mut s,
+            Msg::Passkeys(Err(UiError::with_code(ErrorCode::NotImplemented, "x"))),
+            0,
+        );
+        assert!(s.passkeys.is_none() && s.error.is_none());
     }
 
     fn otp_reply(code: &str, remaining: u32) -> Outcome {

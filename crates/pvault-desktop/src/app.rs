@@ -488,8 +488,8 @@ impl App {
                 if crate::kit_print::AUTO_DELETE {
                     self.note_kit_files_left(crate::kit_print::janitor::tick(self.now_ms));
                 }
-                self.screen.tick(self.now_ms);
-                let shown = self.prompts.expire(self.now_ms).map(Message::Prompt);
+                let ticked = self.screen.tick(self.now_ms).map(Message::Screen);
+                let shown = ticked.and(self.prompts.expire(self.now_ms).map(Message::Prompt));
                 // The module clears and reports back; this only stops a stale countdown.
                 if self
                     .clip
@@ -1394,6 +1394,17 @@ impl App {
                 });
             }
         }
+        // Phase AP: the all-codes list (audit C7).
+        e.push(Entry::Head("Authenticator"));
+        e.push(Entry::Row {
+            icon: Some(Route::Codes.icon()),
+            label: Route::Codes.label().into(),
+            trail: None,
+            selected: current == Route::Codes,
+            attention: false,
+            tip: None,
+            msg: Message::Nav(Route::Codes),
+        });
         // D72: Paste (paste.md §8.4).
         e.push(Entry::Head("Paste"));
         e.push(Entry::Row {

@@ -8,8 +8,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# Pure helpers only (D56 strength meter); every flow goes through the daemon.
-pvault-core.workspace = true
+# Pure helpers only (D56 strength meter; crypto §27 QR decoding, feature `qr`, which runs in this
+# process: TM-R63, audit C1); every flow goes through the daemon.
+pvault-core = { workspace = true, features = ["qr"] }
+# The clipboard image's "unchanged?" check before the clear offered after an import (TM-R64).
+sha2.workspace = true
 pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
 # The design system shared with pvault-picker (tokens, fonts, icons, widget builders).
 pvault-ui.workspace = true
@@ -35,4 +38,6 @@ pvault-win = { path = "../pvault-win" }
 
 [dev-dependencies]
 tempfile.workspace = true
+# Synthetic QR images for the decode tests (`qr_read.rs`).
+png.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "net"] }

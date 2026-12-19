@@ -4708,12 +4708,14 @@ name = "pvault-desktop"
 version = "0.0.0"
 dependencies = [
  "iced",
+ "png",
  "pvault-core",
  "pvault-native",
  "pvault-ui",
  "pvault-win",
  "qrcode",
  "rustix 1.1.6",
+ "sha2",
  "tempfile",
  "tokio",
  "tracing",

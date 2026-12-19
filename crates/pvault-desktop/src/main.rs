@@ -16,6 +16,7 @@ mod launch;
 mod open;
 mod portal;
 mod prompt;
+mod qr_read;
 mod screens;
 mod secret_input;
 mod strength;
