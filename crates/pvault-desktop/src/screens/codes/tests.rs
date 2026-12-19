@@ -594,3 +594,89 @@ fn items_changed_lists_again_and_errors_are_sentences() {
     assert!(error_text(&e).unwrap().contains("sensitive"));
     assert!(error_text(&UiError::with_code(ErrorCode::Cancelled, "x")).is_none());
 }
+
+#[test]
+fn replace_asks_for_an_unknown_login_or_one_listed_with_a_code() {
+    let st = status(SessionState::Unlocked);
+    let c = ctx(&st);
+    // "c" isn't among the loaded logins (stale): ask anyway.
+    let mut s = loaded(
+        &st,
+        vec![entry("b", "Beta", OtpKindView::Totp, Some("123456"))],
+    );
+    update(&mut s, Msg::OpenAdd, &c);
+    update(&mut s, Msg::Uri(SecretInput::new(URI.into())), &c);
+    update(&mut s, Msg::Target(Target::Existing("c".into())), &c);
+    assert!(update(&mut s, Msg::Save, &c).requests().is_empty());
+    assert!(matches!(&s.panel, Panel::Add(a) if a.confirm_replace));
+    // Beta's summary says no code, but the codes list has it: ask.
+    update(&mut s, Msg::Escape, &c);
+    update(&mut s, Msg::Target(Target::Existing("b".into())), &c);
+    assert!(update(&mut s, Msg::Save, &c).requests().is_empty());
+    assert!(matches!(&s.panel, Panel::Add(a) if a.confirm_replace));
+}
+
+#[test]
+fn a_failed_list_drops_expired_codes_and_backs_off() {
+    let st = status(SessionState::Unlocked);
+    let mut s = loaded(
+        &st,
+        vec![entry("a", "Alpha", OtpKindView::Totp, Some("123456"))],
+    );
+    let t = NOW + 13_000;
+    let e = tick(&mut s, t);
+    let later = Ctx {
+        now_ms: t,
+        ..ctx(&st)
+    };
+    update(
+        &mut s,
+        e.answer(err(ErrorCode::Network, "down")).unwrap(),
+        &later,
+    );
+    assert!(s.rows[0].code.is_none() && s.error.is_some());
+    assert!(
+        tick(&mut s, t + 1_000).requests().is_empty(),
+        "no reload every second"
+    );
+    assert_eq!(tick(&mut s, t + RETRY_MS).requests(), ["otp_list"]);
+}
+
+#[test]
+fn a_code_added_from_an_image_offers_the_same_hint() {
+    let st = status(SessionState::Unlocked);
+    let c = ctx(&st);
+    let mut s = loaded(&st, vec![]);
+    update(&mut s, Msg::PasteImage, &c);
+    let g = s.decoding.unwrap();
+    update(
+        &mut s,
+        Msg::Decoded(g, Ok(decoded(&[URI], Source::Clipboard([3; 32])))),
+        &c,
+    );
+    let Panel::Add(a) = &s.panel else { panic!() };
+    assert_eq!(a.described.as_deref(), Some("Example · alice@example.com"));
+    let e = update(&mut s, Msg::Save, &c);
+    let m = e
+        .answer(ok(Reply::ItemSaved {
+            item: "n".into(),
+            revision: 1,
+        }))
+        .unwrap();
+    update(&mut s, m, &c);
+    let Panel::Imported(i) = &s.panel else {
+        panic!()
+    };
+    assert!(i.single && i.clipboard == Some([3; 32]) && i.files.is_empty());
+    // Typed links get no hint.
+    update(&mut s, Msg::OpenAdd, &c);
+    update(&mut s, Msg::Uri(SecretInput::new(URI.into())), &c);
+    let m = update(&mut s, Msg::Save, &c)
+        .answer(ok(Reply::ItemSaved {
+            item: "n".into(),
+            revision: 2,
+        }))
+        .unwrap();
+    update(&mut s, m, &c);
+    assert!(matches!(s.panel, Panel::None));
+}
