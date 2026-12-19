@@ -343,6 +343,19 @@ canvas.tile-icon { display: block; background: transparent; }
 .manage b { font-weight: 500; }
 .manage-icon { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 
+/* ---- the codes page (AP-D4) and an item's passkeys --------------------------------------------- */
+.codes { padding: 16px; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 720px; }
+.code-rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.code-row:last-child { border-bottom: none; }
+.code-row .row-text { flex: 1 1 0; }
+.code-value { flex: none; font-family: var(--font-mono); font-size: 22px; letter-spacing: 0.02em; direction: ltr; unicode-bidi: isolate; }
+.code-value.field-masked { font-size: 16px; }
+.section-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.passkey { align-items: center; }
+.passkey .row-title, .passkey .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.passkey-icon { flex: none; width: 20px; height: 20px; stroke: var(--text-muted); }
+
 /* ---- narrow (S-Web-Phone, 390): list, or the item with "← Results" ------------------------- */
 @media (max-width: 760px) {
   .top { padding: 12px 16px; }

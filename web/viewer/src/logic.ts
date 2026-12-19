@@ -421,6 +421,8 @@ export const CLIPBOARD_CLEAR_MS = 30_000;
 export interface CopyRecord {
   readonly digest: string;
   readonly at: number;
+  /** When it is due, after `at` (ms): 30 s (D22), sooner for a TOTP code whose period ends first (TM-R62). */
+  readonly ttl?: number;
 }
 
 /**
@@ -442,7 +444,7 @@ export function clipboardStep(o: {
   readonly current: string | undefined;
 }): "forget" | "wait" | "clear" {
   if (o.current !== undefined && o.current !== o.record.digest) return "forget";
-  if (!o.ending && o.now - o.record.at < CLIPBOARD_CLEAR_MS) return "wait";
+  if (!o.ending && o.now - o.record.at < (o.record.ttl ?? CLIPBOARD_CLEAR_MS)) return "wait";
   if (!o.hasFocus) return "wait";
   return "clear";
 }

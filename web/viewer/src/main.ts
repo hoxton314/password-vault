@@ -86,6 +86,7 @@ import {
   parseNotices,
   TYPE_CODE_HERE,
 } from "./keyless.js";
+import { codeClearMs, codesHead, copiedNote, filterOtp, listStale, type OtpRow, otpSubline, parseOtpList, parsePasskeys, passkeyDates, passkeyName, passkeySubline, secondsLeft } from "./codes.js";
 import { PasteController } from "./paste.js";
 import { parseSettings } from "./paste-logic.js";
 import { allowSelfRevoke, keepalive, send } from "./transport.js";
@@ -168,6 +169,13 @@ const ICONS = {
       fill: "none",
       "stroke-width": "1.7",
       "stroke-linecap": "round",
+    }),
+  key: (): SVGSVGElement =>
+    svg("passkey-icon", "0 0 20 20", [["path", { d: "M7 12.5a4.5 4.5 0 1 1 3.9-2.25L17 16.25V18h-2.5v-1.5H13V15l-2.75-2.75A4.5 4.5 0 0 1 7 12.5ZM5.75 8.25h.01" }]], {
+      fill: "none",
+      "stroke-width": "1.6",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
     }),
   pencil: (): SVGSVGElement =>
     svg("manage-icon", "0 0 20 20", [["path", { d: "M12.75 3.75l3.5 3.5L7.5 16H4v-3.5Z" }]], {
@@ -780,6 +788,8 @@ function fingerprintBox(fp: string): HTMLElement {
 
 // ---- the signed-in viewer ------------------------------------------------------------------------
 
+type Tab = "items" | "codes" | "paste";
+
 interface Live {
   readonly session: WebSession;
   readonly absoluteExpiresAt: number;
@@ -808,8 +818,12 @@ interface Live {
   listJson: string;
   /** Item icons (data-model §17): decoded RGBA by icon key, RAM only, gone with the session. */
   icons: Map<string, Uint8Array | null>;
-  /** Which page is shown: the items, or Paste (D72, paste.md §8.7). */
-  tab: "items" | "paste";
+  /** Which page is shown: the items, the codes (AP-D4), or Paste (D72, paste.md §8.7). */
+  tab: Tab;
+  /** The codes page's search. */
+  codesQuery: string;
+  /** The codes list as last read (**secrets**: RAM only), when, and the rows shown, updated each second. */
+  codes: { rows: OtpRow[]; readAt: number; shown: { readonly row: OtpRow; readonly code: HTMLElement; readonly left: HTMLElement }[] } | null;
   /** The Paste page (its socket, list and composer live as long as the session). */
   paste: PasteController | null;
   /** The pending `vault`-nudge sync. */
@@ -874,6 +888,8 @@ async function startSession(session: WebSession): Promise<void> {
     listJson: "",
     icons: new Map(),
     tab: "items",
+    codesQuery: "",
+    codes: null,
     paste: null,
     nudgeTimer: null,
   };
@@ -948,10 +964,10 @@ function pasteHost(l: Live): ConstructorParameters<typeof PasteController>[0] {
   };
 }
 
-function dispatchTab(tab: "items" | "paste"): void {
+function dispatchTab(tab: Tab): void {
   const l = live;
   if (l === null || !alive() || l.tab === tab) return;
-  if (tab === "items") l.paste?.hidden();
+  if (l.tab === "paste") l.paste?.hidden();
   l.tab = tab;
   renderApp();
 }
@@ -985,6 +1001,7 @@ function tick(): void {
     statusEl.replaceChildren(ICONS.dot(), el("span", "status-text", statusLine(m)));
   }
   if (l.totpField !== null) renderTotp(l, l.totpField.item, l.totpField.node, l.totpField.left);
+  if (l.tab === "codes") refreshCodes(l, now);
   // A refreshed token (api §18.5): the paste socket can't re-auth, so it reconnects with the new cookie.
   l.paste?.checkToken(tokenExpiry(l));
 }
@@ -1176,8 +1193,14 @@ function renderApp(): void {
   const hadSearchFocus = focused instanceof HTMLInputElement && focused.classList.contains("search-input");
   const caret = hadSearchFocus ? focused.selectionStart : null;
   l.totpField = null;
+  l.codes = null;
   if (l.tab === "paste" && l.paste !== null) {
     renderPastePage(l);
+    return;
+  }
+  if (l.tab === "codes") {
+    renderCodesPage(l);
+    restoreSearchFocus(hadSearchFocus, caret);
     return;
   }
   const allJson = read(() => l.session.search(""));
@@ -1197,12 +1220,15 @@ function renderApp(): void {
   panes.append(listPane(l, rows, all.length), detailPane(l));
   page.append(panes);
   app.replaceChildren(page);
-  if (hadSearchFocus) {
-    const s = app.querySelector<HTMLInputElement>(".search-input");
-    if (s !== null) {
-      s.focus();
-      if (caret !== null) s.setSelectionRange(caret, caret);
-    }
+  restoreSearchFocus(hadSearchFocus, caret);
+}
+
+function restoreSearchFocus(had: boolean, caret: number | null): void {
+  if (!had) return;
+  const s = app.querySelector<HTMLInputElement>(".search-input");
+  if (s !== null) {
+    s.focus();
+    if (caret !== null) s.setSelectionRange(caret, caret);
   }
 }
 
@@ -1289,12 +1315,13 @@ function renderPastePage(l: Live): void {
   app.replaceChildren(next);
 }
 
-/** "Items" | "Paste" (paste.md §8.7: a Paste page next to the item list). */
+/** "Items" | "Codes" | "Paste" (paste.md §8.7: a Paste page next to the item list; AP-D4: the codes list). */
 function tabBar(l: Live): HTMLElement {
   const nav = el("nav", "tabs");
   nav.setAttribute("aria-label", "Pages");
   for (const [id, label] of [
     ["items", "Items"],
+    ["codes", "Codes"],
     ["paste", "Paste"],
   ] as const) {
     const b = button(label, l.tab === id ? "tab tab-on" : "tab", () => dispatchTab(id));
@@ -1485,6 +1512,10 @@ function detailPane(l: Live): HTMLElement {
   for (const f of item.fields) card.append(fieldRow(l, item, f));
   for (const u of item.urls) card.append(plainRow("Website", u, "url"));
   main.append(back, head, card);
+  if (item.type === "login") {
+    const pk = passkeySection(l, item);
+    if (pk !== null) main.append(pk);
+  }
   if (item.sensitive) main.append(el("p", "hint", "Sensitive item: copying a hidden value asks for your master password again."));
   if (item.attachmentCount > 0) {
     main.append(el("p", "hint", `${item.attachmentCount === 1 ? "1 attachment" : `${item.attachmentCount} attachments`}: open them in the desktop app.`));
@@ -1496,6 +1527,180 @@ function detailPane(l: Live): HTMLElement {
   manage.append(ICONS.pencil(), mt);
   main.append(manage);
   return main;
+}
+
+// ---- the codes list (D111, AP-D4; TM-R61, TM-R62) ------------------------------------------------
+
+/** `otpList()` read now; null (and the old list kept) while another call runs or on a malformed answer. */
+function readCodes(l: Live): OtpRow[] | null {
+  const json = read(() => l.session.otpList(), false);
+  return json === null ? null : parseOtpList(json);
+}
+
+/** The Codes page: every TOTP code, searchable, with its countdown; copy only (no HOTP, no seeds). */
+function renderCodesPage(l: Live): void {
+  const rows = readCodes(l);
+  if (rows === null) {
+    setTimeout(() => {
+      if (live === l && l.tab === "codes") renderApp();
+    }, 250);
+    return;
+  }
+  for (const i of app.querySelectorAll<HTMLInputElement>('input[type="password"]')) i.value = "";
+  const page = el("div", "viewer show-codes");
+  if (l.recovery) page.append(recoveryBanner());
+  page.append(...actionBanners(l));
+  page.append(tabBar(l));
+  const sec = el("section", "codes");
+  sec.setAttribute("aria-label", "Codes");
+  const box = el("label", "search");
+  const input = el("input", "search-input");
+  input.type = "search";
+  input.value = l.codesQuery;
+  input.placeholder = rows.length === 1 ? "Search 1 code" : `Search ${rows.length} codes`;
+  input.setAttribute("aria-label", "Search codes");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.addEventListener("input", () => {
+    if (!alive()) return;
+    l.codesQuery = input.value;
+    renderApp();
+  });
+  box.append(ICONS.search(), input);
+  const shown = filterOtp(rows, l.codesQuery);
+  const head = el("span", "list-head", codesHead(l.codesQuery, shown.length));
+  head.setAttribute("role", "status");
+  const list = el("div", "code-rows");
+  const now = Date.now();
+  l.codes = { rows, readAt: now, shown: [] };
+  for (const r of shown) list.append(codeRow(l, r, now));
+  sec.append(box, head, list);
+  if (rows.length === 0) sec.append(el("p", "hint", "No item has a time-based one-time code."));
+  sec.append(el("p", "hint", "Read-only. Add or change one-time codes in the desktop app."));
+  page.append(sec);
+  app.replaceChildren(page);
+}
+
+function codeRow(l: Live, r: OtpRow, now: number): HTMLElement {
+  const row = el("div", "code-row");
+  row.setAttribute("data-item", r.itemId);
+  const tile = el("span", `tile tile-${hueOf(r.title)}`, tileLetter(r.title));
+  tile.setAttribute("aria-hidden", "true");
+  const text = el("span", "row-text");
+  text.append(el("span", "row-title", r.title), el("span", "row-sub", otpSubline(r)));
+  const out = el("div", "field-out");
+  out.setAttribute("aria-live", "polite");
+  const code = el("span", "code-value");
+  const left = el("span", "otp-left");
+  if (r.sensitive) {
+    code.classList.add("field-masked");
+    code.textContent = MASK;
+    code.setAttribute("aria-label", "One-time code hidden");
+    left.textContent = "Sensitive";
+    row.append(tile, text, code, left, copyButton(out, () => sensitiveCode(l, r, out), true));
+  } else if (r.code === null) {
+    left.textContent = "Open it in the desktop app";
+    row.append(tile, text, left);
+  } else {
+    showCode(r, code, left, secondsLeft(r, now, now));
+    l.codes?.shown.push({ row: r, code, left });
+    row.append(tile, text, code, left, codeCopyButton(l, r, out));
+  }
+  row.append(out);
+  return row;
+}
+
+function showCode(r: OtpRow, code: HTMLElement, left: HTMLElement, s: number | null): void {
+  code.textContent = r.code === null ? "" : groupCode(r.code);
+  const n = Math.max(0, s ?? 0);
+  left.textContent = `${n} s`;
+  left.setAttribute("aria-label", `changes in ${n} seconds`);
+}
+
+/** Copies a listed code (the list is read again first if it ran out), cleared at its period end (TM-R62). */
+function codeCopyButton(l: Live, r: OtpRow, out: HTMLElement): HTMLButtonElement {
+  return button("Copy", "btn-copy", () => {
+    if (!alive() || l.codes === null) return;
+    refreshCodes(l, Date.now());
+    const c = l.codes;
+    if (c === null) return;
+    const cur = c.rows.find((x) => x.vaultId === r.vaultId && x.itemId === r.itemId);
+    const s = cur === undefined ? null : secondsLeft(cur, c.readAt, Date.now());
+    if (cur === undefined || cur.code === null || s === null || s <= 0) return;
+    void copy(out, cur.code, true, codeClearMs(s));
+  });
+}
+
+/** A D24 item's code: only after the re-auth (TM-R61: never fetched on its own), copied, not shown. */
+function sensitiveCode(l: Live, r: OtpRow, out: HTMLElement): Promise<string | null> {
+  if (!alive()) return Promise.resolve(null);
+  return askMp(l, r.vaultId, r.itemId, `otp-${r.itemId}`, `Master password to copy the code for ${r.title}`, out).then((ok) => {
+    if (!ok || !alive()) return null;
+    try {
+      const t = parseTotp(l.session.totp(r.vaultId, r.itemId));
+      if (t === null) return null;
+      // copyButton copies with the usual 30 s; the period end comes first when sooner (TM-R62).
+      void copy(out, t.code, true, codeClearMs(t.remainingS));
+      return null;
+    } catch (e) {
+      const code = codeOf(e);
+      const t = errorText(code);
+      if (t.action === "session" || t.action === "verify" || t.action === "native") sessionError(code);
+      else out.replaceChildren(message("attention", t.text));
+      return null;
+    }
+  });
+}
+
+/** Each second on the Codes page: the countdowns in place; a code that ran out reads the list again. */
+function refreshCodes(l: Live, now: number): void {
+  const c = l.codes;
+  if (c === null) return;
+  if (listStale(c.rows, c.readAt, now)) {
+    const rows = readCodes(l);
+    if (rows !== null) {
+      // A changed list (a sync added or removed one) draws the page again; else the codes in place.
+      const key = (x: readonly OtpRow[]): string => x.map((r) => `${r.vaultId}/${r.itemId}/${r.sensitive}/${r.code === null}`).join(",");
+      if (key(rows) !== key(c.rows)) {
+        renderApp();
+        return;
+      }
+      c.rows = rows;
+      c.readAt = now;
+      c.shown = c.shown.map((s) => ({ ...s, row: rows.find((r) => r.vaultId === s.row.vaultId && r.itemId === s.row.itemId) ?? s.row }));
+    }
+  }
+  for (const s of c.shown) showCode(s.row, s.code, s.left, secondsLeft(s.row, c.readAt, now));
+}
+
+// ---- passkeys (read only, AP-D4) ------------------------------------------------------------------
+
+/** A login's passkeys, read only: no add, rename or delete here (TM-R65); null when it has none. */
+function passkeySection(l: Live, item: ItemView): HTMLElement | null {
+  let list;
+  try {
+    list = parsePasskeys(l.session.passkeys(item.vaultId, item.itemId));
+  } catch (e) {
+    // `busy` (a sync runs): left out this time; a session error ends the session as elsewhere.
+    const code = codeOf(e);
+    if (code !== "busy" && errorText(code).action === "session") sessionError(code);
+    return null;
+  }
+  if (list === null || list.length === 0) return null;
+  const sec = el("section", "passkeys");
+  sec.setAttribute("aria-label", "Passkeys");
+  sec.append(el("h2", "section-title", list.length === 1 ? "1 passkey" : `${list.length} passkeys`));
+  const card = el("div", "fields");
+  for (const p of list) {
+    const row = el("div", "field passkey");
+    row.setAttribute("data-passkey", p.credentialId);
+    const text = el("span", "row-text");
+    text.append(el("span", "row-title", cleanDisplayText(passkeyName(p))), el("span", "row-sub", cleanDisplayText(passkeySubline(p))), el("span", "row-sub passkey-dates", passkeyDates(p)));
+    row.append(ICONS.key(), text);
+    card.append(row);
+  }
+  sec.append(card, el("p", "hint", "Rename or delete passkeys in the desktop app."));
+  return sec;
 }
 
 /** A row with a value the page already has (a website), copied without WASM. */
@@ -1559,11 +1764,19 @@ function getValue(l: Live, item: ItemView, f: FieldView, out: HTMLElement): Prom
   if (!alive()) return Promise.resolve(null);
   if (!f.concealed) return Promise.resolve(f.value);
   if (!item.sensitive) return Promise.resolve(copyOf(l, item, f, out));
+  return askMp(l, item.vaultId, item.itemId, f.id, `Master password to copy ${f.label.toLowerCase()}`, out).then((ok) => (ok ? copyOf(l, item, f, out) : null));
+}
+
+/**
+ * The D24 re-auth: asks for the master password in a small field under the row (this is the viewer's
+ * own page, not UI embedded in a site) and calls `reauthenticate`; true once it succeeded.
+ */
+function askMp(l: Live, vaultId: string, itemId: string, idPart: string, labelText: string, out: HTMLElement): Promise<boolean> {
   return new Promise((resolve) => {
     const form = el("form", "reauth");
     form.noValidate = true;
-    const id = `re-${f.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-    const lab = el("label", "label", `Master password to copy ${f.label.toLowerCase()}`);
+    const id = `re-${idPart.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+    const lab = el("label", "label", labelText);
     lab.htmlFor = id;
     const input = el("input", "input input-mp");
     input.id = id;
@@ -1574,7 +1787,7 @@ function getValue(l: Live, item: ItemView, f: FieldView, out: HTMLElement): Prom
     ok.type = "submit";
     const cancel = button("Cancel", "btn btn-sm", () => {
       out.replaceChildren();
-      resolve(null);
+      resolve(false);
     });
     const row = el("div", "actions");
     row.append(ok, cancel);
@@ -1590,23 +1803,23 @@ function getValue(l: Live, item: ItemView, f: FieldView, out: HTMLElement): Prom
       form.append(message("progress", "Checking…"));
       void paint().then(() => {
         try {
-          l.session.reauthenticate(item.vaultId, item.itemId, mp);
+          l.session.reauthenticate(vaultId, itemId, mp);
         } catch (e) {
           const code = codeOf(e);
           const t = errorText(code);
           if (t.action === "session") {
             void endSession("session");
-            resolve(null);
+            resolve(false);
             return;
           }
           out.replaceChildren(message("attention", code === "invalid_credentials" ? "Wrong master password." : t.text));
-          resolve(null);
+          resolve(false);
           return;
         } finally {
           mp.fill(0);
         }
         out.replaceChildren();
-        resolve(copyOf(l, item, f, out));
+        resolve(true);
       });
     });
   });
@@ -1645,7 +1858,7 @@ async function digestOf(v: string): Promise<string> {
  * Best effort: a page can't clear the clipboard without focus, and a reload or closed tab can't
  * clear it at all. The page keeps only the value's SHA-256 for those 30 s, not the value.
  */
-async function copy(out: HTMLElement, value: string, clear = true): Promise<boolean> {
+async function copy(out: HTMLElement, value: string, clear = true, ttl: number = CLIPBOARD_CLEAR_MS): Promise<boolean> {
   const l = live;
   // Never after the session started ending: its clipboard clear has run (review L5).
   if (l === null || l.ending) return false;
@@ -1671,14 +1884,14 @@ async function copy(out: HTMLElement, value: string, clear = true): Promise<bool
   const id = ++l.copyId;
   const at = Date.now();
   const digest = await digestOf(value);
-  if (id === l.copyId) l.copied = { digest, at };
-  const note = message("safe", "Copied. The clipboard is cleared after 30 seconds, when this page has focus.");
+  if (id === l.copyId) l.copied = { digest, at, ttl };
+  const note = message("safe", copiedNote(ttl));
   note.classList.add("msg-small");
   out.replaceChildren(note);
   setTimeout(() => {
     if (out.contains(note)) out.replaceChildren();
   }, 4000);
-  setTimeout(clipboardCheck, CLIPBOARD_CLEAR_MS);
+  setTimeout(clipboardCheck, ttl);
   return true;
 }
 

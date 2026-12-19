@@ -313,6 +313,45 @@ test("search, the item view of every seeded type, copy, TOTP, the sensitive re-a
   });
 });
 
+test("the Codes page: TOTP codes only, search, countdown, copy; no passkeys on a login without them", async () => {
+  await withHarness(async (h, s) => {
+    await s.addAuthenticator(h.state.credentials);
+    await open(s.page);
+    await enrol(s.page, h.state.username, h.mp);
+    const page = s.page;
+    // An item without passkeys shows no passkey section (read only, AP-D4).
+    await openItem(page, "Example");
+    assert.equal(await page.locator(".passkeys").count(), 0);
+    await page.locator('[data-testid="tab-codes"]').click();
+    await page.locator(".codes").waitFor();
+    assert.deepEqual(await page.locator(".code-row .row-title").allTextContents(), ["Example"], "only the TOTP login");
+    assert.equal(await page.locator(".codes .list-head").textContent(), "1 code");
+    const uri = (h.state as unknown as { totp_uri: string }).totp_uri;
+    const shown = ((await page.locator(".code-value").textContent()) ?? "").replace(" ", "");
+    const now = Date.now();
+    assert.ok([totpNow(uri, now), totpNow(uri, now - 30_000)].includes(shown), "the live code");
+    const left = async (): Promise<number> => Number(((await page.locator(".code-row .otp-left").textContent()) ?? "").replace(" s", ""));
+    const first = await left();
+    assert.ok(first >= 1 && first <= 30);
+    await until(async () => (await left()) !== first, "the countdown");
+    await page.evaluate(() => navigator.clipboard.writeText("-"));
+    await page.locator(".code-row .btn-copy").click();
+    await until(async () => (await clipboard(page)) !== "-", "the code's copy");
+    const c = await clipboard(page);
+    assert.ok([totpNow(uri, Date.now()), totpNow(uri, Date.now() - 30_000)].includes(c));
+    assert.match((await page.locator(".code-row .msg").textContent()) ?? "", /^Copied\. The clipboard is cleared after \d{1,2} seconds?, when this page has focus\.$/);
+    await page.fill(".search-input", "zzz");
+    await until(async () => (await page.locator(".code-row").count()) === 0, "the search");
+    assert.equal(await page.locator(".codes .list-head").textContent(), "0 results for “zzz”");
+    await page.fill(".search-input", "exa");
+    await until(async () => (await page.locator(".code-row").count()) === 1, "the search again");
+    // Back to the items: the list is there as before.
+    await page.locator('[data-testid="tab-items"]').click();
+    await page.locator(".list .row-title", { hasText: "Visa" }).waitFor();
+    assertReadOnly(s);
+  });
+});
+
 test("the clipboard is cleared after 30 s", async () => {
   await withHarness(async (h, s) => {
     await s.context.clock.install();
