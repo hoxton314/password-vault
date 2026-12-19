@@ -29,24 +29,24 @@ Licensed under the [GNU GPL v3.0 or later](LICENSE).
 
 ## Screenshots
 
-Every client follows the account's theme: **Graphite** (the default), **Signal** or **Kreatura**. You
+Every client follows the account's theme: **Graphite** (the default) or **Signal**. You
 choose it once, in the desktop app, the extension or a phone app, and the other surfaces follow.
 
 ### Browser extension: popup
 
 Real captures from the extension's Playwright suite, using a synthetic vault.
 
-| Graphite | Signal | Kreatura |
-|:---:|:---:|:---:|
-| ![Extension popup, Graphite](docs/screenshots/extension-popup-graphite.png) | ![Extension popup, Signal](docs/screenshots/extension-popup-signal.png) | ![Extension popup, Kreatura](docs/screenshots/extension-popup-kreatura.png) |
+| Graphite | Signal |
+|:---:|:---:|
+| ![Extension popup, Graphite](docs/screenshots/extension-popup-graphite.png) | ![Extension popup, Signal](docs/screenshots/extension-popup-signal.png) |
 
 ### Browser extension: in-page suggestions on a login form
 
 Real captures from a synthetic test page.
 
-| Graphite | Signal | Kreatura |
-|:---:|:---:|:---:|
-| ![In-page suggestions, Graphite](docs/screenshots/extension-inline-graphite.png) | ![In-page suggestions, Signal](docs/screenshots/extension-inline-signal.png) | ![In-page suggestions, Kreatura](docs/screenshots/extension-inline-kreatura.png) |
+| Graphite | Signal |
+|:---:|:---:|
+| ![In-page suggestions, Graphite](docs/screenshots/extension-inline-graphite.png) | ![In-page suggestions, Signal](docs/screenshots/extension-inline-signal.png) |
 
 ### Web viewer
 
@@ -57,11 +57,9 @@ Real captures of the read-only web viewer, signed in to a synthetic account.
 ![Web viewer, Graphite](docs/screenshots/viewer-list-graphite.png)
 
 <details>
-<summary><b>Signal</b> and <b>Kreatura</b></summary>
+<summary><b>Signal</b></summary>
 
 ![Web viewer, Signal](docs/screenshots/viewer-list-signal.png)
-
-![Web viewer, Kreatura](docs/screenshots/viewer-list-kreatura.png)
 
 </details>
 
@@ -69,9 +67,9 @@ Real captures of the read-only web viewer, signed in to a synthetic account.
 
 The page where a phone app hands the security-key step over to the browser. Real captures:
 
-| Graphite | Signal | Kreatura |
-|:---:|:---:|:---:|
-| ![Ceremony page, Graphite](docs/screenshots/ceremony-graphite.png) | ![Ceremony page, Signal](docs/screenshots/ceremony-signal.png) | ![Ceremony page, Kreatura](docs/screenshots/ceremony-kreatura.png) |
+| Graphite | Signal |
+|:---:|:---:|
+| ![Ceremony page, Graphite](docs/screenshots/ceremony-graphite.png) | ![Ceremony page, Signal](docs/screenshots/ceremony-signal.png) |
 
 ### Desktop, iPhone and Android (design mockups)
 
@@ -81,22 +79,22 @@ The page where a phone app hands the security-key step over to the browser. Real
 
 **Desktop app: items**
 
-| Graphite | Signal | Kreatura |
-|:---:|:---:|:---:|
-| ![Desktop items mockup, Graphite](docs/screenshots/mock-desktop-items-graphite.png) | ![Desktop items mockup, Signal](docs/screenshots/mock-desktop-items-signal.png) | ![Desktop items mockup, Kreatura](docs/screenshots/mock-desktop-items-kreatura.png) |
+| Graphite | Signal |
+|:---:|:---:|
+| ![Desktop items mockup, Graphite](docs/screenshots/mock-desktop-items-graphite.png) | ![Desktop items mockup, Signal](docs/screenshots/mock-desktop-items-signal.png) |
 
 **Desktop: quick picker, which types into the focused window**
 
-| Graphite | Signal | Kreatura |
-|:---:|:---:|:---:|
-| ![Quick picker mockup, Graphite](docs/screenshots/mock-desktop-picker-graphite.png) | ![Quick picker mockup, Signal](docs/screenshots/mock-desktop-picker-signal.png) | ![Quick picker mockup, Kreatura](docs/screenshots/mock-desktop-picker-kreatura.png) |
+| Graphite | Signal |
+|:---:|:---:|
+| ![Quick picker mockup, Graphite](docs/screenshots/mock-desktop-picker-graphite.png) | ![Quick picker mockup, Signal](docs/screenshots/mock-desktop-picker-signal.png) |
 
 **iPhone and Android**
 
-| | Graphite | Signal | Kreatura |
-|---|:---:|:---:|:---:|
-| iPhone | ![iPhone mockup, Graphite](docs/screenshots/mock-iphone-graphite.png) | ![iPhone mockup, Signal](docs/screenshots/mock-iphone-signal.png) | ![iPhone mockup, Kreatura](docs/screenshots/mock-iphone-kreatura.png) |
-| Android | ![Android mockup, Graphite](docs/screenshots/mock-android-graphite.png) | ![Android mockup, Signal](docs/screenshots/mock-android-signal.png) | ![Android mockup, Kreatura](docs/screenshots/mock-android-kreatura.png) |
+| | Graphite | Signal |
+|---|:---:|:---:|
+| iPhone | ![iPhone mockup, Graphite](docs/screenshots/mock-iphone-graphite.png) | ![iPhone mockup, Signal](docs/screenshots/mock-iphone-signal.png) |
+| Android | ![Android mockup, Graphite](docs/screenshots/mock-android-graphite.png) | ![Android mockup, Signal](docs/screenshots/mock-android-signal.png) |
 
 ## Features
 
@@ -162,7 +160,7 @@ The page where a phone app hands the security-key step over to the browser. Real
 - **Recovery kit:** a printable random recovery key, as text and QR. Recovery has a 24-hour waiting
   period that any enrolled device can cancel.
 
-**Themes:** Graphite, Signal and Kreatura, stored on the account and followed by every client.
+**Themes:** Graphite and Signal, stored on the account and followed by every client.
 
 There is deliberately **no offline mode**. Secrets live only in memory while the vault is unlocked, and
 unlocking needs the server.
@@ -269,7 +267,7 @@ flowchart LR
 | `crates/pvault-cli` | The `pvault` command-line client (talks to the daemon) |
 | `crates/pvault-daemon` | Linux session daemon: Secret Service, SSH agent, tray, fill, native messaging, Paste |
 | `crates/pvault-desktop` | Desktop app window (iced) |
-| `crates/pvault-ui` | Shared iced design system: tokens, fonts, the three themes |
+| `crates/pvault-ui` | Shared iced design system: tokens, fonts, the themes |
 | `crates/pvault-picker` | Hotkey quick picker and approval prompt windows |
 | `crates/pvault-native` | Native client plumbing: HTTPS transport, IPC, TPM, CTAP; test harnesses |
 | `crates/pvault-nm-host` | Native-messaging bridge between the extension and the daemon |
