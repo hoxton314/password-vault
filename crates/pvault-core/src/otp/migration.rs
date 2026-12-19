@@ -89,13 +89,13 @@ struct PbMigrationPayload {
     batch_id: i32,
 }
 
-impl PbMigrationPayload {
-    fn wipe(&mut self) {
-        for p in &mut self.otp_parameters {
-            p.secret.zeroize();
-            p.name.zeroize();
-            p.issuer.zeroize();
-        }
+// Every decoded entry wipes its seed (and the names) when dropped, also when the decode of the
+// payload fails halfway and prost drops what it had (review F5).
+impl Drop for PbOtpParameters {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+        self.name.zeroize();
+        self.issuer.zeroize();
     }
 }
 
@@ -152,6 +152,8 @@ pub enum EntryRefusal {
     SecretLength,
     /// A negative HOTP counter.
     BadCounter,
+    /// The same seed came earlier in this import (another scan or part); imported once.
+    DuplicateInImport,
 }
 
 impl EntryRefusal {
@@ -164,6 +166,7 @@ impl EntryRefusal {
             Self::UnknownType => "unknown_type",
             Self::SecretLength => "secret_length",
             Self::BadCounter => "bad_counter",
+            Self::DuplicateInImport => "duplicate_in_import",
         }
     }
 }
@@ -230,10 +233,8 @@ pub fn parse_migration_uri(uri: &str) -> Result<MigrationPayload, MigrationError
 
 /// Parses the protobuf `MigrationPayload` bytes (the decoded `data` parameter).
 pub fn parse_migration_payload(bytes: &[u8]) -> Result<MigrationPayload, MigrationError> {
-    let mut pb = PbMigrationPayload::decode(bytes).map_err(|_| MigrationError::BadPayload)?;
-    let out = map_payload(&pb);
-    pb.wipe();
-    out
+    let pb = PbMigrationPayload::decode(bytes).map_err(|_| MigrationError::BadPayload)?;
+    map_payload(&pb)
 }
 
 fn map_payload(pb: &PbMigrationPayload) -> Result<MigrationPayload, MigrationError> {

@@ -11,7 +11,12 @@
 //!   `attempt_count` → base + both increments (input 3); the mirror fields are recomputed from the
 //!   merged details;
 //! - a passkey (`passkeys` / `passkey_secrets` element) deleted on one side and changed on the other
-//!   (label, `last_used_at`): **the delete wins** on both lists (api §22, data-model §21.3);
+//!   (label, `last_used_at`): **the delete wins** on both lists (api §22, data-model §21.3). This
+//!   needs the common base: without one (`base = None`) a side that still has the passkey can't be
+//!   told from one that added it, so a deleted passkey can come back (review F7a);
+//! - a passkey `label` changed differently on both sides: the newer side's label, no conflict copy
+//!   (D111 follow-up, owner 2026-12-19). "Newer" is the §5.5 `updated_at` order: the side whose
+//!   overview `updated_at` is larger, the remote side on a tie;
 //! - `rotation_secret.candidate` changed on both sides → remote wins, the local candidate goes to
 //!   `history` as `unused_candidate` and the local rotation attempt aborts;
 //! - a login's `icon` is one field that never conflicts: changed on both sides → the remote one;
@@ -187,6 +192,8 @@ pub fn merge_item(
     }
     let mut cx = Cx::default();
     let trees = Trees::read(base, local, remote)?;
+    cx.local_newer =
+        as_u64(get(&trees.local_ov, "updated_at")) > as_u64(get(&trees.remote_ov, "updated_at"));
     let ov = merge_value(
         "overview",
         trees.base_ov.as_ref(),
@@ -325,6 +332,8 @@ fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 
 #[derive(Default)]
 struct Cx {
+    /// The local overview's `updated_at` is later than the remote one's (last-writer-wins fields).
+    local_newer: bool,
     conflicts: Vec<String>,
     rotation_aborted: bool,
 }
@@ -404,6 +413,10 @@ fn merge_value(
                 .max(as_u64(r))
                 .map(|n| Value::Integer(n.into()))
                 .or_else(|| r.cloned());
+        }
+        // A label holds no secret: the newer side wins, never a conflict copy (owner 2026-12-19).
+        "label" if path == "overview.passkeys[].label" => {
+            return if cx.local_newer { l } else { r }.cloned();
         }
         "counter" if path.ends_with("otp.counter") => {
             return as_u64(l)
@@ -1255,21 +1268,31 @@ mod tests {
             passkey_state(&merged(&base, &r, &l)),
             vec![(1, Some("a".into()), Some(3 * 86_400_000))]
         );
-        // A rename on both sides: the "same field" row (remote wins, a conflict copy).
-        let la = with_passkeys(&[(1, Some("mine"), Some(86_400_000))]);
-        let ra = with_passkeys(&[(1, Some("theirs"), Some(86_400_000))]);
-        let MergeOutcome::Conflict { item, notes, .. } =
-            merge_item(Some(&base), &la, &ra, id(), 5_000).unwrap()
-        else {
-            panic!("conflict")
+        // A rename on both sides: the newer label, no conflict copy, the private key once.
+        let at = |p: ItemPlain, t: Ms| {
+            let (mut o, d) = p.decode().unwrap();
+            o.common.updated_at = t;
+            ItemPlain::from_parts(&o, &d).unwrap()
         };
-        assert_eq!(
-            notes.conflicting_fields,
-            vec!["overview.passkeys[].label".to_owned()]
+        let la = at(with_passkeys(&[(1, Some("mine"), Some(86_400_000))]), 4_000);
+        let ra = at(
+            with_passkeys(&[(1, Some("theirs"), Some(86_400_000))]),
+            3_000,
         );
+        for (l, r, want) in [(&la, &ra, "mine"), (&ra, &la, "mine")] {
+            let item = merged(&base, l, r);
+            assert_eq!(
+                passkey_state(&item),
+                vec![(1, Some(want.into()), Some(86_400_000))]
+            );
+            let (_, _, ld) = parts(&item);
+            assert_eq!(ld.passkey_secrets.len(), 1);
+        }
+        // Same time: the remote side.
+        let lb = at(with_passkeys(&[(1, Some("mine"), None)]), 3_000);
         assert_eq!(
-            passkey_state(&item.unwrap()),
-            vec![(1, Some("theirs".into()), Some(86_400_000))]
+            passkey_state(&merged(&base, &lb, &ra))[0].1.as_deref(),
+            Some("theirs")
         );
     }
 }

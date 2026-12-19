@@ -41,6 +41,8 @@ pub struct OtpVaultLogin<'a> {
     pub title: &'a str,
     /// Its URL entries.
     pub urls: &'a [UrlEntry],
+    /// Its username (matched against the entry's account name).
+    pub username: Option<&'a str>,
     /// Its `otp`, if it has one (compared with the incoming seed, never shown).
     pub otp: Option<&'a Otp>,
 }
@@ -286,6 +288,23 @@ pub fn build_migration_plan(
                     reason,
                 }),
                 Ok(otp) => {
+                    // The same seed earlier in this import (another scan, another part): once.
+                    if plan.rows.iter().any(|r| {
+                        bool::from(
+                            r.otp
+                                .secret
+                                .expose_secret()
+                                .ct_eq(otp.secret.expose_secret()),
+                        )
+                    }) {
+                        plan.refused.push(MigrationRefused {
+                            source: (pi, e.index),
+                            issuer: e.issuer,
+                            account: e.account,
+                            reason: EntryRefusal::DuplicateInImport,
+                        });
+                        continue;
+                    }
                     let target = target_for(&otp, e.issuer.as_deref(), &e.account, vault, &taken);
                     if let MigrationTarget::AddTo { item } = target {
                         taken.push(item);
@@ -320,31 +339,46 @@ fn target_for(
     vault: &[OtpVaultLogin<'_>],
     taken: &[ItemId],
 ) -> MigrationTarget {
-    let title = new_title(issuer, account);
-    let Some(issuer) = issuer else {
-        return MigrationTarget::NewLogin { title };
-    };
-    let matching: Vec<&OtpVaultLogin<'_>> =
-        vault.iter().filter(|l| issuer_matches(l, issuer)).collect();
-    // The same seed already in a matching login: nothing to import.
-    if let Some(l) = matching
+    // The same seed already in any login of the vault: nothing to import (review F4).
+    if let Some(l) = vault
         .iter()
         .find(|l| l.otp.is_some_and(|o| same_seed(o, otp)))
     {
         return MigrationTarget::AlreadyPresent { item: l.id };
     }
-    if let Some(l) = matching
+    let title = new_title(issuer, account);
+    let Some(issuer) = issuer else {
+        return MigrationTarget::NewLogin { title };
+    };
+    let fold = |s: &str| s.trim().to_lowercase();
+    let account = account.as_deref().map(fold).filter(|a| !a.is_empty());
+    let user = |l: &OtpVaultLogin<'_>| l.username.map(fold).filter(|u| !u.is_empty());
+    // Review F3: a login whose username differs from the entry's account is not this account.
+    let candidates: Vec<&OtpVaultLogin<'_>> = vault
         .iter()
-        .find(|l| l.otp.is_none() && !taken.contains(&l.id))
-    {
+        .filter(|l| issuer_matches(l, issuer))
+        .filter(|l| match (&account, user(l)) {
+            (Some(a), Some(u)) => *a == u,
+            _ => true,
+        })
+        .collect();
+    let same_user = |l: &OtpVaultLogin<'_>| account.is_some() && user(l) == account;
+    let free: Vec<&&OtpVaultLogin<'_>> = candidates
+        .iter()
+        .filter(|l| l.otp.is_none() && !taken.contains(&l.id))
+        .collect();
+    if let Some(l) = free.iter().find(|l| same_user(l)).or(free.first()) {
         return MigrationTarget::AddTo { item: l.id };
     }
-    match matching.first() {
+    let with_otp: Vec<&&OtpVaultLogin<'_>> =
+        candidates.iter().filter(|l| l.otp.is_some()).collect();
+    match with_otp.iter().find(|l| same_user(l)).or(with_otp.first()) {
         Some(l) => MigrationTarget::Conflict {
             item: l.id,
             choice: MigrationChoice::Skip,
             title,
         },
+        // Every match is taken by an earlier entry of this import: a new login (review F3).
         None => MigrationTarget::NewLogin { title },
     }
 }
@@ -389,6 +423,11 @@ mod tests {
 
     const SEED_A: &[u8] = b"AAAAAAAAAAAAAAAAAAAA";
     const SEED_B: &[u8] = b"BBBBBBBBBBBBBBBBBBBB";
+    const SEED_C: &[u8] = b"CCCCCCCCCCCCCCCCCCCC";
+    const SEED_D: &[u8] = b"DDDDDDDDDDDDDDDDDDDD";
+    const SEED_E: &[u8] = b"EEEEEEEEEEEEEEEEEEEE";
+    const SEED_F: &[u8] = b"FFFFFFFFFFFFFFFFFFFF";
+    const SEED_G: &[u8] = b"GGGGGGGGGGGGGGGGGGGG";
 
     fn id(n: u8) -> ItemId {
         ItemId::from_bytes([n; 16])
@@ -423,29 +462,32 @@ mod tests {
                 id: id(1),
                 title: "Code host",
                 urls: &gh_urls,
+                username: None,
                 otp: None,
             },
             OtpVaultLogin {
                 id: id(2),
                 title: "example",
                 urls: &[],
+                username: None,
                 otp: Some(&otp_b),
             },
             OtpVaultLogin {
                 id: id(3),
                 title: "Same",
                 urls: &[],
+                username: None,
                 otp: Some(&otp_a),
             },
         ];
         let p = payload(
             &[
-                (SEED_A, "alice@example.com", "GitHub", 1, 1, 2, 0),
-                (SEED_A, "bob", "Example", 1, 1, 2, 0),
+                (SEED_C, "alice@example.com", "GitHub", 1, 1, 2, 0),
+                (SEED_D, "bob", "Example", 1, 1, 2, 0),
                 (SEED_A, "carol", "same", 1, 1, 2, 0),
-                (SEED_A, "dave", "Nowhere", 1, 1, 2, 0),
-                (SEED_A, "eve", "Md5Co", 4, 1, 2, 0),
-                (SEED_A, "", "", 1, 1, 1, 3),
+                (SEED_E, "dave", "Nowhere", 1, 1, 2, 0),
+                (SEED_F, "eve", "Md5Co", 4, 1, 2, 0),
+                (SEED_G, "", "", 1, 1, 1, 3),
             ],
             (1, 0, 42),
         );
@@ -499,7 +541,7 @@ mod tests {
         assert_eq!(ld.otp.as_ref().unwrap().secret.expose_secret(), SEED_B);
         ld.otp = None;
         assert!(plan.rows[0].apply_to_existing(&mut lo, &mut ld));
-        assert_eq!(ld.otp.as_ref().unwrap().secret.expose_secret(), SEED_A);
+        assert_eq!(ld.otp.as_ref().unwrap().secret.expose_secret(), SEED_C);
         assert_eq!(lo.otp_kind, Some(OtpKind::Totp));
     }
 
@@ -509,6 +551,7 @@ mod tests {
             id: id(1),
             title: "Svc",
             urls: &[],
+            username: None,
             otp: None,
         }];
         let p = payload(
@@ -520,10 +563,67 @@ mod tests {
         );
         let plan = build_migration_plan(&[s(uri(&p))], &vault);
         assert_eq!(plan.rows[0].target, MigrationTarget::AddTo { item: id(1) });
-        assert!(matches!(
+        // Every match taken: a new login, not a silent skip (review F3).
+        assert_eq!(
             plan.rows[1].target,
-            MigrationTarget::Conflict { item, .. } if item == id(1)
-        ));
+            MigrationTarget::NewLogin {
+                title: "Svc".into()
+            }
+        );
+    }
+
+    #[test]
+    fn account_name_picks_the_login() {
+        // Two accounts of one service, one login (alice's): bob's seed never goes into it.
+        let vault = [OtpVaultLogin {
+            id: id(1),
+            title: "Google",
+            urls: &[],
+            username: Some("Alice@Example.com"),
+            otp: None,
+        }];
+        let p = payload(
+            &[
+                (SEED_A, "bob@example.com", "Google", 1, 1, 2, 0),
+                (SEED_B, "alice@example.com", "Google", 1, 1, 2, 0),
+            ],
+            (1, 0, 1),
+        );
+        let plan = build_migration_plan(&[s(uri(&p))], &vault);
+        assert_eq!(
+            plan.rows[0].target,
+            MigrationTarget::NewLogin {
+                title: "Google".into()
+            }
+        );
+        assert_eq!(plan.rows[1].target, MigrationTarget::AddTo { item: id(1) });
+    }
+
+    #[test]
+    fn same_seed_is_never_imported_twice() {
+        let otp_a = otp_of(SEED_A);
+        let vault = [OtpVaultLogin {
+            id: id(5),
+            title: "Elsewhere",
+            urls: &[],
+            username: None,
+            otp: Some(&otp_a),
+        }];
+        // No issuer, seed already in the vault; and one seed twice in one import.
+        let p1 = payload(
+            &[(SEED_A, "x", "", 1, 1, 2, 0), (SEED_B, "y", "", 1, 1, 2, 0)],
+            (1, 0, 1),
+        );
+        let p2 = payload(&[(SEED_B, "y again", "Other", 1, 1, 2, 0)], (1, 0, 2));
+        let plan = build_migration_plan(&[s(uri(&p1)), s(uri(&p2))], &vault);
+        assert_eq!(
+            plan.rows[0].target,
+            MigrationTarget::AlreadyPresent { item: id(5) }
+        );
+        assert_eq!(plan.rows.len(), 2);
+        assert_eq!(plan.refused.len(), 1);
+        assert_eq!(plan.refused[0].reason, EntryRefusal::DuplicateInImport);
+        assert_eq!(plan.refused[0].source, (1, 0));
     }
 
     #[test]

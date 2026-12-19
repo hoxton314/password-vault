@@ -2974,9 +2974,13 @@ rendering the recovery-kit QR stays in the clients.
   decoding: `png` (already a core dependency) and `zune-jpeg` (MIT/Apache/Zlib) for JPEG; other formats
   refused. Recovery-kit QR **rendering** stays in the clients (§7.2 unchanged).
 - Input limits before decoding: file ≤ 8 MiB, ≤ 4096 × 4096 pixels, ≤ 16 M pixels, grey-scaled in the
-  core; a decode is a pure function (bytes in, `Vec<String>` of QR payloads out, no I/O, no logging of
-  the payloads). Payloads that are not `otpauth://` or `otpauth-migration://` are refused with a code
-  (`qr_not_otp`), the text is not echoed.
+  core; a decode is a pure function (bytes in, the QR payloads out as `Vec<SecretString>`, since a
+  migration payload holds seeds; no I/O, no logging of the payloads). Payloads that are not `otpauth://`
+  or `otpauth-migration://` are refused with a code (`qr_not_otp`), the text is not echoed.
+- Bounded detector work (review F1, 2026-12-19): the grey image is box-downscaled to at most 1024 px on
+  its longest side, and an image with more than 64 finder-pattern candidates (1:1:3:1:1 runs counted
+  before `rqrr` runs) is refused with `qr_too_complex`. A panic inside `rqrr` (it has overflowing
+  arithmetic on hostile input) is caught and refused as `qr_image_undecodable`.
 - `otpauth-migration://` protobuf: **`prost`** (AP-D6) with hand-written `#[derive(prost::Message)]`
   structs for the five messages (no `protoc`, no `build.rs`), Apache-2.0.
 - Test vectors (`crates/pvault-core/tests/vectors/qr/`): synthetic seeds only. (1) QR images generated

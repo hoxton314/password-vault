@@ -2952,21 +2952,27 @@ Additions to §5.5:
 |---|---|
 | A `passkeys`/`passkey_secrets` element deleted on one side, changed (label, `last_used_at`) on the other | the delete wins on both lists |
 | `PasskeySecret.last_used_at` | `max` |
-| `PasskeyRef.label` | the "same field" row |
+| `PasskeyRef.label` changed on both sides | the newer side's label (overview `updated_at`, remote on a tie), no conflict copy (D111 follow-up, owner 2026-12-19) |
 
 Daemon IPC (`pvault-native` `ipc/proto.rs`, additive, owner connection only, never the tray
 panel except `OtpList` without HOTP):
 
-- `OtpList` → `[{item, title, issuer, label, kind, digits, period, code?, remaining?}]`: TOTP codes for
-  every non-sensitive, non-archived, non-trashed login with `otp`; HOTP and D24 items without `code`.
-- `OtpHotpNext {item}` → `Otp`: increments `counter` in an item write, then returns the code for the new
-  counter (the code is never shown for a counter that wasn't committed). Replaces the `NotImplemented`
+- `OtpList` → `[{vault, item, title, issuer, label, kind, digits, period, sensitive, code?,
+  remaining?}]`: TOTP codes for every non-sensitive, non-archived, non-trashed login with `otp`; HOTP
+  and D24 items without `code`. An item that doesn't decrypt is left out, not an error.
+- `OtpHotpNext {item}` → the code: increments the stored `counter` (the next counter to use) in an item
+  write and, once that write is committed, returns the code for the counter **before** the increment
+  (the value the write used up). After a concurrent change it steps again from the merged counter (at
+  most 3 attempts, so up to 3 counter values can be used for one code). Replaces the `NotImplemented`
   in `backend/items.rs`.
 - `OtpAdd {item?, uri}`: adds/replaces an item's `otp` from an `otpauth://` URI (the desktop decoded the
-  QR, TM-R63); replace asks for confirmation in the UI.
-- `MigrationPreview {payloads: [string]}` / `MigrationApply {plan_id, choices}`: data-model §21.4.
+  QR, TM-R63); replace asks for confirmation in the UI. Without `item` it makes a new login in a
+  required `vault`, titled issuer, else label, else "Untitled". Replies `ItemSaved`.
+- `MigrationPreview {vault, payloads: [string]}` (vault required) / `MigrationApply {plan_id, choices}`
+  (replies `ImportApplied`): data-model §21.4.
 - `PasskeyList {item}` → `[{credential_id_b64, rp_id, user_name, user_display_name?, label?, created_at,
   last_used_at?}]` (no key material); `PasskeyRename {item, credential_id, label}`;
-  `PasskeyDelete {item, credential_id}` (after the UI's confirmation and D66 verification).
+  `PasskeyDelete {item, credential_id}` (after the UI's confirmation and D66 verification). Rename and
+  delete reply `ItemSaved`. `PasskeyList` needs no re-auth (metadata only).
 
 Web viewer (WASM `WebSession`): `otpList()` (TOTP only, read-only) and `passkeys(itemId)` (list only).

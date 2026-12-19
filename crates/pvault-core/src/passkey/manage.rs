@@ -58,7 +58,9 @@ pub fn set_label(
     credential_id: &[u8],
     label: &str,
 ) -> Result<bool, PasskeyError> {
-    let label = label.trim();
+    // Control characters and line breaks are dropped (review F9): a label is one line of text.
+    let cleaned: String = label.chars().filter(|c| !c.is_control()).collect();
+    let label = cleaned.trim();
     if label.chars().count() > MAX_PASSKEY_LABEL_CHARS {
         return Err(PasskeyError::LabelTooLong);
     }
@@ -160,6 +162,8 @@ mod tests {
         assert_eq!(lo.passkeys[0].label.as_deref(), Some("Work key"));
         assert_eq!(lo.passkeys[0].user_name, "alice@example.com");
         assert_eq!(lo.passkeys[0].user_display_name.as_deref(), Some("Alice"));
+        assert_eq!(set_label(&mut lo, &[1], "Home\n key\u{7}"), Ok(true));
+        assert_eq!(lo.passkeys[0].label.as_deref(), Some("Home key"));
         assert_eq!(set_label(&mut lo, &[1], ""), Ok(true));
         assert_eq!(lo.passkeys[0].label, None);
         assert_eq!(

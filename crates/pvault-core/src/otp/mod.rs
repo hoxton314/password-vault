@@ -8,7 +8,8 @@
 //!   fields as data-model's `Otp` record.
 //! - [`parse_base32_secret`]: a seed typed or pasted by hand.
 //! - [`migration`]: `otpauth-migration://` export payloads (data-model.md §21.4).
-//! - [`OtpConfig::from_model`] / [`OtpConfig::to_model`]: between the stored `Otp` and this form;
+//! - [`OtpConfig::to_model`] (and the crate-internal `from_model`): between the stored `Otp` and
+//!   this form;
 //!   [`hotp_step`]: the HOTP counter step (audit C6).
 //!
 //! No API here returns a stored seed in a showable form other than [`OtpSecret::to_base32`] (manual
@@ -278,7 +279,7 @@ impl OtpConfig {
     /// The configuration of a stored `Otp` (data-model.md §2.4), or `None` when it can't make a code
     /// (unknown kind or algorithm, digits other than 6–8, period 0 or above [`MAX_PERIOD`], a seed of
     /// the wrong length, HOTP without a counter).
-    pub fn from_model(otp: &crate::model::Otp) -> Option<Self> {
+    pub(crate) fn from_model(otp: &crate::model::Otp) -> Option<Self> {
         use crate::model::{OtpAlg, OtpKind as Kind};
         if !otp.is_usable() {
             return None;
