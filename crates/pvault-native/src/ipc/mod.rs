@@ -56,6 +56,7 @@
 //! [`Event::PairedBrowsersChanged`] says when to ask again. A UI that can't render
 //! `PairBrowser` skips it and the pairing times out (refused).
 
+mod authenticator;
 mod client;
 mod frame;
 mod keyless;

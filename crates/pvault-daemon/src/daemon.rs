@@ -694,6 +694,10 @@ fn with_clipboard_time(reply: Reply, seconds: u32) -> Reply {
             remaining_seconds,
             clear_after_seconds: seconds,
         },
+        Reply::OtpList { entries, .. } => Reply::OtpList {
+            entries,
+            clear_after_seconds: seconds,
+        },
         r => r,
     }
 }
@@ -799,6 +803,8 @@ pub fn tray_panel_may(request: &Request) -> bool {
             | Request::CopyToClipboard { .. }
             | Request::ClearClipboard
             | Request::Otp { .. }
+            // Phase AP: the all-codes list (TOTP codes only, audit C9).
+            | Request::OtpList
             | Request::Generate { .. }
             | Request::Lock
             | Request::OpenApp
@@ -3322,6 +3328,14 @@ impl<B: Backend> Daemon<B> {
         // Phase 6: the rotation queue and health are the owner connection's (like item edits;
         // the paired extension has its own kinds through `crate::nm`).
         if request.is_rotation() && !owner {
+            return Err(not_owner());
+        }
+        // Phase AP (api.md §22): the owner connection's; the all-codes list also the tray panel's
+        // while the factor was typed this lock period (TM-R54; it carries no HOTP code, audit C9).
+        if request.is_authenticator()
+            && !owner
+            && !(panel && matches!(request, Request::OtpList) && self.factor_typed())
+        {
             return Err(not_owner());
         }
         // Audit run 1, C3: only the owner may dismiss a rename warning.

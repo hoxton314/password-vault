@@ -97,6 +97,10 @@ pub struct Vault<T: Transport> {
     /// `account_id ‖ device_id`: the HKDF info of the rename file's key.
     rename_info: Vec<u8>,
     pub(crate) imports: Mutex<HashMap<u64, (VaultId, ImportPlan)>>,
+    /// Phase AP: `otpauth-migration://` import plans waiting for `MigrationApply` (RAM only, hold
+    /// seeds; dropped on lock).
+    pub(crate) migrations:
+        Mutex<HashMap<u64, (VaultId, pvault_core::import::migration::MigrationPlan)>>,
     pub(crate) next_plan: AtomicU64,
     pub(crate) pending_kit: Mutex<Option<PendingKit>>,
     /// A user-key rotation's new kit, shown and waiting for its self-test (crypto §9).
@@ -124,6 +128,7 @@ impl<T: Transport> Drop for Vault<T> {
         lock(&self.kek).take();
         lock(&self.bases).clear();
         lock(&self.imports).clear();
+        lock(&self.migrations).clear();
         lock(&self.pending_kit).take();
         lock(&self.pending_rotation).take();
         self.rot.clear();
@@ -242,6 +247,7 @@ impl<T: Transport> Vault<T> {
             renamed: Mutex::new(notes),
             rename_info,
             imports: Mutex::new(HashMap::new()),
+            migrations: Mutex::new(HashMap::new()),
             next_plan: AtomicU64::new(1),
             pending_kit: Mutex::new(None),
             pending_rotation: Mutex::new(None),
@@ -353,6 +359,7 @@ impl<T: Transport> Vault<T> {
         self.store.set_tag_key(None);
         lock(&self.bases).clear();
         lock(&self.imports).clear();
+        lock(&self.migrations).clear();
         lock(&self.pending_kit).take();
         lock(&self.pending_rotation).take();
         lock(&self.key_ids).take();

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::SecretField;
+pub use super::authenticator::*;
 use super::keyless::{
     AccountPolicyFields, AccountPolicyView, AccountSecurityView, ActionView, ApprovalView,
     EnrolApprovalView,
@@ -1867,6 +1868,76 @@ pub enum Request {
     /// server's reply names it by its hash (D99), so the PIN then confirms approvals locally
     /// instead of the master password. **Owner connection only.** → [`Reply::AccountSecurity`].
     ConfirmApprovalPin,
+
+    // Phase AP (api.md §22, D111; additive). Owner connection only (`OtpList` also the trusted
+    // tray panel, TM-R54 / audit C9: it carries no HOTP code), vault unlocked. Codes, never seeds
+    // (AP-D1, TM-R61).
+    /// The all-codes list (audit C7): every login with an `otp` in every vault, not archived, not
+    /// trashed, sorted by title. TOTP codes now; HOTP rows and sensitive (D24) logins without a
+    /// code. → [`Reply::OtpList`].
+    OtpList,
+    /// The HOTP step (audit C6): increments the login's `counter` in an item write and returns the
+    /// code for the committed counter only (never one for a counter that wasn't written). A
+    /// sensitive login asks for the re-auth first. → [`Reply::Otp`] (`period_seconds` and
+    /// `remaining_seconds` 0).
+    OtpHotpNext {
+        /// Item id.
+        item: String,
+    },
+    /// Adds or replaces a login's `otp` from an `otpauth://` URI (typed, or decoded from a QR by the
+    /// desktop app: TM-R63, audit C1; the UI confirms a replace). Without `item`, a new login in
+    /// `vault` titled by the URI's issuer, else its label. → [`Reply::ItemSaved`].
+    OtpAdd {
+        /// The login (absent: a new login).
+        #[serde(default)]
+        item: Option<String>,
+        /// The vault of a new login (needed without `item`, ignored with it).
+        #[serde(default)]
+        vault: Option<String>,
+        /// The `otpauth://` URI (holds the seed).
+        uri: SecretField,
+    },
+    /// Plans an `otpauth-migration://` import (data-model §21.4) of the scanned payloads into
+    /// `vault` (the desktop decoded the QRs, TM-R63). Nothing is written. → [`Reply::MigrationPlan`].
+    MigrationPreview {
+        /// Target vault id.
+        vault: String,
+        /// The `otpauth-migration://offline?data=…` URIs (hold seeds).
+        payloads: Vec<SecretField>,
+    },
+    /// Writes a plan from [`Request::MigrationPreview`] with the conflict rows' choices (default:
+    /// skip). Never overwrites an existing `otp`. → [`Reply::ImportApplied`].
+    MigrationApply {
+        /// From [`Reply::MigrationPlan`].
+        plan_id: u64,
+        /// The conflict rows' choices.
+        #[serde(default)]
+        choices: Vec<MigrationRowChoice>,
+    },
+    /// A login's passkeys, metadata only (no key material). → [`Reply::Passkeys`].
+    PasskeyList {
+        /// Item id.
+        item: String,
+    },
+    /// Sets a passkey's own name (`label`, data-model §21.1; empty removes it); never the relying
+    /// party's user name. A sensitive login asks for the re-auth. → [`Reply::ItemSaved`].
+    PasskeyRename {
+        /// Item id.
+        item: String,
+        /// [`PasskeyView::credential_id_b64`].
+        credential_id: String,
+        /// The new label (≤ 128 characters).
+        label: String,
+    },
+    /// Deletes a passkey (data-model §21.3; not undoable). The UI has asked for confirmation naming
+    /// the site and user; the daemon then asks for the D66 user verification (the master password
+    /// for a sensitive login) before the write. → [`Reply::ItemSaved`].
+    PasskeyDelete {
+        /// Item id.
+        item: String,
+        /// [`PasskeyView::credential_id_b64`].
+        credential_id: String,
+    },
 }
 
 /// What a rotation does to the vault keys (crypto §9).
@@ -2294,6 +2365,14 @@ impl Request {
             Self::RecoveryConfirmKitKeyless { .. } => "recovery_confirm_kit_keyless",
             Self::EkFingerprint => "ek_fingerprint",
             Self::ConfirmApprovalPin => "confirm_approval_pin",
+            Self::OtpList => "otp_list",
+            Self::OtpHotpNext { .. } => "otp_hotp_next",
+            Self::OtpAdd { .. } => "otp_add",
+            Self::MigrationPreview { .. } => "migration_preview",
+            Self::MigrationApply { .. } => "migration_apply",
+            Self::PasskeyList { .. } => "passkey_list",
+            Self::PasskeyRename { .. } => "passkey_rename",
+            Self::PasskeyDelete { .. } => "passkey_delete",
         }
     }
 
@@ -2379,6 +2458,23 @@ impl Request {
                 | Self::ConfirmApprovalPin
         ) || self.is_rotation()
             || self.is_paste()
+            || self.is_authenticator()
+    }
+
+    /// The Phase AP requests (api.md §22): the owner connection's (and `OtpList` the trusted tray
+    /// panel's).
+    pub fn is_authenticator(&self) -> bool {
+        matches!(
+            self,
+            Self::OtpList
+                | Self::OtpHotpNext { .. }
+                | Self::OtpAdd { .. }
+                | Self::MigrationPreview { .. }
+                | Self::MigrationApply { .. }
+                | Self::PasskeyList { .. }
+                | Self::PasskeyRename { .. }
+                | Self::PasskeyDelete { .. }
+        )
     }
 
     /// The Paste requests (D72, paste.md §8.1).
@@ -2747,6 +2843,20 @@ pub enum Reply {
     /// A request that on a keyless account started a delayed action instead of applying at once
     /// (crypto §26.3): it takes effect at `not_before_ms` unless cancelled.
     ActionStarted(ActionView),
+    // Phase AP (api.md §22, additive).
+    /// [`Request::OtpList`]: codes, never seeds.
+    OtpList {
+        /// The rows.
+        entries: Vec<OtpListEntryView>,
+        /// If the client copies a code: clear the clipboard after this many seconds (the lock
+        /// policy's; the client clears at the code's period end if that comes first, TM-R62).
+        #[serde(default)]
+        clear_after_seconds: u32,
+    },
+    /// [`Request::MigrationPreview`].
+    MigrationPlan(MigrationPlanView),
+    /// [`Request::PasskeyList`].
+    Passkeys(Vec<PasskeyView>),
 }
 
 /// An item a full rotation left under its old attachment keys (crypto §24 G11): names only, never
