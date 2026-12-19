@@ -495,6 +495,12 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                     {
                         s.renaming = None;
                     }
+                    // A delete question about a passkey that is gone closes.
+                    if let Some(Confirm::DeletePasskey(id)) = &s.confirm
+                        && !v.iter().any(|p| p.credential_id_b64 == *id)
+                    {
+                        s.confirm = None;
+                    }
                     s.passkeys = Some(v.clone());
                 }
                 // An older daemon without the request: no section.
@@ -1882,7 +1888,7 @@ fn upload_bar<'a, M: 'a>(frac: f32) -> Element<'a, M> {
 
 // --- passkeys (Phase AP-2, D111) -----------------------------------------------------------------
 
-/// The UTC day of `ms` (`2026-12-18`), "—" for none.
+/// The UTC day of `ms` (`2026-12-18`), "never" for none.
 pub fn day(ms: Option<u64>) -> String {
     match ms.and_then(|m| i64::try_from(m).ok()) {
         Some(m) => fmt_time(m).chars().take(10).collect(),

@@ -13,6 +13,7 @@
 //! into a wiped buffer, decoded and dropped; the payloads travel as [`SecretInput`]s.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use pvault_core::qr::{MAX_IMAGE_BYTES, decode_otp_qr};
@@ -88,16 +89,40 @@ pub enum Input {
     Clipboard,
 }
 
-/// Reads and decodes `input` on a thread of its own; `Err` is a code (`qr_*`, `clipboard_*`,
-/// `image_unreadable`, `qr_decode_failed`, `qr_decode_timeout`).
-pub async fn read(input: Input) -> Result<Decoded, String> {
+/// Worker threads alive (an abandoned one that still hangs counts): at most one at a time, so
+/// hostile images can't pile up threads.
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// Frees the worker slot when the thread ends (also by a panic).
+struct Slot;
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        LIVE.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Runs `job` on the one worker thread with the [`DECODE_TIMEOUT`] deadline. `Err` codes:
+/// `qr_busy` (an earlier read is still running), `qr_decode_failed` (no thread, or it panicked),
+/// `qr_decode_timeout`.
+async fn on_worker<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, &'static str> + Send + 'static,
+) -> Result<T, String> {
+    if LIVE
+        .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("qr_busy".into());
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     let spawned = std::thread::Builder::new()
         .name("pvault-qr".into())
         .spawn(move || {
-            let _ = tx.send(read_blocking(&input));
+            let _slot = Slot;
+            let _ = tx.send(job());
         });
     if spawned.is_err() {
+        LIVE.store(0, Ordering::SeqCst);
         return Err("qr_decode_failed".into());
     }
     match tokio::time::timeout(DECODE_TIMEOUT, rx).await {
@@ -106,6 +131,20 @@ pub async fn read(input: Input) -> Result<Decoded, String> {
         Ok(Err(_)) => Err("qr_decode_failed".into()),
         Err(_) => Err("qr_decode_timeout".into()),
     }
+}
+
+/// Reads and decodes `input` on the worker thread; `Err` is a code (`qr_*`, `clipboard_*`,
+/// `image_unreadable`, `qr_busy`, `qr_decode_failed`, `qr_decode_timeout`).
+pub async fn read(input: Input) -> Result<Decoded, String> {
+    on_worker(move || read_blocking(&input)).await
+}
+
+/// Clears the clipboard if it still holds the image with `hash` (TM-R64), on the worker thread
+/// with the same deadline. `false` if it didn't (changed, busy, timed out).
+pub async fn clear_clipboard(hash: ImageHash) -> bool {
+    on_worker(move || Ok(clipboard::clear_image_if(&hash, MAX_IMAGE_BYTES)))
+        .await
+        .unwrap_or(false)
 }
 
 fn read_blocking(input: &Input) -> Result<Decoded, &'static str> {
@@ -164,6 +203,9 @@ pub fn error_text(code: &str) -> String {
         }
         "image_unreadable" => "That file can't be read.".into(),
         "qr_decode_timeout" => "Couldn't read this image: it took too long and was stopped.".into(),
+        "qr_busy" => "An earlier image is still being read (or got stuck). Wait a moment and try \
+                      again; if it stays stuck, restart the app."
+            .into(),
         "qr_decode_failed" => "The image couldn't be read (qr_decode_failed).".into(),
         other => format!("The image couldn't be read ({other})."),
     }
@@ -216,6 +258,7 @@ mod tests {
 
     #[test]
     fn reads_a_file_off_the_ui_thread() {
+        let _g = serial();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("code.png");
         let uri = "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example";
@@ -233,6 +276,7 @@ mod tests {
 
     #[test]
     fn refusals_are_codes() {
+        let _g = serial();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.gif");
         std::fs::write(&path, b"GIF89a synthetic").unwrap();
@@ -251,6 +295,43 @@ mod tests {
             .unwrap_err();
         assert_eq!(e, "qr_not_otp");
         assert!(!error_text("qr_not_otp").contains("example.com"));
+    }
+
+    /// The worker slot is global: these tests take turns.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[test]
+    fn one_worker_at_a_time() {
+        let _g = serial();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        rt().block_on(async move {
+            let first = tokio::spawn(on_worker(move || {
+                go_rx.recv().ok();
+                Ok(())
+            }));
+            while LIVE.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(on_worker(|| Ok(())).await.unwrap_err(), "qr_busy");
+            go_tx.send(()).unwrap();
+            first.await.unwrap().unwrap();
+        });
+        while LIVE.load(Ordering::SeqCst) != 0 {
+            std::thread::yield_now();
+        }
+        // A panicking job frees the slot too.
+        let e = rt().block_on(on_worker::<()>(|| panic!("synthetic")));
+        assert_eq!(e.unwrap_err(), "qr_decode_failed");
+        while LIVE.load(Ordering::SeqCst) != 0 {
+            std::thread::yield_now();
+        }
+        assert!(rt().block_on(on_worker(|| Ok(1))).is_ok());
     }
 
     #[test]
