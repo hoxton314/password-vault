@@ -282,8 +282,9 @@ browser route in §7.2.
 - **Lints** (editor, through a core function, warnings not errors): unescaped `.` before the first `/`
   after the scheme (`https://login.example.com/.*` also matches `login-example.com`); no literal `/`
   after the host (`https://example\.com.*` matches `example.com.evil.test`); `.*` or `[^/]*` inside the
-  authority. The live preview (design brief item 1) runs the rule against the stored sibling and
-  canary URLs and shows "will be offered on / will not be offered on".
+  authority. A regex entry has **no live preview list**: the editor only says whether the pattern is
+  valid (`validate_entry`: compiles, within the limits, matches no canary URL) and shows the lints
+  (owner, 2026-12-19). There is no test-URL field.
 - **Same behaviour everywhere.** TS, Swift and Kotlin never compile a regex for matching. They call the
   core's `match_*` functions, which run the Rust engine inside WASM or the UniFFI library. Compiled
   regexes are cached in the core per session, keyed by pattern.

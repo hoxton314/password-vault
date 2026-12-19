@@ -14,8 +14,8 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, pick_list, row, text_editor, text_input};
 use iced::{Alignment, Element, Length, Padding, Task};
 use pvault_core::matcher::{
-    Matcher, MatcherConfig, Outcome as MatchOutcome, UrlEntry, WebMode, normalise,
-    registrable_domain, validate_entry,
+    Lint, Matcher, MatcherConfig, Outcome as MatchOutcome, UrlEntry, WebMode, lint_regex,
+    normalise, registrable_domain, validate_entry,
 };
 use pvault_native::ipc::{
     AttachmentView, ErrorCode, FieldDraft, ItemDraft, ItemView, Reply, Request, SecretField,
@@ -113,6 +113,9 @@ pub struct UrlEdit {
     pub error: Option<String>,
     /// D39: the bare host of a `www.` host-mode entry not listed yet ("Also use on …").
     pub bare_sibling: Option<String>,
+    /// Regex mode: the core's lints of a valid pattern (warnings, url-matching §6). A regex entry
+    /// has no preview list: the editor only says whether the pattern is valid.
+    pub lints: Vec<Lint>,
 }
 
 /// The common notes.
@@ -418,6 +421,7 @@ impl UrlEdit {
             preview: Vec::new(),
             error: None,
             bare_sibling: None,
+            lints: Vec::new(),
         };
         u.refresh();
         u
@@ -428,6 +432,7 @@ impl UrlEdit {
         self.preview.clear();
         self.error = None;
         self.bare_sibling = None;
+        self.lints.clear();
         if self.value.trim().is_empty() || self.mode == "android_app" {
             return;
         }
@@ -437,6 +442,13 @@ impl UrlEdit {
                 "Never offered: this entry is invalid ({}).",
                 e.code().replace('_', " ")
             ));
+        }
+        if self.mode == "regex" {
+            // Validity and lints only, no preview list (url-matching §6).
+            if self.error.is_none() {
+                self.lints = lint_regex(self.value.trim());
+            }
+            return;
         }
         let Ok(n) = normalise(self.value.trim(), true) else {
             return;
@@ -1245,6 +1257,21 @@ fn url_view(i: usize, u: &UrlEdit) -> Element<'_, Msg> {
         c = c.push(ui::error_line(e.as_str()));
     } else if u.mode == "never" {
         c = c.push(ui::caption("Never offered: kept for reference only."));
+    } else if u.mode == "regex" && !u.value.trim().is_empty() {
+        c = c.push(ui::caption(
+            "Valid pattern. It is matched against the whole page address, \
+             e.g. https://accounts.example.com/signin?x=1.",
+        ));
+        for l in &u.lints {
+            c = c.push(
+                row![
+                    icons::glyph(icons::Glyph::Attention, 12.0, color::attention()),
+                    ui::small(lint_text(*l)).color(color::attention()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
     }
     if let Some(p) = blocks::url_preview(&u.preview) {
         c = c.push(p);
@@ -1260,6 +1287,22 @@ fn url_view(i: usize, u: &UrlEdit) -> Element<'_, Msg> {
         );
     }
     ui::card(c)
+}
+
+/// The editor's words for a regex lint (url-matching §6).
+fn lint_text(l: Lint) -> &'static str {
+    match l {
+        Lint::NotHttpsLiteral => {
+            "Does not start with https:// — it may also match insecure http pages."
+        }
+        Lint::UnescapedDotInHost => {
+            "An unescaped . in the host matches any character: write \\. (login.example.com also matches login-example.com)."
+        }
+        Lint::NoSlashAfterHost => {
+            "No / after the host: example\\.com.* also matches example.com.evil.test."
+        }
+        Lint::WildcardInHost => "A wildcard such as .* in the host part can match other sites.",
+    }
 }
 
 fn size_label(bytes: u64) -> String {
@@ -1901,6 +1944,32 @@ mod tests {
         for k in CREATABLE {
             assert!(!template(k).is_empty(), "{k}");
         }
+    }
+
+    #[test]
+    fn regex_entry_is_validated_without_a_preview() {
+        let ok = UrlEdit::new(
+            r"^https:\/\/([a-z0-9-]+\.)*google\.com(?::443)?(?:[\/?#].*)?$".into(),
+            "regex".into(),
+            Vec::new(),
+        );
+        assert!(ok.error.is_none());
+        assert!(ok.preview.is_empty());
+        assert!(ok.lints.contains(&Lint::WildcardInHost));
+
+        let clean = UrlEdit::new(
+            r"https://([a-z0-9-]+\.)*google\.com/.*".into(),
+            "regex".into(),
+            Vec::new(),
+        );
+        assert!(clean.error.is_none() && clean.preview.is_empty());
+
+        let bad = UrlEdit::new("https://(example\\.com/".into(), "regex".into(), Vec::new());
+        assert!(bad.error.is_some());
+        assert!(bad.lints.is_empty() && bad.preview.is_empty());
+
+        let everywhere = UrlEdit::new(".*".into(), "regex".into(), Vec::new());
+        assert!(everywhere.error.is_some());
     }
 
     #[test]
