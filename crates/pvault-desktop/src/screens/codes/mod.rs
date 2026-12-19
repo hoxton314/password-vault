@@ -39,7 +39,7 @@ use pvault_native::ipc::{
 
 use super::Ctx;
 use super::items::clear_seconds;
-use crate::clipboard::{self, ImageHash};
+use crate::clipboard::ImageHash;
 use crate::ipc::{Effect, Outcome, UiError};
 use crate::portal::{self, Chosen};
 use crate::qr_read::{self, Decoded, Input, Source};
@@ -131,8 +131,12 @@ pub struct Add {
     pub uri: SecretInput,
     /// The link came from a QR (the field shows what it names instead of the link).
     pub from_qr: bool,
-    /// Several codes were in one image: the owner picks one.
-    pub found: Vec<SecretInput>,
+    /// What the QR's link names (issuer · account), computed once when read.
+    pub described: Option<String>,
+    /// Several codes were in one image: the owner picks one (with what each names).
+    pub found: Vec<(SecretInput, String)>,
+    /// The image the code came from (the clipboard / delete-image hint after saving, TM-R64).
+    pub source: Option<Source>,
     /// Where it goes.
     pub target: Option<Target>,
     /// Asking whether to replace the login's existing code.
@@ -177,7 +181,32 @@ pub struct Imported {
     pub files: Vec<String>,
     /// The clear's result: `Some(true)` cleared, `Some(false)` held something else.
     pub cleared: Option<bool>,
+    /// One code added from an image (not an import): the hint only, no counts.
+    pub single: bool,
 }
+
+impl Imported {
+    /// The hint after `sources` were read (the last clipboard image, every file).
+    fn from_sources(sources: &[Source]) -> Self {
+        Self {
+            clipboard: sources.iter().rev().find_map(|x| match x {
+                Source::Clipboard(h) => Some(*h),
+                Source::File(_) => None,
+            }),
+            files: sources
+                .iter()
+                .filter_map(|x| match x {
+                    Source::File(p) => Some(p.clone()),
+                    Source::Clipboard(_) => None,
+                })
+                .collect(),
+            ..Self::default()
+        }
+    }
+}
+
+/// After a failed list, wait this long before asking again.
+pub const RETRY_MS: i64 = 10_000;
 
 /// What the side of the screen shows.
 #[derive(Debug, Default)]
@@ -223,6 +252,8 @@ pub struct State {
     next_decode: u64,
     /// The typed image path, when no file dialog answered.
     pub path_ask: Option<String>,
+    /// After a failed list: ask again at this time, ms.
+    pub retry_at_ms: Option<i64>,
 }
 
 impl State {
@@ -375,7 +406,9 @@ pub fn tick(s: &mut State, now_ms: i64) -> Effect<Msg> {
         .rows
         .iter()
         .any(|r| r.code.is_some() && r.expires_ms.is_some_and(|t| now_ms >= t));
-    if expired && !s.loading {
+    let retry = s.retry_at_ms.is_some_and(|t| now_ms >= t);
+    if (expired || retry) && !s.loading && s.retry_at_ms.is_none_or(|t| now_ms >= t) {
+        s.retry_at_ms = None;
         return load(s);
     }
     Effect::None
@@ -517,11 +550,22 @@ fn on_decoded(s: &mut State, d: Decoded) -> Effect<Msg> {
     let mut a = Add {
         target,
         from_qr: true,
+        source: Some(d.source),
         ..Add::default()
     };
     if single.len() > 1 {
-        a.found = single;
+        a.found = single
+            .into_iter()
+            .map(|u| {
+                let l = describe_uri(u.expose()).unwrap_or_else(|c| format!("Invalid code ({c})"));
+                (u, l)
+            })
+            .collect();
     } else if let Some(u) = single.into_iter().next() {
+        a.described = Some(
+            describe_uri(u.expose())
+                .unwrap_or_else(|code| format!("A code that doesn't parse ({code})")),
+        );
         a.uri = u;
     }
     s.panel = Panel::Add(a);
@@ -606,7 +650,17 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         .collect();
                 }
                 Ok(_) => {}
-                Err(e) => s.error = error_text(e),
+                Err(e) => {
+                    // Expired codes go (never show a stale code); ask again after a pause.
+                    for r in &mut s.rows {
+                        if r.expires_ms.is_some_and(|t| now >= t) {
+                            r.code = None;
+                            r.expires_ms = None;
+                        }
+                    }
+                    s.retry_at_ms = Some(now + RETRY_MS);
+                    s.error = error_text(e);
+                }
             }
         }
         Msg::Vaults(o) => {
@@ -733,15 +787,18 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             if let Panel::Add(a) = &mut s.panel {
                 a.uri = u;
                 a.from_qr = false;
+                a.described = None;
+                a.source = None;
                 a.found.clear();
                 a.error = None;
             }
         }
         Msg::PickFound(i) => {
             if let Panel::Add(a) = &mut s.panel
-                && let Some(u) = a.found.get(i).cloned()
+                && let Some((u, l)) = a.found.get(i).cloned()
             {
                 a.uri = u;
+                a.described = Some(l);
                 a.found.clear();
             }
         }
@@ -756,7 +813,11 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 Panel::Add(Add {
                     target: Some(Target::Existing(id)),
                     ..
-                }) => s.login(id).is_some_and(|l| l.otp_kind.is_some()),
+                // Ask unless the login is known to have no code (unknown or stale: ask anyway).
+                }) => {
+                    s.login(id).is_none_or(|l| l.otp_kind.is_some())
+                        || s.rows.iter().any(|r| r.item == *id)
+                }
                 _ => false,
             };
             let vault = s.default_vault();
@@ -804,7 +865,14 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 a.busy = false;
                 match o.as_deref() {
                     Ok(_) => {
-                        s.panel = Panel::None;
+                        // From an image: the same clipboard / delete-image hint as an import.
+                        s.panel = match a.source.take() {
+                            Some(src) => Panel::Imported(Imported {
+                                single: true,
+                                ..Imported::from_sources(&[src])
+                            }),
+                            None => Panel::None,
+                        };
                         return Effect::Notify(Toast::safe("Code added.")).and(load(s));
                     }
                     Err(e) => a.error = error_text(e),
@@ -927,26 +995,12 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         updated,
                         skipped,
                     }) => {
-                        let clipboard = m.sources.iter().rev().find_map(|x| match x {
-                            Source::Clipboard(h) => Some(*h),
-                            Source::File(_) => None,
-                        });
-                        let files = m
-                            .sources
-                            .iter()
-                            .filter_map(|x| match x {
-                                Source::File(p) => Some(p.clone()),
-                                Source::Clipboard(_) => None,
-                            })
-                            .collect();
                         // Dropping the import wipes the scanned payloads.
                         s.panel = Panel::Imported(Imported {
                             created: *created,
                             updated: *updated,
                             skipped: *skipped,
-                            clipboard,
-                            files,
-                            cleared: None,
+                            ..Imported::from_sources(&m.sources)
                         });
                         return load(s);
                     }
@@ -964,13 +1018,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 && let Some(h) = i.clipboard
             {
                 return Effect::Task(iced::Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || {
-                            clipboard::clear_image_if(&h, pvault_core::qr::MAX_IMAGE_BYTES)
-                        })
-                        .await
-                        .unwrap_or(false)
-                    },
+                    qr_read::clear_clipboard(h),
                     Msg::ClipboardCleared,
                 ));
             }

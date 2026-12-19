@@ -84,6 +84,14 @@ declare module "pvault-wasm-glue" {
     /** The account's UI theme (data-model §2.9): "graphite", "signal" or "kreatura". Read-only here. */
     theme(): string | undefined;
     totp(vaultId: string, itemId: string): string;
+    /**
+     * The codes list (api.md §22, AP-D4), **secrets**: JSON `[{vault_id, item_id, title, issuer, label,
+     * digits, period, sensitive, code, remaining_s}]`, TOTP only, sorted by title; a sensitive row has
+     * `code: null` (its code via `totp` after `reauthenticate`). Read again when `remaining_s` runs out.
+     */
+    otpList(): string;
+    /** A login's passkeys, read only: JSON `[{credential_id_b64, rp_id, user_name, user_display_name, label, created_at, last_used_at}]`. */
+    passkeys(vaultId: string, itemId: string): string;
     username(): string;
     /**
      * A login's icon (data-model §17) as straight-alpha RGBA at its stored size: 64×64 (16384 bytes),

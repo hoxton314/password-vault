@@ -15,7 +15,7 @@ use pvault_ui::{ButtonKind, Field, Tone, color, size, space};
 
 use super::{
     Add, Imported, Migration, Msg, PATH_INPUT, Panel, Row, SEARCH_INPUT, State, Target, URI_INPUT,
-    describe_uri, refused_reason,
+    refused_reason,
 };
 use crate::screens::{Ctx, parts};
 
@@ -193,10 +193,9 @@ fn add_panel<'a>(s: &'a State, a: &'a Add) -> Element<'a, Msg> {
             a.found.len()
         ))]
         .spacing(space::XS);
-        for (i, u) in a.found.iter().enumerate() {
-            let label = describe_uri(u.expose()).unwrap_or_else(|c| format!("Invalid code ({c})"));
+        for (i, (_, label)) in a.found.iter().enumerate() {
             rows = rows.push(ui::button(
-                label,
+                label.as_str(),
                 ButtonKind::Ghost,
                 ButtonSize::Small,
                 None,
@@ -206,8 +205,7 @@ fn add_panel<'a>(s: &'a State, a: &'a Add) -> Element<'a, Msg> {
         c = c.push(rows);
     } else if a.from_qr && !a.uri.is_empty() {
         // Read from a QR: what it names, never the link (it holds the seed).
-        let what = describe_uri(a.uri.expose())
-            .unwrap_or_else(|code| format!("A code that doesn't parse ({code})"));
+        let what = a.described.as_deref().unwrap_or("A one-time code");
         c = c.push(
             row![
                 ui::small("From the image:").color(color::text_muted()),
@@ -502,6 +500,22 @@ fn plan_view<'a>(p: &'a MigrationPlanView, m: &'a Migration) -> Element<'a, Msg>
 }
 
 fn imported_panel(i: &Imported) -> Element<'_, Msg> {
+    if i.single {
+        let mut c = column![ui::subtitle("Code added")].spacing(space::M);
+        if let Some(h) = hint(i) {
+            c = c.push(h);
+        }
+        c = c.push(parts::actions(
+            vec![],
+            vec![parts::button(
+                "Done",
+                ButtonKind::Primary,
+                None,
+                Some(Msg::Close),
+            )],
+        ));
+        return ui::card(c);
+    }
     let mut c = column![ui::subtitle("Imported")].spacing(space::M);
     c = c.push(parts::note(format!(
         "{} new login{}, {} code{} added to existing logins, {} skipped.",
@@ -511,48 +525,8 @@ fn imported_panel(i: &Imported) -> Element<'_, Msg> {
         if i.updated == 1 { "" } else { "s" },
         i.skipped
     )));
-    let mut lines: Vec<Element<'_, Msg>> = Vec::new();
-    if !i.files.is_empty() {
-        lines.push(
-            parts::note(
-                "Delete the image file now: it holds the secrets of these codes. This app \
-                 didn't copy it anywhere.",
-            )
-            .into(),
-        );
-        for f in &i.files {
-            lines.push(ui::mono_caption(clean(f)).into());
-        }
-    }
-    if i.clipboard.is_some() || i.cleared.is_some() {
-        lines.push(
-            parts::note(
-                "The clipboard still holds the image with the codes' secrets. Clear it \
-                 unless you put something else there.",
-            )
-            .into(),
-        );
-        let after = match i.cleared {
-            Some(true) => Some("Clipboard cleared."),
-            Some(false) => Some("Not cleared: the clipboard holds something else now."),
-            None => None,
-        };
-        let mut r = row![ui::button(
-            "Clear the clipboard",
-            ButtonKind::Secondary,
-            ButtonSize::Small,
-            None,
-            i.clipboard.map(|_| Msg::ClearClipboard),
-        )]
-        .spacing(space::M)
-        .align_y(Alignment::Center);
-        if let Some(t) = after {
-            r = r.push(ui::small(t).color(color::text_muted()));
-        }
-        lines.push(r.into());
-    }
-    if !lines.is_empty() {
-        c = c.push(parts::notice(Tone::Attention, "Remove the export", lines));
+    if let Some(h) = hint(i) {
+        c = c.push(h);
     }
     c = c.push(parts::actions(
         vec![],
@@ -726,4 +700,49 @@ fn overlay<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
         );
     }
     page
+}
+
+/// TM-R64: delete the image file(s); clear the clipboard if it still holds the image.
+fn hint(i: &Imported) -> Option<Element<'_, Msg>> {
+    let mut lines: Vec<Element<'_, Msg>> = Vec::new();
+    if !i.files.is_empty() {
+        lines.push(
+            parts::note(
+                "Delete the image file now: it holds the secret of these codes. This app \
+                 didn't copy it anywhere.",
+            )
+            .into(),
+        );
+        for f in &i.files {
+            lines.push(ui::mono_caption(clean(f)).into());
+        }
+    }
+    if i.clipboard.is_some() || i.cleared.is_some() {
+        lines.push(
+            parts::note(
+                "The clipboard still holds the image with the codes' secrets. Clear it \
+                 unless you put something else there.",
+            )
+            .into(),
+        );
+        let after = match i.cleared {
+            Some(true) => Some("Clipboard cleared."),
+            Some(false) => Some("Not cleared: the clipboard holds something else now."),
+            None => None,
+        };
+        let mut r = row![ui::button(
+            "Clear the clipboard",
+            ButtonKind::Secondary,
+            ButtonSize::Small,
+            None,
+            i.clipboard.map(|_| Msg::ClearClipboard),
+        )]
+        .spacing(space::M)
+        .align_y(Alignment::Center);
+        if let Some(t) = after {
+            r = r.push(ui::small(t).color(color::text_muted()));
+        }
+        lines.push(r.into());
+    }
+    (!lines.is_empty()).then(|| parts::notice(Tone::Attention, "Remove the image", lines))
 }
