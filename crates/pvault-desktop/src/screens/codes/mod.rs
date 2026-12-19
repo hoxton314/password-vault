@@ -183,6 +183,32 @@ pub struct Imported {
     pub cleared: Option<bool>,
     /// One code added from an image (not an import): the hint only, no counts.
     pub single: bool,
+    /// A later commit failed (`migration_partial`, api §22): the counts are what was written, the
+    /// rest wasn't; previewing the export again finishes it.
+    pub partial: bool,
+}
+
+/// The counts of a `migration_partial:` error (api §22: `created=N updated=N conflict_copies=N
+/// skipped=N; …`), conflict copies counted as new logins as in `ImportApplied`. `None` if the
+/// message isn't one.
+pub fn partial_counts(message: &str) -> Option<(u32, u32, u32)> {
+    let rest = message.strip_prefix("migration_partial:")?;
+    let head = rest.split(';').next().unwrap_or("");
+    let (mut created, mut updated, mut copies, mut skipped) = (0u32, 0u32, 0u32, 0u32);
+    for kv in head.split_whitespace() {
+        let Some((k, v)) = kv.split_once('=') else {
+            continue;
+        };
+        let n = v.parse().unwrap_or(0);
+        match k {
+            "created" => created = n,
+            "updated" => updated = n,
+            "conflict_copies" => copies = n,
+            "skipped" => skipped = n,
+            _ => {}
+        }
+    }
+    Some((created.saturating_add(copies), updated, skipped))
 }
 
 impl Imported {
@@ -430,6 +456,11 @@ pub fn error_text(e: &UiError) -> Option<String> {
         "not_a_login" => "Codes and passkeys belong to logins only.",
         "vault_choice_required" => "Choose a vault for the new login.",
         "not_writable" => "That vault is read-only for you.",
+        // Before the generic `migration_` arm: this one isn't a read error (final review M2).
+        m if m.starts_with("migration_partial") => {
+            "Some codes were imported, but the rest weren't written. Preview the export again \
+             to finish: what's already imported is skipped."
+        }
         m if m.starts_with("migration_") => {
             return Some(format!("The export couldn't be read ({m})."));
         }
@@ -1005,6 +1036,20 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         return load(s);
                     }
                     Ok(_) => {}
+                    // Part was written (final review M2): say what, and still show the hint
+                    // (clipboard, image file: the payload's seeds are now partly in the vault).
+                    Err(e) if partial_counts(&e.message).is_some() => {
+                        let (created, updated, skipped) =
+                            partial_counts(&e.message).unwrap_or_default();
+                        s.panel = Panel::Imported(Imported {
+                            created,
+                            updated,
+                            skipped,
+                            partial: true,
+                            ..Imported::from_sources(&m.sources)
+                        });
+                        return load(s);
+                    }
                     // The plan is gone after a failed apply: preview again to retry.
                     Err(e) => {
                         m.plan = None;

@@ -118,8 +118,12 @@ async fn on_worker<T: Send + 'static>(
     let spawned = std::thread::Builder::new()
         .name("pvault-qr".into())
         .spawn(move || {
-            let _slot = Slot;
-            let _ = tx.send(job());
+            let slot = Slot;
+            let r = job();
+            // Free before answering: a read right after this one must not find it taken (a
+            // panic frees it while unwinding).
+            drop(slot);
+            let _ = tx.send(r);
         });
     if spawned.is_err() {
         LIVE.store(0, Ordering::SeqCst);

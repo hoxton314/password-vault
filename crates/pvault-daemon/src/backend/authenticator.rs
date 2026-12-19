@@ -323,15 +323,16 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                 let plan = c.migration_plan(&vault_id, &payloads).map_err(ce)?;
                 let view = plan_view(&c, &vault_id, plan_id, &plan)?;
                 drop(c);
-                vault
-                    .migrations
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(plan_id, (vault_id, plan));
+                // Only the latest plan is kept (final review L4): an earlier preview's seeds go
+                // now, not at the lock.
+                let mut plans = vault.migrations.lock().unwrap_or_else(|e| e.into_inner());
+                plans.clear();
+                plans.insert(plan_id, (vault_id, plan));
                 Ok(Reply::MigrationPlan(view))
             }
             Request::MigrationApply { plan_id, choices } => {
-                self.migration_apply(vault, plan_id, &choices).await
+                self.migration_apply(vault, prompts, plan_id, &choices)
+                    .await
             }
             Request::PasskeyList { item } => {
                 let id = parse_item(&item)?;
@@ -457,15 +458,12 @@ impl<T: DaemonTransport> DaemonBackend<T> {
     async fn migration_apply(
         &self,
         vault: &Vault<T>,
+        prompts: &Prompter,
         plan_id: u64,
         choices: &[MigrationRowChoice],
     ) -> Result<Reply, IpcError> {
-        let (vault_id, plan) = {
-            let mut plans = vault.migrations.lock().unwrap_or_else(|e| e.into_inner());
-            let (_, plan) = plans
-                .get_mut(&plan_id)
-                .ok_or_else(|| bad("no such migration plan"))?;
-            // Every choice is checked first: on an error the plan stays as it was.
+        // Every choice is checked first: on an error the plan stays as it was.
+        let check = |plan: &MigrationPlan| -> Result<Vec<(usize, MigrationChoice)>, IpcError> {
             let mut set = Vec::new();
             for ch in choices {
                 let row = usize::try_from(ch.row).unwrap_or(usize::MAX);
@@ -482,12 +480,43 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                 };
                 set.push((row, c));
             }
-            for (row, c) in set {
+            Ok(set)
+        };
+        let (vault_id, targets) = {
+            let plans = vault.migrations.lock().unwrap_or_else(|e| e.into_inner());
+            let (vault_id, plan) = plans
+                .get(&plan_id)
+                .ok_or_else(|| bad("no such migration plan"))?;
+            check(plan)?;
+            let targets: Vec<ItemId> = plan.rows.iter().filter_map(|r| r.add_to()).collect();
+            (*vault_id, targets)
+        };
+        // D24 (final review L2): writing a code into a sensitive login needs the re-auth, as
+        // `OtpAdd` asks it; once for the whole import, before anything is written. Refused: the
+        // plan stays for another try.
+        let sensitive = {
+            let c = vault.client().await;
+            c.overviews(&vault_id)
+                .map_err(ce)?
+                .into_iter()
+                .find(|(id, ov)| targets.contains(id) && ov.common.sensitive)
+                .map(|(id, _)| id)
+        };
+        if let Some(id) = sensitive {
+            vault.gate(&id, prompts).await?;
+        }
+        let plan = {
+            let mut plans = vault.migrations.lock().unwrap_or_else(|e| e.into_inner());
+            let (_, plan) = plans
+                .get_mut(&plan_id)
+                .ok_or_else(|| bad("no such migration plan"))?;
+            for (row, c) in check(plan)? {
                 plan.set_choice(row, c);
             }
             plans
                 .remove(&plan_id)
                 .ok_or_else(|| bad("no such migration plan"))?
+                .1
         };
         let mut c = vault.client().await;
         let mut applied = match c.commit_migration(vault_id, &plan).await {

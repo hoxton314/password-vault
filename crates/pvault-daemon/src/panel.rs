@@ -485,6 +485,22 @@ mod tests {
                     value: SecretField::from_str_copy(PASSWORD),
                     clear_after_seconds: 0,
                 },
+                Request::OtpList => {
+                    use pvault_native::ipc::{OtpKindView, OtpListEntryView};
+                    let row = |item: &str, kind| OtpListEntryView {
+                        item: item.into(),
+                        title: item.into(),
+                        kind,
+                        ..Default::default()
+                    };
+                    Reply::OtpList {
+                        entries: vec![
+                            row("bank", OtpKindView::Hotp),
+                            row("forge", OtpKindView::Totp),
+                        ],
+                        clear_after_seconds: 0,
+                    }
+                }
                 _ => Reply::Items(vec![]),
             })
         }
@@ -633,6 +649,29 @@ mod tests {
     /// daemon's window is the owner with no PIN or MP of its own; a stray `Desktop` connection
     /// never is; a lock ends it and the next unlock (any path) gives it back; when the window
     /// leaves there is no owner.
+    /// api §22 / audit C9: the panel's all-codes list carries no HOTP rows; the owner's does.
+    #[tokio::test]
+    async fn the_panel_codes_list_has_no_hotp_rows() {
+        let (d, _) = rig();
+        let w = daemon_window(&d);
+        let p = panel(&d);
+        d.handle(&p, mp("right")).await.unwrap();
+        let items = |r: Reply| match r {
+            Reply::OtpList { entries, .. } => {
+                entries.into_iter().map(|e| e.item).collect::<Vec<_>>()
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            items(d.handle(&p, Request::OtpList).await.unwrap()),
+            ["forge"]
+        );
+        assert_eq!(
+            items(d.handle(&w, Request::OtpList).await.unwrap()),
+            ["bank", "forge"]
+        );
+    }
+
     #[tokio::test]
     async fn d67_panel_unlock_then_open_app_needs_no_pin() {
         let (d, hooks) = rig();

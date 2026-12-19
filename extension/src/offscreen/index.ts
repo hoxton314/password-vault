@@ -17,7 +17,7 @@ import { hasExactly, isObj } from "../shared/validate.js";
 import { DeviceKeys, idbStore } from "./device-key.js";
 import { HIBP_WAIT_MS, HibpPacer, withHibpWait } from "./hibp-pacer.js";
 import { loadWasm } from "./loader.js";
-import { passkeyHandlers } from "./passkey-host.js";
+import { UseRecorder, passkeyHandlers, withRecordWait } from "./passkey-host.js";
 import { makeTransport } from "./transport.js";
 import { rotationHandlers } from "./rotation-host.js";
 import { stashForHost } from "./save-stash.js";
@@ -61,6 +61,8 @@ const hibp = new HibpPacer({
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
 });
+// AP-D3: a passkey sign-in's `last_used_at` write, tracked so other calls wait for it (passkey-host.ts).
+const recorder = new UseRecorder();
 
 const host: VaultHost = new VaultHost({
   wasm: () =>
@@ -116,7 +118,8 @@ const pastes: PasteHost = new PasteHost({
   // D105 (b): the core decides what is live; nothing is without the module.
   isLive: (viaNudge, seenBefore, clientCreatedAt, unlockStartedAt, now) =>
     loaded ? loaded.pasteIsLive(viaNudge, seenBefore, clientCreatedAt, unlockStartedAt, now) : false,
-  settled: async (maxMs?: number) => (await hibp.settled(maxMs)) && (await host.iconWriteSettled(maxMs ?? HIBP_WAIT_MS)),
+  settled: async (maxMs?: number) =>
+    (await hibp.settled(maxMs)) && (await host.iconWriteSettled(maxMs ?? HIBP_WAIT_MS)) && (await recorder.settled(maxMs ?? HIBP_WAIT_MS)),
   settings: () => pasteSettings,
   setTimer: (fn, ms) => setTimeout(fn, ms),
   clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
@@ -186,7 +189,7 @@ const handlers = {
   ...stash.handlers,
   ...idStash.handlers,
   ...cardStash.handlers,
-  ...passkeyHandlers(() => host.currentSession),
+  ...passkeyHandlers(() => host.currentSession, recorder),
   ...rotationHandlers(() => host.currentSession),
   ...pastes.handlers,
 };
@@ -233,31 +236,35 @@ if (__PVAULT_DEV__) {
 // (P6E-7: never hangs on a stuck request). The lock path never waits (keys dropped at once).
 // Item icons (data-model §17): a background icon write is an async WASM call too, so the same wait
 // covers it (vault-host.ts `iconWriteSettled`).
+// The classifier (form-fill.md §2) is a free function, not the session: it never waits on HIBP.
+// Paste requests run their own (queued) WASM calls; the copy of a paired paste touches no session.
+const EXEMPT: readonly string[] = [
+  "lock",
+  "clipboardClear",
+  "paired.state",
+  "classify",
+  "fieldAnchor",
+  "identityPlan",
+  "identityCapture",
+  "identityCoverage",
+  "cardPreview",
+  "cardFill",
+  "cardCapture",
+  "copyPaste",
+  "paste.config",
+  "paste.revoke",
+];
 withHibpWait(
   handlers,
   {
     settled: async (maxMs?: number) =>
       (await hibp.settled(maxMs)) && (await host.iconWriteSettled(maxMs ?? HIBP_WAIT_MS)) && (await pastes.settledFor(maxMs ?? HIBP_WAIT_MS)),
   },
-  // The classifier (form-fill.md §2) is a free function, not the session: it never waits on HIBP.
-  // Paste requests run their own (queued) WASM calls; the copy of a paired paste touches no session.
-  [
-    "lock",
-    "clipboardClear",
-    "paired.state",
-    "classify",
-    "fieldAnchor",
-    "identityPlan",
-    "identityCapture",
-    "identityCoverage",
-    "cardPreview",
-    "cardFill",
-    "cardCapture",
-    "copyPaste",
-    "paste.config",
-    "paste.revoke",
-  ],
+  EXEMPT,
 );
+// AP-D3 (final review L1): a passkey sign-in's `last_used_at` write holds the WASM session too; sign-in
+// and fill calls wait for it longer instead of failing `busy`, the others as for an HIBP step.
+withRecordWait(handlers, recorder, EXEMPT);
 for (const [name, h] of Object.entries(handlers)) {
   handlers[name] = async (p) => {
     transport.takeIdentityFailure();

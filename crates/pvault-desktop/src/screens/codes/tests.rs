@@ -680,3 +680,82 @@ fn a_code_added_from_an_image_offers_the_same_hint() {
     update(&mut s, m, &c);
     assert!(matches!(s.panel, Panel::None));
 }
+
+/// Final review M2: a `migration_partial` answer (a later commit failed) says what was written and
+/// that a new preview finishes it, still shows the clipboard / image hint (the seeds are partly in
+/// the vault now), and isn't taken for an unreadable export.
+#[test]
+fn a_partial_migration_says_what_was_written_and_keeps_the_hint() {
+    let st = status(SessionState::Unlocked);
+    let c = ctx(&st);
+    let mut s = loaded(&st, vec![]);
+    update(&mut s, Msg::PasteImage, &c);
+    let g = s.decoding.unwrap();
+    let e = update(
+        &mut s,
+        Msg::Decoded(g, Ok(decoded(&[MIG], Source::Clipboard([7; 32])))),
+        &c,
+    );
+    update(
+        &mut s,
+        e.answer(ok(Reply::MigrationPlan(plan()))).unwrap(),
+        &c,
+    );
+    let e = update(&mut s, Msg::Apply, &c);
+    let message = "migration_partial: created=200 updated=3 conflict_copies=1 skipped=2; the rest \
+                   was not written: request timed out";
+    let m = e.answer(err(ErrorCode::Timeout, message)).unwrap();
+    assert_eq!(
+        update(&mut s, m, &c).requests(),
+        ["otp_list"],
+        "the list again"
+    );
+    let Panel::Imported(i) = &s.panel else {
+        panic!("{:?}", s.panel)
+    };
+    assert!(i.partial && !i.single);
+    assert_eq!(
+        (i.created, i.updated, i.skipped),
+        (201, 3, 2),
+        "copies are new logins"
+    );
+    assert_eq!(i.clipboard, Some([7; 32]), "the clipboard offer stays");
+    // Its own sentence, before the generic `migration_` one.
+    let t = error_text(&UiError::with_code(ErrorCode::Timeout, message)).unwrap();
+    assert!(t.contains("Preview the export again"), "{t}");
+    assert!(!t.contains("couldn't be read"), "{t}");
+    assert_eq!(
+        error_text(&UiError::with_code(
+            ErrorCode::BadRequest,
+            "migration_bad_encoding"
+        ))
+        .unwrap(),
+        "The export couldn't be read (migration_bad_encoding)."
+    );
+    assert_eq!(super::partial_counts("migration_bad_encoding"), None);
+    // Another failure keeps the preview's error path.
+    let mut s = loaded(&st, vec![]);
+    update(&mut s, Msg::PasteImage, &c);
+    let g = s.decoding.unwrap();
+    let e = update(
+        &mut s,
+        Msg::Decoded(g, Ok(decoded(&[MIG], Source::Clipboard([7; 32])))),
+        &c,
+    );
+    update(
+        &mut s,
+        e.answer(ok(Reply::MigrationPlan(plan()))).unwrap(),
+        &c,
+    );
+    let e = update(&mut s, Msg::Apply, &c);
+    update(
+        &mut s,
+        e.answer(err(ErrorCode::Timeout, "request timed out"))
+            .unwrap(),
+        &c,
+    );
+    let Panel::Migration(m) = &s.panel else {
+        panic!()
+    };
+    assert!(m.plan.is_none() && m.error.is_some());
+}

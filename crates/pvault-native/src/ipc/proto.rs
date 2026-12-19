@@ -2535,11 +2535,18 @@ impl Request {
     }
 
     /// Whether the request counts as user activity for the idle lock. Status polls and prompt
-    /// answers don't (a UI polling must not keep the vault open).
+    /// answers don't (a UI polling must not keep the vault open), nor do the one-time code reads
+    /// (`OtpList`, `Otp`): the all-codes screen, an item's code and the tray panel fetch them again
+    /// by themselves every period, so an open Codes screen would hold off the idle lock (final
+    /// review L3). What the user does there is reported by `ReportActivity`.
     pub fn is_activity(&self) -> bool {
         !matches!(
             self,
-            Self::Status | Self::AnswerPrompt { .. } | Self::PromptShown { .. }
+            Self::Status
+                | Self::AnswerPrompt { .. }
+                | Self::PromptShown { .. }
+                | Self::OtpList
+                | Self::Otp { .. }
         )
     }
 }

@@ -2414,6 +2414,11 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
         health::hibp_tick(vault, wall_clock_ms())
     }
 
+    // AP-D3: the passkey `last_used_at` writes an assertion queued (`passkeys`, final review M1).
+    fn deferred_step(&self, vault: &Arc<Vault<T>>) -> Option<crate::daemon::BoxedStep> {
+        passkeys::record_uses(vault)
+    }
+
     // The account theme (`account`).
     async fn vault_theme(&self, vault: &Vault<T>) -> Option<pvault_core::theme::Theme> {
         Self::theme_of(vault).await
