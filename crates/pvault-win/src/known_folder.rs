@@ -171,6 +171,18 @@ mod tests {
         r.unwrap_or_else(|e| std::panic::resume_unwind(e))
     }
 
+    /// `icacls path args`; what it says.
+    fn icacls(path: &Path, args: &[&str]) -> String {
+        let out =
+            std::process::Command::new(windows().unwrap().join("System32").join("icacls.exe"))
+                .arg(path)
+                .args(args)
+                .output()
+                .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
     /// A program copied into `Program Files` is accepted, one moved there from the user's folders isn't.
     #[test]
     fn a_moved_program_is_not_admin_only() {
@@ -186,13 +198,19 @@ mod tests {
         let (own, there) = (std::env::temp_dir().join(&name), dir.join("age.exe"));
         std::fs::write(&own, b"synthetic").unwrap();
         std::fs::copy(&own, &there).unwrap();
+        let before = icacls(&there, &[]);
+        // What an elevated program makes belongs to the Administrators. Where UAC is off (GitHub's
+        // machines) it belongs to the user, who may then change it: made as with UAC here.
+        icacls(&dir, &["/setowner", "*S-1-5-32-544", "/T"]);
+        icacls(&dir, &["/reset", "/T"]);
+        let after = icacls(&there, &[]);
         let copied = without_admin(|| in_place(&dir, "age", false));
         std::fs::remove_file(&there).unwrap();
         std::fs::rename(&own, &there).unwrap();
         let moved = without_admin(|| in_place(&dir, "age", false));
         let place = in_place(&dir, "age", true);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(copied, "a copied program");
+        assert!(copied, "a copied program: {before}\n{after}");
         assert!(!moved, "a moved program");
         assert!(place, "an elevated process");
     }
