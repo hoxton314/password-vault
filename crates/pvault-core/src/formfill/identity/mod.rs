@@ -183,7 +183,7 @@ fn opt_key(s: &str) -> String {
 }
 
 /// The option of a select whose text or value names `want` (normalised, exact).
-fn option_eq(opts: &[OptionRecord], want: &str) -> Option<usize> {
+pub(super) fn option_eq(opts: &[OptionRecord], want: &str) -> Option<usize> {
     let k = opt_key(want);
     if k.is_empty() {
         return None;
@@ -288,7 +288,7 @@ fn pad(n: u32, f: &FieldRecord, width: usize) -> String {
 }
 
 /// The field's visible label, else its placeholder.
-fn label_of(f: &FieldRecord) -> String {
+pub(super) fn label_of(f: &FieldRecord) -> String {
     if f.label.trim().is_empty() {
         f.placeholder.trim().to_owned()
     } else {

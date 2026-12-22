@@ -49,6 +49,8 @@ struct KeyState {
     creds: Vec<Cred>,
     /// Requests that waited for a touch (blinks).
     blinks: usize,
+    /// Set by a cancel; the waiting request takes it.
+    cancel: bool,
 }
 
 #[derive(Clone)]
@@ -63,6 +65,7 @@ impl FakeKey {
             applies_cred_protect: true,
             creds: Vec::new(),
             blinks: 0,
+            cancel: false,
         })))
     }
 
@@ -78,16 +81,21 @@ impl FakeKey {
             s.touch
         };
         match t {
-            Touch::After(d) => {
-                std::thread::sleep(d);
-                Ok(())
-            }
-            Touch::Never(d) => {
-                std::thread::sleep(d);
-                Err(CtapError::Timeout)
-            }
+            Touch::After(d) => self.wait(d),
+            Touch::Never(d) => self.wait(d).and(Err(CtapError::Timeout)),
             Touch::Instant => Ok(()),
         }
+    }
+
+    fn wait(&self, d: Duration) -> Result<(), CtapError> {
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < d {
+            if std::mem::take(&mut self.st().cancel) {
+                return Err(CtapError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
     }
 
     fn check_pin(&self, pin: Option<&str>) -> Result<bool, CtapError> {
@@ -242,6 +250,12 @@ impl DeviceSource for FakeSource {
             .find(|(p, _)| p == path)
             .map(|(_, k)| k.clone())
             .ok_or(CtapError::NoDevice)
+    }
+
+    fn cancel(&self, path: &str, waiting: &dyn Fn() -> bool) {
+        if waiting() {
+            self.open(path).unwrap().st().cancel = true;
+        }
     }
 }
 
@@ -510,4 +524,88 @@ fn approval_with_pin_on_a_foreign_key_fails_without_making_anything() {
         CtapError::NoCredentials
     );
     assert!(k.st().creds.is_empty());
+}
+
+#[test]
+fn a_cancelled_touch_returns_at_once_and_the_next_one_works() {
+    let k = FakeKey::new(Touch::After(Duration::ZERO));
+    let c = Arc::new(ctap(&[&k]));
+    let reg = c.register(&creation(&[]), ORIGIN, &pin()).unwrap();
+    let id = decode_b64url(reg["rawId"].as_str().unwrap()).unwrap();
+    // Nobody touches it; then the approval is cancelled.
+    k.st().touch = Touch::Never(Duration::from_secs(20));
+    let blinks = k.st().blinks;
+    let t0 = std::time::Instant::now();
+    let (c2, id2) = (c.clone(), id.clone());
+    let waiting = std::thread::spawn(move || {
+        c2.approval_with_pin(RP, &[id2], &[4; 32], &pin(), true)
+            .map(|_| ())
+    });
+    while k.st().blinks == blinks {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    c.cancel();
+    assert_eq!(waiting.join().unwrap(), Err(CtapError::Cancelled));
+    assert!(t0.elapsed() < Duration::from_secs(5));
+    assert_eq!(k.st().blinks, blinks + 1, "no approval key after a cancel");
+    // The next approval isn't touched by that cancel, nor by one with nothing running.
+    c.cancel();
+    k.st().touch = Touch::After(Duration::from_millis(20));
+    c.approval_with_pin(RP, &[id], &[5; 32], &pin(), false)
+        .unwrap();
+}
+
+#[test]
+fn a_cancel_of_one_caller_leaves_the_others_alone() {
+    let k = FakeKey::new(Touch::After(Duration::ZERO));
+    let c = ctap(&[&k]);
+    let reg = c.register(&creation(&[]), ORIGIN, &pin()).unwrap();
+    let id = decode_b64url(reg["rawId"].as_str().unwrap()).unwrap();
+    k.st().touch = Touch::After(Duration::from_millis(400));
+    let blinks = k.st().blinks;
+    let (mine, other) = (c.for_one(), c.for_one());
+    let id2 = id.clone();
+    let waiting = std::thread::spawn(move || {
+        mine.approval_with_pin(RP, &[id2], &[4; 32], &pin(), false)
+            .map(|_| ())
+    });
+    while k.st().blinks == blinks {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    other.cancel();
+    assert_eq!(waiting.join().unwrap(), Ok(()));
+    // A cancelled caller starts nothing more.
+    assert_eq!(
+        other
+            .approval_with_pin(RP, &[id], &[5; 32], &pin(), false)
+            .map(|_| ()),
+        Err(CtapError::Cancelled)
+    );
+}
+
+#[test]
+fn the_keys_not_picked_stop_blinking() {
+    let a = FakeKey::new(Touch::Never(Duration::from_secs(20)));
+    let b = FakeKey::new(Touch::After(Duration::from_millis(150)));
+    let c = ctap(&[&a, &b]);
+    c.choose().unwrap();
+    // The next operation starts only when both are free again.
+    let t0 = std::time::Instant::now();
+    c.choose().unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(2));
+    assert_eq!(a.st().blinks, 2);
+}
+
+#[test]
+fn a_cancelled_selection_says_so() {
+    let a = FakeKey::new(Touch::Never(Duration::from_secs(20)));
+    let b = FakeKey::new(Touch::Never(Duration::from_secs(20)));
+    let c = Arc::new(ctap(&[&a, &b]));
+    let c2 = c.clone();
+    let waiting = std::thread::spawn(move || c2.choose().map(|_| ()));
+    while a.st().blinks + b.st().blinks < 2 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    c.cancel();
+    assert_eq!(waiting.join().unwrap(), Err(CtapError::Cancelled));
 }

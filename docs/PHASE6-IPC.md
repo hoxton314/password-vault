@@ -178,6 +178,7 @@ desktop `RotationCandidateView.weak` defaults to false).
           findings: ["leaked"|"breached"|"reused"|"weak"|"old"|"missing_2fa"],
           reuse_group|null, breach_count|null, abandoned, in_queue}],
  reuse_groups: [{id, members: [item_id]}],
+ cards: [{item_id, title, last4, exp_month, exp_year, expired}],  // form-fill.md §15 (D118); additive
  checked_at: ms|null,          // last full HIBP check finished
  check: {state:"idle"} | {state:"running", done, total} | {state:"failed", code}}
 ```

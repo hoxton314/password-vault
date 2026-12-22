@@ -362,6 +362,23 @@ impl VaultSession {
         })
     }
 
+    /// "Never here" (D115, form-fill §13.2): whether new logins on `url`'s exact host aren't offered
+    /// for saving. `false` for anything that isn't a web page.
+    #[wasm_bindgen(js_name = isNeverSave)]
+    pub fn is_never_save(&self, url: String) -> Result<bool, JsError> {
+        self.read(|s| Ok(s.is_never_save(&url)))
+    }
+
+    /// Puts `url`'s host on the "Never here" list (`on`) or takes it off. Resolves to `true` when it
+    /// changed. Online only. Rejects with `bad_url` or `too_many`.
+    #[wasm_bindgen(js_name = setNeverSave, unchecked_return_type = "Promise<boolean>")]
+    pub fn set_never_save(&self, url: String, on: bool) -> Promise {
+        self.call(move |mut s| async move {
+            let r = s.set_never_save(&url, on).await.map(JsValue::from_bool);
+            (s, r)
+        })
+    }
+
     /// Item icons (data-model §17). Whether a fill or save of `(vaultId, itemId)` on the tab's
     /// top-level page `pageUrl` could write the login's icon: https, the page host equals the host of
     /// one of its `web` entries, a writable vault, not trashed or archived, and no icon or one older
@@ -731,6 +748,74 @@ impl VaultSession {
                 .update_identity(ids.0, ids.1, &captured_json, &accepted)
                 .await
                 .map(|()| JsValue::UNDEFINED);
+            (s, r)
+        })
+    }
+
+    /// The custom form recipes offered on a page (form-fill.md §14.3, F5): JSON `[{vault_id, item_id,
+    /// title, site?, field_count, sensitive}]`, the host's first, then the profiles; no values. Errors:
+    /// `not_https`.
+    pub fn recipes(
+        &self,
+        url: String,
+        #[wasm_bindgen(js_name = topUrl)] top_url: Option<String>,
+    ) -> Result<String, JsError> {
+        self.read(|s| s.recipes(&url, top_url.as_deref()))
+    }
+
+    /// One recipe's rows with their values for `recipePlan` (§14.3): JSON `[{id, field, text?,
+    /// identity?, skip?}]`. **A secret.** A sensitive (D24) recipe needs `reauthenticate` first.
+    /// Errors: `not_https`, `unknown_item`, `origin_mismatch`, `reauth_required`.
+    #[wasm_bindgen(js_name = recipeValues, unchecked_return_type = "string")]
+    pub fn recipe_values(
+        &self,
+        #[wasm_bindgen(js_name = vaultId)] vault_id: String,
+        #[wasm_bindgen(js_name = itemId)] item_id: String,
+        url: String,
+        #[wasm_bindgen(js_name = topUrl)] top_url: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        self.read(|s| {
+            let (v, i) = ids(&vault_id, &item_id)?;
+            s.recipe_values(v, i, &url, top_url.as_deref())
+                .map(|z| JsValue::from_str(&z))
+        })
+    }
+
+    /// For each value of `formJson` (`{record, values: [{group, field, value}]}`) the saved item it
+    /// equals (§14.2): JSON `[{vault_id, item_id, title, field} | null]`, in the same order. Errors:
+    /// `not_https`, `malformed`, `too_large`.
+    #[wasm_bindgen(js_name = recipeLinks)]
+    pub fn recipe_links(
+        &self,
+        url: String,
+        #[wasm_bindgen(js_name = topUrl)] top_url: Option<String>,
+        #[wasm_bindgen(js_name = formJson)] form_json: String,
+    ) -> Result<String, JsError> {
+        self.read(|s| s.recipe_links(&url, top_url.as_deref(), &form_json))
+    }
+
+    /// "Save this form as a recipe" (§14.2): `recipeJson` = `{title, site_only, fields: [{field:
+    /// anchor, value: {text} | {link: {vault_id, item_id, field}}}]}`, in `vaultId` or, when it is
+    /// `null`, the only writable vault (as `saveLogin`). Resolves to JSON `{vault_id, item_id}`. Errors:
+    /// `not_https`, `no_fields`, `too_many`, `bad_field`, `bad_link`, `vault_choice_required`,
+    /// `not_writable`, `no_writable_vault`, `bad_vault_id`, `malformed`.
+    #[wasm_bindgen(js_name = saveRecipe, unchecked_return_type = "Promise<string>")]
+    pub fn save_recipe(
+        &self,
+        url: String,
+        #[wasm_bindgen(js_name = topUrl)] top_url: Option<String>,
+        #[wasm_bindgen(js_name = recipeJson)] recipe_json: String,
+        #[wasm_bindgen(js_name = vaultId)] vault_id: Option<String>,
+    ) -> Promise {
+        let vault_id = match vault_id.as_deref().map(VaultId::from_b64url) {
+            None => None,
+            Some(Ok(v)) => Some(v),
+            Some(Err(_)) => return reject("bad_vault_id"),
+        };
+        self.call(move |mut s| async move {
+            let r = s
+                .save_recipe(&url, top_url.as_deref(), &recipe_json, vault_id)
+                .await;
             (s, r)
         })
     }

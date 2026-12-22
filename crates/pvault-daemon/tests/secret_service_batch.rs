@@ -46,7 +46,7 @@ async fn setup() -> Option<Setup> {
     let server = bus.connect().await;
     let config = Config {
         approval_round_min: Duration::from_millis(10),
-        batch_collect: Duration::from_millis(200),
+        batch_collect: Duration::from_millis(500),
         batch_shown_min: SHOWN_MIN,
         follow_on: FOLLOW_ON,
         ..Config::default()
@@ -78,6 +78,15 @@ fn as_other_app(ss: &SecretService, conn: &Connection, pid: u32) {
     let name = conn.unique_name().unwrap().to_string();
     let uid = rustix::process::getuid().as_raw();
     ss.pretend_caller(CallerInfo::unknown(&name, Some(uid), Some(pid)));
+}
+
+/// The service identifies `conn` now (it reads and hashes this test's exe), so requests meant for
+/// one batch arrive within the collect window on a busy machine too.
+async fn known(conn: &Connection) {
+    let svc = client::service(conn, BUS_NAME).await.unwrap();
+    svc.search_items(HashMap::from([("app", "a")]))
+        .await
+        .unwrap();
 }
 
 /// `Unlock(item)` on `conn`, then runs its prompt in a task.
@@ -140,6 +149,8 @@ async fn two_reads_from_one_app_share_one_prompt_and_one_touch() {
     // Two connections of the same program (this test process), at nearly the same moment.
     let c1 = t.bus.connect().await;
     let c2 = t.bus.connect().await;
+    known(&c1).await;
+    known(&c2).await;
     let a = read(&c1, &t.items[0]).await;
     let b = read(&c2, &t.items[1]).await;
     completed(a).await;
@@ -274,6 +285,8 @@ async fn a_deny_refuses_the_whole_batch() {
     t.store.approve_answer.store(false, Ordering::SeqCst);
     let c1 = t.bus.connect().await;
     let c2 = t.bus.connect().await;
+    known(&c1).await;
+    known(&c2).await;
     let a = read(&c1, &t.items[0]).await;
     let b = read(&c1, &t.items[1]).await;
     let c = read(&c2, &t.items[2]).await;

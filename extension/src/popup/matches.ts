@@ -221,15 +221,35 @@ export const FIELD_LABEL: Readonly<Record<CopyField, string>> = { username: "Use
  * Copies one field (the offscreen document clears it after 30 s, D22); secrets after the D24 check.
  * Always the item's own fields: an unconfirmed rotation's new password is fill-only, never copied
  * (P6E-6, lead decision 4; rotation-agent M4).
+ *
+ * Paired, a login that doesn't match the page (D116, form-fill.md §13.5): the desktop app refuses it, so
+ * the popup asks first, and the desktop app then asks for an approval of its own. The username needs
+ * only this question.
  */
 export function copyField(e: Entry, field: CopyField, slot: HTMLElement, out: Out): void {
-  const run = (): void =>
-    void request({ type: "vault.copy", vaultId: e.vaultId, itemId: e.itemId, field }).then((r) => {
+  const run = (approve = false): void =>
+    void request({ type: "vault.copy", vaultId: e.vaultId, itemId: e.itemId, field, ...(approve ? { approve: true as const } : {}) }).then((r) => {
       if (r.ok) out.copied(FIELD_LABEL[field], clearInMsOf(r.result));
-      else out.say(errorText(r.error), true);
+      else if (paired && !approve && r.error === "origin_mismatch") askAnyway();
+      else out.say(approve && r.error === "origin_mismatch" ? "Not copied: it wasn't approved in the desktop app." : errorText(r.error), true);
     });
+  const askAnyway = (): void => {
+    out.say("");
+    const what = FIELD_LABEL[field].toLowerCase();
+    sheet(
+      slot,
+      ["This login isn't for this page.", field === "username" ? `Copy its ${what} anyway?` : `Copy its ${what} anyway? You approve it in the desktop app. Paste it only where it belongs.`],
+      "Copy anyway",
+      () => {
+        replace(slot);
+        if (field !== "username") out.say("Approve it in the desktop app…");
+        run(true);
+      },
+      "copy-anyway",
+    );
+  };
   if (field === "username") run();
-  else withReauth(e, slot, out, run);
+  else withReauth(e, slot, out, () => run());
 }
 
 function doFill(e: Entry, documentId: string, mode: FillMode, slot: HTMLElement, out: Out, which: FillWhich = "current"): void {

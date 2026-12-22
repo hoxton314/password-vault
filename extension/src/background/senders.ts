@@ -11,6 +11,7 @@
 
 import type { Sender } from "../platform/index.js";
 import type { ContentRequestType, PageRequestType } from "../shared/messages.js";
+import { RECIPE_PAGE_TYPES } from "../shared/recipe.js";
 import { ROTATION_PAGE_TYPES } from "../shared/rotation-types.js";
 
 export type PageKind = "popup" | "setup" | "passkey" | "sidepanel";
@@ -147,10 +148,18 @@ export const PAGE_ALLOWED: Readonly<Record<PageKind, readonly PageRequestType[]>
     "card.popoutPreview",
     "card.popoutFill",
     "card.popoutCancel",
+    // F5 custom form recipes (form-fill.md §14): the popup only.
+    ...RECIPE_PAGE_TYPES,
     "save.pending",
     "save.commit",
     "save.dismiss",
     "save.vaults",
+    // D115 (form-fill.md §13): "Never here", its undo, and the logins missed while locked.
+    "save.never",
+    "never.get",
+    "never.set",
+    "save.missed",
+    "save.missedDismiss",
     "generated.copy",
     "generated.fill",
     // D65 paired mode. Pairing itself runs only in the setup tab (the code is shown there).
@@ -224,6 +233,7 @@ export const CONTENT_ALLOWED: readonly ContentRequestType[] = [
   "content.identityCapture",
   "content.cardCapture",
   "content.cardPopout",
+  "content.recipeForm",
 ];
 
 export type PortKind = "offscreen" | "inline";

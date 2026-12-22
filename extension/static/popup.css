@@ -183,6 +183,13 @@ body.popup #root { display: flex; flex-direction: column; height: 100%; }
 /* F3 identities (form-fill.md §11): the section and the pending save's change ticks. */
 .p-identities { display: flex; flex-direction: column; gap: 4px; }
 .p-identities:empty { display: none; }
+.p-identities > .p-save-card { margin: 10px 10px 0; }
+.p-identities > .p-sec-t { padding: 0 12px; }
+.p-recipe-rows { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 10px; margin: 4px 0; font-size: 12px; }
+.p-recipe-rows dt { color: var(--text-muted); overflow-wrap: anywhere; }
+.p-recipe-rows dd { margin: 0; overflow-wrap: anywhere; }
+.p-recipe-pick { display: flex; flex-direction: column; gap: 2px; }
+.p-recipe-link { padding-left: 20px; color: var(--text-muted); }
 .p-sec-t { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .p-id-row { display: flex; align-items: center; gap: 8px; }
 .p-id-row .c-row-text { flex: 1 1 auto; min-width: 0; }
@@ -234,3 +241,7 @@ body.popup #root { display: flex; flex-direction: column; height: 100%; }
 :root[data-theme="kreatura"] .p-fill:hover::before { background: var(--accent-hover); }
 :root[data-theme="kreatura"] .p-range::-webkit-slider-runnable-track { border-radius: 0; }
 .p-actions:empty { display: none; }
+/* D115 (form-fill.md §13.2): "Logins aren't offered for saving on X" with its undo. */
+.p-never { align-items: center; justify-content: space-between; gap: 8px; }
+.p-never .c-hint { margin: 0; overflow-wrap: anywhere; }
+.p-never .c-btn { flex: 0 0 auto; }

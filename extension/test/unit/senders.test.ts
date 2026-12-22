@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { Sender } from "../../src/platform/index.js";
 import { CONTENT_ALLOWED, PAGE_ALLOWED, classifyPort, classifySender } from "../../src/background/senders.js";
@@ -82,7 +83,17 @@ describe("classifySender: content scripts", () => {
 
 describe("allow lists", () => {
   it("content scripts can only ask about their own frame", () => {
-    assert.deepEqual([...CONTENT_ALLOWED].sort(), ["content.cardCapture", "content.cardPopout", "content.classify", "content.fillAck", "content.fillState", "content.identityCapture", "content.inlineOpen", "content.rotationForm", "content.saveBarOpen", "content.saveCapture", "content.savePending"]);
+    assert.deepEqual([...CONTENT_ALLOWED].sort(), ["content.cardCapture", "content.cardPopout", "content.classify", "content.fillAck", "content.fillState", "content.identityCapture", "content.inlineOpen", "content.recipeForm", "content.rotationForm", "content.saveBarOpen", "content.saveCapture", "content.savePending"]);
+  });
+  // A request missing from the list fails as `not_allowed`, which several panels show as nothing at all.
+  it("every request the popup's code sends is allowed for the popup", () => {
+    const sent = new Set<string>();
+    for (const f of readdirSync("src/popup").filter((n) => n.endsWith(".ts"))) {
+      for (const m of readFileSync(`src/popup/${f}`, "utf8").matchAll(/(?:request|act)\(\{ type: "([a-zA-Z.]+)"/g)) sent.add(m[1] ?? "");
+    }
+    assert.ok(sent.size > 30, String(sent.size));
+    const allowed = PAGE_ALLOWED.popup as readonly string[];
+    assert.deepEqual([...sent].filter((t) => !allowed.includes(t)), []);
   });
   it("only the setup tab enrols; only the popup reads the vault", () => {
     assert.ok(PAGE_ALLOWED.setup.includes("enrol.begin"));

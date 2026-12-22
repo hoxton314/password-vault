@@ -71,7 +71,7 @@ function xsite(req: IncomingMessage, res: ServerResponse): void {
   res.end(LOGIN_PAGE.replace('action="/done"', `action="https://spa.example.test:${port}/done"`));
 }
 
-const HOSTS = [...DEFAULT_HOSTS, "new.example.test", "sub.new.example.test", "spa.example.test", "csp.example.test", "gen.example.test", "slow.example.test"];
+const HOSTS = [...DEFAULT_HOSTS, "new.example.test", "sub.new.example.test", "spa.example.test", "csp.example.test", "gen.example.test", "slow.example.test", "missed.example.test", "never.example.test"];
 
 async function barFrame(page: Page, timeoutMs = 15_000): Promise<Frame> {
   const deadline = Date.now() + timeoutMs;
@@ -355,5 +355,78 @@ describe("save/update prompt (real server)", () => {
     await same.waitForTimeout(3_000);
     assert.equal(await hasBar(same), false);
     await same.close();
+  });
+
+  it("D115: a login submitted while locked is announced after the unlock, without its password; Dismiss ends it", async () => {
+    await v.lock();
+    let unlocked = false;
+    try {
+      const page = await login(v, "missed.example.test", "missed-user@example.test", "synthetic-Missed-3p3");
+      // A site with a saved login: a plain sign-in there isn't worth a word.
+      const known = await login(v, "new.example.test", "newbie@example.test", "synthetic-New-acct-1");
+      await page.waitForTimeout(1_000);
+      assert.equal(await hasBar(page), false, "the page learns nothing (P4A-3)");
+      await v.unlock();
+      unlocked = true;
+      const popup = await v.openPopup(page);
+      const row = popup.getByTestId("missed-login");
+      await row.first().waitFor({ timeout: 15_000 });
+      assert.equal(await row.count(), 1);
+      const text = (await row.textContent()) ?? "";
+      assert.match(text, /missed\.example\.test/);
+      assert.doesNotMatch(text, /missed-user|synthetic/);
+      await popup.getByTestId("missed-dismiss").click();
+      await row.waitFor({ state: "detached", timeout: 10_000 });
+      await popup.close();
+      const again = await v.openPopup(page);
+      await again.locator('main[data-state="unlocked"]').waitFor({ timeout: 15_000 });
+      await again.waitForTimeout(800);
+      assert.equal(await again.getByTestId("missed-login").count(), 0);
+      await again.close();
+      await page.close();
+      await known.close();
+    } finally {
+      if (!unlocked) await v.unlock();
+    }
+  });
+
+  it("D115 'Never here': no bar on that host any more; 'Offer again' in the popup brings it back", async () => {
+    const page = await login(v, "never.example.test", "never-user@example.test", "synthetic-Never-5n5");
+    await clickInBar(await barFrame(page), "never-here");
+    await waitBarGone(page);
+    await page.close();
+    const second = await login(v, "never.example.test", "never-user@example.test", "synthetic-Never-5n5");
+    await second.waitForTimeout(3_000);
+    assert.equal(await hasBar(second), false);
+    const popup = await v.openPopup(second);
+    await popup.getByTestId("never-undo").click({ timeout: 15_000 });
+    await popup.getByTestId("never-undo").waitFor({ state: "detached", timeout: 15_000 });
+    await popup.close();
+    await second.close();
+    const third = await login(v, "never.example.test", "never-user@example.test", "synthetic-Never-5n5");
+    await clickInBar(await barFrame(third), "not-now");
+    await waitBarGone(third);
+    await third.close();
+  });
+
+  it("D115 'Save as new': a second login next to the saved one, whose password stays", async () => {
+    const page = await login(v, "new.example.test", "newbie@example.test", "synthetic-Second-9s9");
+    const bar = await barFrame(page);
+    assert.equal(await bar.getByTestId("message").getAttribute("data-action"), "update");
+    await clickInBar(bar, "save-new");
+    await waitBarGone(page);
+    await page.close();
+    const popup = await v.openPopup();
+    await popup.getByTestId("search").fill("newbie@example.test");
+    await popup.getByTestId("result").nth(1).waitFor({ timeout: 15_000 });
+    assert.equal(await popup.getByTestId("result").count(), 2);
+    await popup.close();
+    // Both passwords are stored: signing in with either is "same".
+    for (const pw of ["synthetic-New-acct-1", "synthetic-Second-9s9"]) {
+      const p = await login(v, "new.example.test", "newbie@example.test", pw);
+      await p.waitForTimeout(3_000);
+      assert.equal(await hasBar(p), false, "already saved");
+      await p.close();
+    }
   });
 });

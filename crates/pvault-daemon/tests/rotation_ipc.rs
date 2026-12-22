@@ -606,6 +606,49 @@ async fn rotation_queue_generate_and_health_over_ipc() {
     };
     assert_eq!(h.vault_id, vault);
     assert_eq!(h.counts.logins, 2);
+    assert!(h.cards.is_empty());
+    // form-fill.md §15: a card past its expiry month is listed, one far from it isn't.
+    for (title, year) in [("Old card", "2020"), ("New card", "9999")] {
+        let field = |kind: &str, value: &str| FieldDraft {
+            id: None,
+            label: kind.into(),
+            kind: kind.into(),
+            value: SecretField::from_str_copy(value),
+            keep: false,
+        };
+        a.call(Request::CreateItem {
+            vault: vault.clone(),
+            draft: ItemDraft {
+                kind: "card".into(),
+                title: title.into(),
+                fields: vec![
+                    field("number", "4111111111111234"),
+                    field("exp_month", "8"),
+                    field("exp_year", year),
+                ],
+                ..ItemDraft::default()
+            },
+        })
+        .await;
+    }
+    let Reply::Health(h) = a.call(Request::HealthReport { vault_id: None }).await else {
+        panic!()
+    };
+    assert_eq!(h.counts.logins, 2, "cards aren't counted");
+    let cards: Vec<_> = h
+        .cards
+        .iter()
+        .map(|c| {
+            (
+                c.title.as_str(),
+                c.last4.as_str(),
+                c.exp_month,
+                c.exp_year,
+                c.expired,
+            )
+        })
+        .collect();
+    assert_eq!(cards, [("Old card", "1234", 8, 2020, true)]);
     a.call(Request::HealthCheckNow { vault_id: None }).await;
     let mut done = None;
     for _ in 0..200 {

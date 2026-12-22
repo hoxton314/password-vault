@@ -33,6 +33,10 @@ export type NotifyMessage =
   | { readonly type: "notify.refresh" }
   | { readonly type: "notify.save" }
   | { readonly type: "notify.update" }
+  /** D115 (form-fill.md §13.3): "Save as new" on an "Update password?" prompt. */
+  | { readonly type: "notify.saveNew" }
+  /** D115 (§13.2): "Never here" on a "Save login?" prompt. */
+  | { readonly type: "notify.never" }
   | { readonly type: "notify.dismiss" }
   /** F3 (form-fill.md §11.7): "Save address" / "Save as new"; `country` when the form had none. */
   | { readonly type: "notify.idSave"; readonly accepted: readonly string[]; readonly country: string | null }
@@ -53,6 +57,8 @@ export function parseNotifyMessage(m: unknown): NotifyMessage | null {
     case "notify.refresh":
     case "notify.save":
     case "notify.update":
+    case "notify.saveNew":
+    case "notify.never":
     case "notify.dismiss":
       return hasExactly(m, ["type"]) ? (m as NotifyMessage) : null;
     case "notify.idSave":
@@ -89,7 +95,7 @@ export function parsePendingSave(v: unknown): PendingSave | null {
 /** Service worker → bar. */
 export type NotifyUpdate =
   | { readonly type: "notify.context"; readonly pending: PendingSave | null; readonly identity?: unknown; readonly card?: unknown }
-  | { readonly type: "notify.result"; readonly done: "saved" | "updated" | "same" | "dismissed" }
+  | { readonly type: "notify.result"; readonly done: "saved" | "updated" | "same" | "dismissed" | "never" }
   | { readonly type: "notify.error"; readonly error: string };
 
 // ---------------------------------------------------------------------------------------------------

@@ -159,6 +159,9 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
     // IP-4: the TPM approval key (crypto §26.5), on the same TPM as the device key.
     #[cfg(feature = "tpm")]
     backend.set_approval_keys(approval);
+    // D114: approvals and passkeys take a fingerprint too, where the install policy says so.
+    #[cfg(target_os = "linux")]
+    backend.set_fingerprint_reader(Arc::new(pvault_daemon::fprintd::Fprintd::system()));
     // The session's variables come from the user manager at each GUI start, not from the daemon's
     // own environment: the daemon may start before the session imports them (session_env.rs).
     session_env::install(Arc::new(session_env::SystemdManager));

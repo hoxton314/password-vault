@@ -233,8 +233,10 @@ internal development note.)
 
 **Frame allowances and passkeys paired.** "Allow this frame" goes to the daemon (`allow_frame_origin`,
 the same rules as standalone). Passkeys are made and used by the daemon with the core's passkey code;
-every create and every sign-in asks for the master password in the desktop app's prompt, and only then is
-the user verified (UV). In the browser the in-page bubble shows the account(s) and "Sign in" / "Save
+every create and every sign-in asks for the quick-unlock PIN in the desktop app's prompt (the master
+password when there is no usable PIN, and always for a sensitive login; D66), and only then is the user
+verified (UV). On Linux a fingerprint through `fprintd` counts too where the desktop app's build allows
+it (D114, `docs/spec/fingerprint.md`). In the browser the in-page bubble shows the account(s) and "Sign in" / "Save
 passkey"; after the click it says "Confirm in the desktop app" and waits (the passkey window, where it is
 the fallback, does the same). The extension sends `uv: true` with `passkey_get` / `passkey_create_prepare`
 (C2); the daemon ignores the field and verifies every use anyway. A refused prompt (`reauth_required`,

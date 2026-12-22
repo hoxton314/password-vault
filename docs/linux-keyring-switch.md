@@ -433,6 +433,12 @@ Do §0–§5 on it, with these differences:
     libsecret's store path);
   - **delete** the item named.
 
+  **Fingerprint instead of the touch (D114, `docs/spec/fingerprint.md`):** only in a build whose policy
+  says `PVAULT_POLICY_APPROVAL=touch_or_biometric` (the default is `touch`), only on an account with a
+  security key, and only while `fprintd` has a reader and a finger enrolled for you. The prompt then
+  says that the reader works, also with no key plugged in. A match covers what a touch would cover.
+  Anyone whose finger is enrolled for your Linux user can approve this way.
+
   An app whose request waited for the unlock gets its answer right after the touch: before
   2026-11-16 the daemon's own reaction to that unlock could withdraw the fresh approval a moment
   later, so the app's next call failed with `IsLocked` (seen as `secret-tool lookup` failing about

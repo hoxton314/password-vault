@@ -451,7 +451,7 @@ export function clipboardStep(o: {
 
 // ---- the list --------------------------------------------------------------------------------------
 
-export type ItemType = "login" | "secure_note" | "card" | "identity" | "ssh_key" | "keyring_secret" | "unknown";
+export type ItemType = "login" | "secure_note" | "card" | "identity" | "ssh_key" | "keyring_secret" | "form_recipe" | "unknown";
 
 export interface ListRow {
   readonly vaultId: string;
@@ -465,7 +465,7 @@ export interface ListRow {
   readonly icon: string | null;
 }
 
-const TYPES: readonly ItemType[] = ["login", "secure_note", "card", "identity", "ssh_key", "keyring_secret", "unknown"];
+const TYPES: readonly ItemType[] = ["login", "secure_note", "card", "identity", "ssh_key", "keyring_secret", "form_recipe", "unknown"];
 
 function str(v: unknown): string | null {
   return typeof v === "string" ? v : null;
@@ -516,6 +516,7 @@ export const TYPE_LABELS: Readonly<Record<ItemType, string>> = {
   identity: "Identity",
   ssh_key: "SSH key",
   keyring_secret: "Keyring secret",
+  form_recipe: "Form recipe",
   unknown: "Item",
 };
 

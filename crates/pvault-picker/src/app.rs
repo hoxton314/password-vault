@@ -29,8 +29,8 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
 use iced_layershell::to_layer_message;
 use pvault_native::ipc::{
-    ClientError, ClientKind, ErrorCode, Event, FillTargetView, FillWhat, IpcClient, ItemFilter,
-    ItemSummary, PromptKind, Reply, Request, SessionState, kinds,
+    ClientError, ClientKind, ErrorCode, Event, FillTargetView, FillWhat, FingerprintState,
+    IpcClient, ItemFilter, ItemSummary, PromptKind, Reply, Request, SessionState, kinds, prompt_ui,
 };
 use pvault_ui::rich_text;
 use pvault_ui::text;
@@ -133,8 +133,9 @@ pub struct Picker {
     status: Option<(Tone, String)>,
     /// What the working state says ("Typing into kitty…").
     working: String,
-    /// The daemon's "touch your key" prompt for the fill, if one is open (its purpose).
-    prompt: Option<String>,
+    /// The daemon's "touch your key" prompt for the fill, if one is open: its purpose, and what the
+    /// fingerprint reader says (D114).
+    prompt: Option<(String, Option<FingerprintState>)>,
     loaded: Option<Loaded>,
     search: SearchState,
     sensitive: HashSet<String>,
@@ -635,7 +636,7 @@ impl Picker {
                 match ev {
                     Event::Prompt(p) => {
                         if let PromptKind::TouchSecurityKey { purpose, .. } = p.kind {
-                            self.prompt = Some(c(&purpose));
+                            self.prompt = Some((c(&purpose), p.fingerprint));
                         }
                     }
                     Event::PromptClosed { .. } => self.prompt = None,
@@ -891,7 +892,7 @@ impl Picker {
             .map(|l| c(&l.target.app))
             .unwrap_or_default();
         match &self.prompt {
-            Some(purpose) => container(
+            Some((purpose, finger)) => container(
                 column![
                     row![
                         ui::touch_ring(layout::TOUCH_RING_SMALL, true),
@@ -908,8 +909,16 @@ impl Picker {
                     .spacing(14)
                     .align_y(Alignment::Center),
                     ui::small(format!("For: {purpose}")).color(color::text_muted()),
-                    ui::caption("A click can't approve this."),
                 ]
+                .push(prompt_ui::fingerprint_note(*finger).map(|note| {
+                    ui::banner(
+                        crate::overlay::fingerprint_tone(*finger),
+                        "",
+                        note,
+                        None::<Element<'_, Message>>,
+                    )
+                }))
+                .push(ui::caption("A click can't approve this."))
                 .spacing(space::M),
             )
             .padding(Padding::from([0.0, 40.0]))
@@ -1516,7 +1525,13 @@ mod tests {
         p.search.set_query("nothing like it");
         let _ = p.view();
         p.phase = Phase::Working;
-        p.prompt = Some("type the password".into());
-        let _ = p.view();
+        for finger in [
+            None,
+            Some(FingerprintState::Ready),
+            Some(FingerprintState::NoMatch),
+        ] {
+            p.prompt = Some(("type the password".into(), finger));
+            let _ = p.view();
+        }
     }
 }

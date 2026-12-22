@@ -22,6 +22,8 @@ use pvault_native::ipc::PromptAudience;
 use serde_json::{Value, json};
 
 use super::{D, In, NmErr, Out, Paired, secret_out};
+#[cfg(unix)]
+use crate::backend::VerifyFor;
 use crate::backend::{DaemonTransport, Vault};
 use crate::daemon::{as_approval, with_audience, with_requester};
 
@@ -86,7 +88,9 @@ async fn verify_user<T: DaemonTransport>(
     purpose: &str,
 ) -> Result<(), NmErr> {
     #[cfg(unix)]
-    let fut = d.backend().verify_user(vault, d.prompter(), purpose);
+    let fut = d
+        .backend()
+        .verify_user(vault, d.prompter(), VerifyFor::Value, purpose);
     #[cfg(not(unix))]
     let fut = vault.confirm_mp(d.prompter(), purpose);
     as_approval(

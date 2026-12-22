@@ -372,6 +372,7 @@ impl Fake {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         }));
         let got = tokio::time::timeout(Duration::from_millis(500), rx).await;
         self.answers.lock().unwrap().remove(&id);
@@ -407,6 +408,7 @@ impl Fake {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         }));
         let n = self.keys.lock().unwrap().len();
         let fp = format!("FP-{n}");
@@ -864,7 +866,10 @@ impl Handler for Fake {
                 path,
                 vault,
             } => {
-                assert_eq!(format, ImportFormat::EdgeCsv);
+                assert!(matches!(
+                    format,
+                    ImportFormat::EdgeCsv | ImportFormat::KeePassXcCsv | ImportFormat::Auto
+                ));
                 assert!(path.starts_with('/'));
                 assert_eq!(vault, "v1");
                 Ok(Reply::ImportPlan(ImportPlanView {
@@ -884,6 +889,18 @@ impl Handler for Fake {
                             ..ImportEntryView::default()
                         })
                         .collect(),
+                    not_imported: vec![ImportSkippedRowView {
+                        row: 5,
+                        reason: "in the recycle bin".into(),
+                        had_otp: true,
+                        had_notes: false,
+                        had_fields: true,
+                    }],
+                    extra_columns: vec!["Icon".into()],
+                    format: match format {
+                        ImportFormat::Auto => ImportFormat::KeePassXcCsv,
+                        f => f,
+                    },
                     ..ImportPlanView::default()
                 }))
             }
@@ -1736,6 +1753,29 @@ async fn import_previews_then_applies() {
     assert_eq!(s.code(), 0);
     assert!(s.out.text().contains("Site 2") && s.out.text().contains("weak password"));
     assert!(!r.fake.log().contains(&"import_apply".to_owned()));
+    let out = s.out.text();
+    assert!(
+        out.starts_with("Import from Microsoft Edge into vault"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "not imported: row 5: in the recycle bin (its one-time code isn't imported either) \
+             (its custom fields aren't imported either)\n"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("ignored columns: Icon\n"), "{out}");
+
+    // The other formats; `auto` shows what the daemon found.
+    for f in ["keepassxc", "auto"] {
+        let s = pvault(&r, ScriptUi::default(), &["import", f, path, "--dry-run"]).await;
+        assert_eq!(s.code(), 0);
+        assert!(
+            s.out.text().starts_with("Import from KeePassXC into"),
+            "{f}"
+        );
+    }
 
     let s = pvault(
         &r,

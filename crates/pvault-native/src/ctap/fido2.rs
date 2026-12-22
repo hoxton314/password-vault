@@ -82,6 +82,21 @@ impl DeviceSource for Fido2Devices {
     fn open(&self, path: &str) -> Result<Fido2Device, CtapError> {
         Device::open(path).map(Fido2Device).map_err(map)
     }
+
+    #[cfg(target_os = "linux")]
+    fn cancel(&self, path: &str, waiting: &dyn Fn() -> bool) {
+        use std::os::unix::fs::OpenOptionsExt;
+        let flags = i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or(0);
+        let r = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .custom_flags(flags)
+            .open(path)
+            .and_then(|mut node| super::cancel::cancel_waiting(&mut node, waiting));
+        if let Err(e) = r {
+            tracing::info!(error = %e, "the security key's request could not be cancelled");
+        }
+    }
 }
 
 /// An opened key.

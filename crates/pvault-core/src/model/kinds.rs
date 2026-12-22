@@ -547,7 +547,16 @@ pub struct VaultSettingsOverview {
     /// The signed account policy (personal vault only, data-model §20.1, install-policy §5), kept
     /// verbatim: read it through [`crate::policy::AccountPolicy::from_value`].
     pub account_policy: Option<Value>,
+    /// D115: hosts on which no client offers to save a new login (personal vault only, data-model
+    /// §22.1), kept verbatim whatever its CBOR type. Read it through
+    /// [`VaultSettingsOverview::never_save_hosts`]. Once written it stays, also when empty.
+    pub never_save: Option<Value>,
 }
+
+/// Most hosts in `vault_settings.never_save` (data-model §22.1).
+pub const MAX_NEVER_SAVE: usize = 500;
+/// Longest host there, in characters.
+const MAX_NEVER_SAVE_HOST: usize = 253;
 
 /// What a `vault_settings` `keyring` value says (D73, data-model §19.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -600,6 +609,7 @@ impl Default for VaultSettingsOverview {
             theme: None,
             keyring: None,
             account_policy: None,
+            never_save: None,
         }
     }
 }
@@ -616,6 +626,45 @@ impl VaultSettingsOverview {
             Some(Value::Text(t)) => Some(t),
             _ => None,
         }
+    }
+
+    /// The [`never_save`](Self::never_save) hosts. A value that isn't a list and entries that aren't
+    /// text or are too long read as absent.
+    pub fn never_save_hosts(&self) -> Vec<&str> {
+        let Some(Value::Array(a)) = &self.never_save else {
+            return Vec::new();
+        };
+        a.iter()
+            .filter_map(Value::as_text)
+            .filter(|h| !h.is_empty() && h.chars().count() <= MAX_NEVER_SAVE_HOST)
+            .collect()
+    }
+
+    /// Puts `host` on the list (`on`) or takes it off. `Ok(false)` = the list already said so;
+    /// `Err` = it already holds [`MAX_NEVER_SAVE`] hosts. The list is written sorted, without
+    /// duplicates.
+    pub(crate) fn set_never_save(
+        &mut self,
+        host: &str,
+        on: bool,
+    ) -> core::result::Result<bool, ()> {
+        let mut hosts: std::collections::BTreeSet<String> = self
+            .never_save_hosts()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let changed = if on {
+            if !hosts.contains(host) && hosts.len() >= MAX_NEVER_SAVE {
+                return Err(());
+            }
+            hosts.insert(host.to_owned())
+        } else {
+            hosts.remove(host)
+        };
+        if changed {
+            self.never_save = Some(Value::Array(hosts.into_iter().map(Value::Text).collect()));
+        }
+        Ok(changed)
     }
 
     /// The retention to apply, clamped into 1–365 (a newer part might hold a value outside it).
@@ -642,6 +691,7 @@ impl VaultSettingsOverview {
             theme: f.opt("theme", |z| Ok(z.take()))?,
             keyring: f.opt("keyring", |z| Ok(z.take()))?,
             account_policy: f.opt("account_policy", |z| Ok(z.take()))?,
+            never_save: f.opt("never_save", |z| Ok(z.take()))?,
         };
         if ctx.strict && !TRASH_RETENTION_DAYS.contains(&out.trash_retention_days) {
             return Err(invalid("trash_retention_days", "not 1-365"));
@@ -674,6 +724,7 @@ impl VaultSettingsOverview {
         w.put_opt("theme", self.theme.clone());
         w.put_opt("keyring", self.keyring.clone());
         w.put_opt("account_policy", self.account_policy.clone());
+        w.put_opt("never_save", self.never_save.clone());
         Ok(())
     }
 }

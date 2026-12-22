@@ -485,6 +485,10 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
         tracing::warn!("own directory unknown: the vault window won't open by itself");
     }
     start_window_nudge(&daemon, &launcher);
+    // Browser pairing (D65, D103): the native-messaging requests, and the browser's "Open the app".
+    let nm = pvault_daemon::nm::install(&daemon, &paths.data_dir);
+    let l = launcher.clone();
+    nm.set_open_window(Arc::new(move || l.open(Why::User)));
     start_stop_event(&stop_tx);
     let mut window = start_session_window(&daemon, &reach, &launcher, &stop_tx, logon_end);
 
@@ -517,7 +521,8 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
         let events = events.subscribe();
         let pid = i32::try_from(accepted.pid).ok();
         tokio::spawn(async move {
-            // The pipe listener checked the client's token user SID; uid 0 is a placeholder.
+            // The pipe listener checked the client's token (our user, not sandboxed); uid 0 is a
+            // placeholder.
             let peer = (0, pid);
             if let Err(e) = serve_verified(
                 accepted.pipe,

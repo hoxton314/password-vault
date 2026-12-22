@@ -111,6 +111,8 @@ export interface TotpCode {
 export type SaveDecision =
   | { readonly action: "new" }
   | { readonly action: "same" }
+  /** D115 "Never here": the page's host is on the account's list. */
+  | { readonly action: "never" }
   /** `sensitive`: a D24 item, never compared by password (P4B-2); updating it needs the MP. */
   | { readonly action: "update"; readonly vault_id: string; readonly item_id: string; readonly sensitive?: boolean };
 
@@ -232,7 +234,7 @@ export function parseTotp(s: string): TotpCode | null {
 export function parseSaveDecision(s: string): SaveDecision | null {
   const v = json(s);
   if (!isObj(v)) return null;
-  if ((v["action"] === "new" || v["action"] === "same") && hasOnly(v, ["action"])) {
+  if ((v["action"] === "new" || v["action"] === "same" || v["action"] === "never") && hasOnly(v, ["action"])) {
     return { action: v["action"] };
   }
   if (v["action"] === "update" && isB64Url(v["vault_id"], 64) && isB64Url(v["item_id"], 64)) {

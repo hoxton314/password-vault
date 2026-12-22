@@ -95,17 +95,16 @@ pub fn own_sid() -> io::Result<String> {
     token_user_sid(&open_token(me)?)
 }
 
-/// The string SID of process `pid`'s token user. Fails if the process is gone or can't be opened
-/// with `PROCESS_QUERY_LIMITED_INFORMATION` (protected processes, another user's elevated ones).
-pub fn process_sid(pid: u32) -> io::Result<String> {
+/// Process `pid`, opened with `PROCESS_QUERY_LIMITED_INFORMATION`. Fails if it is gone or can't be
+/// opened that way (protected processes, another user's elevated ones).
+fn open_process(pid: u32) -> io::Result<OwnedHandle> {
     // SAFETY: no pointer arguments; a null return is checked.
     let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if h.is_null() {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: OpenProcess succeeded, so `h` is a new handle we own.
-    let process = unsafe { OwnedHandle::from_raw_handle(h) };
-    token_user_sid(&open_token(process.as_raw_handle())?)
+    Ok(unsafe { OwnedHandle::from_raw_handle(h) })
 }
 
 /// The last sub-authority of the token's integrity label SID (the RID: `0x2000` medium, …).
@@ -155,16 +154,15 @@ pub fn own_facts() -> io::Result<TokenFacts> {
     token_facts(&open_token(me)?)
 }
 
+/// Process `pid`'s [`TokenFacts`] (the server's check on a pipe client).
+pub fn process_token(pid: u32) -> io::Result<TokenFacts> {
+    token_facts(&open_token(open_process(pid)?.as_raw_handle())?)
+}
+
 /// Process `pid`'s [`TokenFacts`] and its image path (`QueryFullProcessImageNameW`, Win32 form;
 /// `None` if Windows won't say). One process handle for both.
 pub fn process_facts(pid: u32) -> io::Result<(TokenFacts, Option<std::path::PathBuf>)> {
-    // SAFETY: no pointer arguments; a null return is checked.
-    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if h.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: OpenProcess succeeded, so `h` is a new handle we own.
-    let process = unsafe { OwnedHandle::from_raw_handle(h) };
+    let process = open_process(pid)?;
     let facts = token_facts(&open_token(process.as_raw_handle())?)?;
     let mut buf = vec![0u16; 32 * 1024];
     let mut len = buf.len() as u32;
@@ -204,12 +202,12 @@ mod tests {
     fn own_sid_is_a_sid_and_matches_our_pid() {
         let sid = own_sid().unwrap();
         assert!(crate::sddl::is_sid_string(&sid), "{sid}");
-        assert_eq!(process_sid(std::process::id()).unwrap(), sid);
         assert!(own_logon_luid().unwrap() != 0);
         let me = own_facts().unwrap();
         assert_eq!(me.sid, sid);
         assert!(me.integrity_rid >= crate::peer::MEDIUM_RID, "{me:?}");
         assert!(!me.app_container && !me.restricted);
+        assert_eq!(process_token(std::process::id()).unwrap(), me);
         let (them, image) = process_facts(std::process::id()).unwrap();
         assert_eq!(them, me);
         assert_eq!(

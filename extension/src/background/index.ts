@@ -37,6 +37,7 @@ import {
   parsePageRequest,
   wipeBytes,
 } from "../shared/messages.js";
+import { desktopServesPasskeys } from "../shared/nm-protocol.js";
 import { CodeError, PortRpc, errorCode } from "../shared/port-rpc.js";
 import { hasExactly, isObj, isStr } from "../shared/validate.js";
 import { parseFirstHead } from "../shared/first-head.js";
@@ -44,6 +45,7 @@ import { type ThemeId, DEFAULT_THEME, followTheme, parseTheme } from "../shared/
 import type { MatchResult } from "../shared/vault-types.js";
 import { FillService } from "./fill.js";
 import { IdentityService } from "./identity.js";
+import { RecipeService } from "./recipes.js";
 import { CardService } from "./card.js";
 import { IconCapture, readFavicon } from "./icon-capture.js";
 import { InlineTokens } from "./inline-tokens.js";
@@ -178,7 +180,7 @@ function view(): StateView {
 }
 
 async function refreshBadge(): Promise<void> {
-  const b = badgeFor(state, alert);
+  const b = badgeFor(state, alert, save.missedCount > 0);
   await platform.setBadge(b.text, b.color);
 }
 
@@ -190,7 +192,11 @@ async function dispatch(e: SessionEvent): Promise<boolean> {
   state = next;
   if (isWipe(prev, next)) await wipe();
   const m = mirrorOf(next);
-  if (m === null) await platform.sessionStorage.clear();
+  if (m === null) {
+    await platform.sessionStorage.clear();
+    // Form-fill.md §13.1: hosts of logins missed while locked outlive a refused unlock (no secret).
+    await save.keepMissed(next.name === "no_device");
+  }
   else await platform.sessionStorage.set(STORAGE.session, m);
   if (next.name === "unlocked" && prev.name !== "unlocked") {
     // A new unlock: events of the previous one (a socket close, a nudge sync) no longer apply.
@@ -200,6 +206,8 @@ async function dispatch(e: SessionEvent): Promise<boolean> {
     else native.start();
     // F2: field corrections apply while unlocked (form-fill.md §10.4).
     void fill.reclassifyAll();
+    // Form-fill.md §13.1: say which logins weren't saved while locked.
+    void save.resolveMissed();
   }
   await refreshBadge();
   return true;
@@ -218,6 +226,7 @@ async function wipe(): Promise<void> {
   // ports we know and, for documents a restarted worker doesn't know, by a message to every tab.
   fill.onLock();
   identity.onLock();
+  recipes.onLock();
   card.onLock();
   save.onLock();
   rotation.onLock();
@@ -468,6 +477,9 @@ const save = new SaveFlow({
   scheduleExpiryCheck: (ms) => void platform.createAlarm(SAVE_EXPIRY_ALARM, ms),
   setTabBadge: platform.setTabBadge,
   lockNow: () => serial(() => lock("reauth_locked")),
+  vault,
+  storeMissed: (list) => (list === null ? platform.sessionStorage.remove(STORAGE.missed) : platform.sessionStorage.set(STORAGE.missed, list)),
+  missedChanged: () => void refreshBadge(),
   afterSave: (vaultId, itemId, pageUrl) => icons.afterUse(vaultId, itemId, pageUrl, true, "save"),
   random: () => randomHex(16),
   now: () => Date.now(),
@@ -800,6 +812,13 @@ async function handlePageInner(req: PageRequest): Promise<unknown> {
       return serial(() => fill.removeCorrection(req.vaultId, req.itemId, req.correctionId));
     case "vault.reauth":
       return fill.reauth(req.vaultId, req.itemId, req.mp);
+    // F5 custom form recipes (recipes.ts; form-fill.md §14).
+    case "tab.recipes":
+    case "recipe.preview":
+    case "recipe.fill":
+    case "recipe.draft":
+    case "recipe.save":
+      return recipes.handlePage(req);
     // F3 identities (identity.ts; form-fill.md §11).
     case "tab.identities":
       return identity.tabIdentities();
@@ -848,7 +867,8 @@ async function handlePageInner(req: PageRequest): Promise<unknown> {
       // Item icons for the popup's visible list rows and item header (≤ 40, RGBA, RAM only).
       return vault("itemIcons", { items: req.items });
     case "vault.copy":
-      return vault("copy", { vaultId: req.vaultId, itemId: req.itemId, field: req.field });
+      // `approve` (D116) is the desktop app's prompt; standalone has no such check and no such key.
+      return vault("copy", { vaultId: req.vaultId, itemId: req.itemId, field: req.field, ...(req.approve === true && paired.paired ? { approve: true } : {}) });
     case "vault.totp": {
       const t = await vault("totp", { vaultId: req.vaultId, itemId: req.itemId });
       // Only the period and seconds left are kept, for the in-page code row's ring (fill.ts).
@@ -907,6 +927,11 @@ async function handlePageInner(req: PageRequest): Promise<unknown> {
     case "save.commit":
     case "save.dismiss":
     case "save.vaults":
+    case "save.never":
+    case "save.missed":
+    case "save.missedDismiss":
+    case "never.get":
+    case "never.set":
     case "generated.copy":
     case "generated.fill":
       return save.handlePage(req);
@@ -1004,6 +1029,8 @@ async function handleContent(req: ContentRequest, c: ContentCaller): Promise<unk
       return card.popout(c);
     case "content.fillAck":
       return { accepted: fill.onAck(c, req.fillId, req.result) };
+    case "content.recipeForm":
+      return recipes.onReport(c, req);
     case "content.rotationForm":
       return rotation.onFormReport(c, req);
     case "content.classify":
@@ -1079,6 +1106,17 @@ const fill: FillService = new FillService({
   lockNow: () => serial(() => lock("reauth_locked")),
   sendToDocument: platform.sendToDocument,
   sendToTab: platform.sendToTab,
+  requestUnlock: async () => {
+    if (paired.paired) {
+      try {
+        await paired.unlockRequest();
+        return "desktop";
+      } catch {
+        // The desktop app isn't answering: the popup says so and offers what to do.
+      }
+    }
+    return (await platform.openActionPopup()) ? "popup" : "none";
+  },
   activeTab: platform.activeTab,
   redeem: (token, tabId) => inlineTokens.redeem(token, tabId),
   persistDeviceState: async (ds) => {
@@ -1144,6 +1182,24 @@ const identity: IdentityService = new IdentityService({
   now: () => Date.now(),
 });
 
+// F5 custom form recipes (recipes.ts): the popup's list, preview, fill and "Save this form as a recipe".
+const recipes: RecipeService = new RecipeService({
+  vault,
+  pure: async (method, params, timeoutMs) => (await ensureOffscreen()).call(method, params, timeoutMs),
+  sessionState: () => state.name,
+  sendToTab: platform.sendToTab,
+  sendToDocument: platform.sendToDocument,
+  activeTab: platform.activeTab,
+  expectAck: (fillId, documentId, ms) => fill.expectAck(fillId, documentId, ms),
+  cancelAck: (fillId, result) => fill.cancelAck(fillId, result),
+  persistDeviceState: async (ds) => {
+    if (state.name === "unlocked") await persistDeviceState(state.username, ds);
+  },
+  randomId: () => randomHex(16),
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+});
+
 /** e2e only (dev builds): "window" makes every passkey request use the window, as where no bubble fits. */
 let passkeyUi: "auto" | "window" = "auto";
 
@@ -1172,6 +1228,7 @@ const passkey = new PasskeyFlow({
     await platform.sendToDocument(tabId, documentId, { type: "passkey.bubbleClose" });
   },
   paired: () => paired.paired,
+  noPasskeys: () => paired.paired && !desktopServesPasskeys(navigator.userAgent),
 });
 windows.onWindowRemoved((id) => passkey.onWindowRemoved(id));
 
@@ -1333,10 +1390,14 @@ async function init(): Promise<void> {
   if (isPaired) paired.start();
   if (state.name === "unlocked") {
     native.start();
+    await save.restoreMissed(await platform.sessionStorage.get(STORAGE.missed));
   } else {
     // Whatever a dead session left behind goes (TM-R19); a locked extension keeps no offscreen
     // document, not even for a pending save (review A C3).
+    // Only the hosts of logins missed while locked stay (form-fill.md §13.1): no secret.
+    const missed = await platform.sessionStorage.get(STORAGE.missed);
     await platform.sessionStorage.clear();
+    if (hasDevice) await save.restoreMissed(missed);
     if (offscreenAlive) await offscreenDoc.close();
   }
   await refreshBadge();

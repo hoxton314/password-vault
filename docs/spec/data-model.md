@@ -106,6 +106,7 @@ Rules (normative, enforced in `pvault-core`):
 | `0x0004` | `identity` | |
 | `0x0005` | `ssh_key` | Served by the Linux ssh-agent (TM-R22) |
 | `0x0006` | `keyring_secret` | One Secret Service item, served by the Linux daemon from the "Keyring" vault (D8, §2.10). Added in Phase 3 |
+| `0x0007` | `form_recipe` | Custom form recipe, tied to a host or reusable (D71, D118, §22.2) |
 | `0x0100` | `folder` | Folder names are metadata, so folders are encrypted items (§4.2) |
 | `0x0101` | `vault_settings` | One per vault: vault name, trash retention, rotation-queue settings (§4.1) |
 | `0x0102` | `rotation_log` | One per agent session: the encrypted M9 audit log (rotation-agent §4.5 M9). Reserved until an agent is built (D50) |
@@ -183,7 +184,7 @@ LoginOverview = { CommonOverview,
   ? otp_kind: "totp" / "hotp",
   ? passkeys: [* PasskeyRef],
   ? rotation: RotationOverview,
-  ? source: { kind: "edge" / "apple" / tstr, imported_at: ms },
+  ? source: { kind: "edge" / "apple" / "bitwarden" / "onepassword" / "keepass" / "firefox" / tstr, imported_at: ms },
   ? allowed_frame_origins: [* AllowedFrameOrigin],  ; D49, url-matching §3 / §7.1; absent or empty = copy-only in every cross-origin frame
   ? icon: ItemIcon,                  ; §17: the site's favicon, cosmetic
   ? field_corrections: [* FieldCorrection],  ; form-fill §10 (F2): "teach this field", ≤ 32
@@ -360,7 +361,7 @@ without decrypting private keys.
 | Type | Overview | Details |
 |---|---|---|
 | `folder` (0x0100) | `name` (as `title`), `? parent_id: id`, `? sort: int` | empty common details |
-| `vault_settings` (0x0101) | `title` = vault name, `? keyring: {device: id} / "shared"` (D73, §19.1), `? icon: tstr`, `trash_retention_days: uint` (default 30, range 1–365), `? rotation: {daily_goal: uint, ? agent_categories: [* tstr]}` (rotation-agent §2.8; `agent_categories` is **deferred**, used only if agent mode is built, rotation-agent §4, D50), `? account_policy_hint` (mirror of the server-side D22 values for display, §5.2), `? theme: tstr` (personal vault only: the account's UI theme, below) | `? hibp_decoy_key: bstr .size 32` (personal vault only; deterministic HIBP decoys, api.md §7.1, CR-9), common details |
+| `vault_settings` (0x0101) | `title` = vault name, `? keyring: {device: id} / "shared"` (D73, §19.1), `? icon: tstr`, `trash_retention_days: uint` (default 30, range 1–365), `? rotation: {daily_goal: uint, ? agent_categories: [* tstr]}` (rotation-agent §2.8; `agent_categories` is **deferred**, used only if agent mode is built, rotation-agent §4, D50), `? account_policy_hint` (mirror of the server-side D22 values for display, §5.2), `? theme: tstr` (personal vault only: the account's UI theme, below), `? never_save: [* tstr]` (personal vault only, §22.1) | `? hibp_decoy_key: bstr .size 32` (personal vault only; deterministic HIBP decoys, api.md §7.1, CR-9), common details |
 | `rotation_log` (0x0102) | `started_at`, `ended_at`, `item_count`, `outcome_counts: {* tstr => uint}` | `entries: [* {ts, handle, item_id, action, frame_origin, approval, result, taint: [* tstr]}]` (rotation-agent §4.5 M9; deferred, D50) |
 
 Exactly one `vault_settings` item per vault; it is created with the vault and is never trashed. A second
@@ -1770,3 +1771,35 @@ These stay only in the merged item. Everything else of the copy is unchanged (pa
 fields, …). Consequence: when the merge keeps no merged item (the remote part can't be written by this
 reader, or the result breaks an invariant, api.md §5.5 rule 5), a passkey or HOTP seed that existed only
 in the local version is not kept anywhere.
+
+## 22. Never-save list and form recipes (D115, D118, owner 2026-12-22)
+
+### 22.1 `vault_settings.never_save`
+
+Optional overview key of the **personal** vault's `vault_settings` (§2.9): `? never_save: [* tstr]`, hosts as
+url-matching §4 normalises them, each at most once, sorted, ≤ 500 entries, ≤ 253 characters each.
+
+- Written online by `Client::set_never_save(url, on)`; the 501st host is refused (`too_many`).
+- A value that isn't a list, or an entry that isn't text, never fails the decode: it is kept and read as absent.
+- Merge (api.md §5.5): **by element** against the base: hosts added on either side are kept, hosts removed on either side are
+  removed. It never causes a conflict copy.
+- The server sees only that the settings item changed. The list is browsing metadata, so it lives in the encrypted
+  item and not in the browser's storage.
+
+### 22.2 `form_recipe` (0x0007)
+
+| Overview | Details |
+|---|---|
+| `title`, `? site: tstr` (exact host, url-matching §4; absent = a reusable profile), `field_count: uint` | `fields: [1*64 RecipeField]`, common details |
+
+```cddl
+RecipeField = { id: bstr .size 16, field: FieldAnchor, value: RecipeValue }
+RecipeValue = { text: tstr }                                  ; ≤ 2,048 characters
+            / { link: { vault_id: id, item_id: id, field: tstr } }
+```
+
+- `link.field` is an identity `id_type` of form-fill §11.2 other than `national_id`, `passport_no`, `licence_no`, or
+  `username` for a login. Any other word is kept and never resolved.
+- The values are in the details because a literal may be personal. Unknown keys and values are kept (§1.2).
+- Merge: `fields` by `id`, as `field_corrections`; `field_count` is recomputed.
+- A client that doesn't know type `0x0007` keeps the item untouched (§1.2) and shows it as "made by a newer version".

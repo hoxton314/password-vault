@@ -5,6 +5,7 @@ use core::fmt;
 use csv_core::{ReadFieldResult, Reader, ReaderBuilder, Terminator};
 use zeroize::{Zeroize, Zeroizing};
 
+use super::formats::{self, FormatSpec, Role};
 use super::{
     CellRef, Column, ImportError, ImportFormat, MAX_FILE_BYTES, MAX_REPORTED_CELLS, MAX_ROWS,
     TextEncoding, cp1250,
@@ -17,18 +18,28 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 pub(super) struct Row {
     /// Row number, header = 1.
     pub row: u32,
-    /// Edge `name` / Apple `Title`.
+    /// The title column (none for Firefox).
     pub title: Zeroizing<String>,
-    /// `url` / `URL`.
+    /// The URL column as in the file; Bitwarden's may hold several URIs.
     pub url: Zeroizing<String>,
-    /// `username` / `Username`.
+    /// The username column.
     pub username: Zeroizing<String>,
-    /// `password` / `Password` (may be empty).
+    /// The password column (may be empty).
     pub password: SecretString,
-    /// Edge `note` / Apple `Notes` (may be empty).
+    /// The notes column (may be empty).
     pub notes: SecretString,
-    /// Apple `OTPAuth` (may be empty; always empty for Edge).
+    /// The one-time-code column (may be empty).
     pub otp_uri: SecretString,
+    /// Bitwarden `fields` (may be empty).
+    pub fields: SecretString,
+    /// Bitwarden `type`.
+    pub kind: Zeroizing<String>,
+    /// KeePassXC `Group`.
+    pub group: Zeroizing<String>,
+    /// 1Password `Tags`.
+    pub tags: Zeroizing<String>,
+    /// 1Password `Archived`.
+    pub archived: Zeroizing<String>,
 }
 
 /// A parsed export: its format, its rows and the unknown columns it had (§1.4: reported and ignored).
@@ -69,112 +80,56 @@ impl fmt::Debug for ParsedCsv {
 
 // ---------------------------------------------------------------------------------------------------
 
-/// Where each known column sits, and its name for errors.
+/// Where each mapped column sits.
 struct Layout {
-    format: ImportFormat,
-    width: usize,
-    title: (usize, &'static str),
-    url: (usize, &'static str),
-    username: (usize, &'static str),
-    password: (usize, &'static str),
-    notes: Option<(usize, &'static str)>,
-    otp: Option<(usize, &'static str)>,
-    names: Vec<Option<&'static str>>,
+    spec: &'static FormatSpec,
+    /// Per header cell: its mapped column, if any.
+    cells: Vec<Option<(Role, &'static str)>>,
 }
 
 impl Layout {
     fn column(&self, index: usize) -> Column {
-        match self.names.get(index).copied().flatten() {
-            Some(n) => Column::Named(n),
+        match self.cells.get(index).copied().flatten() {
+            Some((_, n)) => Column::Named(n),
             None => Column::Index(index),
         }
     }
+
+    fn position(&self, role: Role) -> Option<usize> {
+        self.cells
+            .iter()
+            .position(|c| c.is_some_and(|(r, _)| r == role))
+    }
 }
 
-/// Edge (Chromium) columns: required, then optional (rotation-agent.md §1.2).
-const EDGE_REQUIRED: [&str; 4] = ["name", "url", "username", "password"];
-const EDGE_OPTIONAL: &str = "note";
-/// Apple Passwords columns, all required, in the spec's spelling (rotation-agent.md §1.3, §1.4).
-const APPLE: [&str; 6] = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
-
-/// Detects the format from the header (§1.4): names compared case-insensitively, after trimming
-/// spaces, by name not position. Edge = `{name,url,username,password}` plus optional `note`;
-/// Apple = all six of `{Title,URL,Username,Password,Notes,OTPAuth}`. A header holding columns that only
-/// the other format has (e.g. `name` and `Title`) is ambiguous and refused. Other columns are extras.
+/// Detects the format from the header ([`formats::detect`]) and maps its columns. Other columns are
+/// extras: reported, never imported.
 fn detect(header: &[Zeroizing<String>]) -> Result<(Layout, Vec<String>), ImportError> {
-    let norm: Vec<String> = header
-        .iter()
-        .map(|h| h.trim().to_ascii_lowercase())
-        .collect();
-    let has = |n: &str| norm.iter().any(|h| h == &n.to_ascii_lowercase());
-    let edge_only = ["name", "note"];
-    let apple_only = ["title", "notes", "otpauth"];
-    let format = if APPLE.iter().all(|n| has(n)) && !edge_only.iter().any(|n| has(n)) {
-        ImportFormat::Apple
-    } else if EDGE_REQUIRED.iter().all(|n| has(n)) && !apple_only.iter().any(|n| has(n)) {
-        ImportFormat::Edge
-    } else {
-        return Err(ImportError::UnknownFormat {
-            columns: header.len(),
-        });
-    };
-    let known: Vec<&'static str> = match format {
-        ImportFormat::Edge => EDGE_REQUIRED
+    let names: Vec<String> = header.iter().map(|h| h.trim().to_owned()).collect();
+    let spec = formats::detect(&names).ok_or(ImportError::UnknownFormat {
+        columns: header.len(),
+    })?;
+    let mut cells: Vec<Option<(Role, &'static str)>> = Vec::with_capacity(names.len());
+    let mut extras = Vec::new();
+    for h in &names {
+        let known = spec
+            .columns
             .iter()
             .copied()
-            .chain([EDGE_OPTIONAL])
-            .collect(),
-        ImportFormat::Apple => APPLE.to_vec(),
-    };
-    let mut names = vec![None; header.len()];
-    let mut extras = Vec::new();
-    for (i, h) in norm.iter().enumerate() {
-        match known.iter().find(|k| k.eq_ignore_ascii_case(h)) {
-            Some(k) => {
-                if names.contains(&Some(*k)) {
-                    return Err(ImportError::DuplicateColumn {
-                        column: Column::Named(k),
-                    });
-                }
-                names[i] = Some(*k);
+            .find(|(_, n)| n.eq_ignore_ascii_case(h));
+        match known {
+            Some((_, n)) if cells.contains(&known) => {
+                return Err(ImportError::DuplicateColumn {
+                    column: Column::Named(n),
+                });
             }
+            Some(_) => {}
             // Cut to 64 characters: a name for the preview, not data.
-            None => extras.push(header[i].trim().chars().take(64).collect()),
+            None => extras.push(h.chars().take(64).collect()),
         }
+        cells.push(known);
     }
-    let pos = |n: &'static str| names.iter().position(|x| *x == Some(n)).map(|i| (i, n));
-    // The required columns were checked above, so every `pos` of one is `Some`; `UnknownFormat` is
-    // only a fallback that can't happen.
-    let req = |n: &'static str| {
-        pos(n).ok_or(ImportError::UnknownFormat {
-            columns: header.len(),
-        })
-    };
-    let layout = match format {
-        ImportFormat::Edge => Layout {
-            format,
-            width: header.len(),
-            title: req("name")?,
-            url: req("url")?,
-            username: req("username")?,
-            password: req("password")?,
-            notes: pos(EDGE_OPTIONAL),
-            otp: None,
-            names,
-        },
-        ImportFormat::Apple => Layout {
-            format,
-            width: header.len(),
-            title: req("Title")?,
-            url: req("URL")?,
-            username: req("Username")?,
-            password: req("Password")?,
-            notes: Some(req("Notes")?),
-            otp: Some(req("OTPAuth")?),
-            names,
-        },
-    };
-    Ok((layout, extras))
+    Ok((Layout { spec, cells }, extras))
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -187,6 +142,22 @@ struct Records<'a> {
     scratch: Zeroizing<Vec<u8>>,
     /// Row number of the last record returned (header = 1).
     row: u32,
+    /// Quoted cells use backslash escapes ([`Records::use_backslash_escapes`]).
+    backslash: bool,
+}
+
+/// RFC 4180: `,` delimiter, `"` quoting with `""` as the escape, no comments. `Terminator::CRLF`
+/// accepts CR, LF and CRLF (§1.4); blank lines between records are skipped.
+fn tokenizer(escape: Option<u8>) -> Reader {
+    ReaderBuilder::new()
+        .delimiter(b',')
+        .quote(b'"')
+        .double_quote(true)
+        .escape(escape)
+        .comment(None)
+        .quoting(true)
+        .terminator(Terminator::CRLF)
+        .build()
 }
 
 /// What the tokenizer hands back per cell: the raw bytes, still undecoded.
@@ -194,26 +165,24 @@ type RawCell = Zeroizing<Vec<u8>>;
 
 impl<'a> Records<'a> {
     fn new(input: &'a [u8]) -> Self {
-        // RFC 4180: `,` delimiter, `"` quoting with `""` as the escape, no comments. `Terminator::CRLF`
-        // accepts CR, LF and CRLF (§1.4); blank lines between records are skipped.
-        let rdr = ReaderBuilder::new()
-            .delimiter(b',')
-            .quote(b'"')
-            .double_quote(true)
-            .escape(None)
-            .comment(None)
-            .quoting(true)
-            .terminator(Terminator::CRLF)
-            .build();
         Self {
-            rdr,
+            rdr: tokenizer(None),
             input,
             pos: 0,
             // A cell can't be longer than the input, so the scratch buffer never grows (no
             // reallocation leaves a copy behind). +1 so an empty input still gets a slice.
             scratch: Zeroizing::new(vec![0u8; input.len() + 1]),
             row: 0,
+            backslash: false,
         }
+    }
+
+    /// Reads the records from here on with KeePass's escapes: inside quotes, `\"` is a quote and `\\` a
+    /// backslash (its "KeePass CSV (1.x)" export is not RFC 4180; §1.3a). Call it between records: the
+    /// new tokenizer starts at a record's start, where a left-over line feed is a blank line.
+    fn use_backslash_escapes(&mut self) {
+        self.rdr = tokenizer(Some(b'\\'));
+        self.backslash = true;
     }
 
     /// Reads the next record into `cells` (cleared first). `Ok(false)` at the end of the input.
@@ -244,7 +213,8 @@ impl<'a> Records<'a> {
                     if cells.is_empty() {
                         self.row = self.row.saturating_add(1);
                     }
-                    if self.pos == self.input.len() && !closed_at_eof(&self.input[start..self.pos])
+                    if self.pos == self.input.len()
+                        && !closed_at_eof(&self.input[start..self.pos], self.backslash)
                     {
                         return Err(ImportError::UnterminatedQuote {
                             row: self.row,
@@ -271,7 +241,8 @@ impl<'a> Records<'a> {
 /// silently closes an open quote at end of input; a truncated export (§1.4) must be refused instead.
 /// Leading terminators are blank lines csv-core skipped; trailing ones end the record. A quoted cell is
 /// closed when, after its opening quote, it ends in an odd number of quotes (`""` is an escaped quote).
-fn closed_at_eof(raw: &[u8]) -> bool {
+/// With backslash escapes the cell is scanned forward for its closing quote instead.
+fn closed_at_eof(raw: &[u8], backslash: bool) -> bool {
     let is_term = |b: &u8| *b == b'\r' || *b == b'\n';
     let start = raw.iter().position(|b| !is_term(b)).unwrap_or(raw.len());
     let end = raw
@@ -280,6 +251,17 @@ fn closed_at_eof(raw: &[u8]) -> bool {
         .map_or(start, |i| i + 1);
     let cell = &raw[start..end.max(start)];
     match cell.split_first() {
+        Some((b'"', body)) if backslash => {
+            let mut i = 0;
+            while i < body.len() {
+                match (body[i], body.get(i + 1)) {
+                    (b'\\', _) | (b'"', Some(b'"')) => i += 2,
+                    (b'"', _) => return true,
+                    _ => i += 1,
+                }
+            }
+            false
+        }
         Some((b'"', body)) => body.iter().rev().take_while(|b| **b == b'"').count() % 2 == 1,
         _ => true,
     }
@@ -342,6 +324,9 @@ pub(super) fn parse(file: SecretBytes, encoding: TextEncoding) -> Result<ParsedC
         });
     }
     let (layout, extra_columns) = detect(&header)?;
+    if layout.spec.format == ImportFormat::KeePass2 {
+        records.use_backslash_escapes();
+    }
 
     let mut rows = Vec::new();
     let mut more = false;
@@ -362,10 +347,10 @@ pub(super) fn parse(file: SecretBytes, encoding: TextEncoding) -> Result<ParsedC
         if data_rows > MAX_ROWS {
             return Err(ImportError::TooManyRows);
         }
-        if cells.len() != layout.width {
+        if cells.len() != layout.cells.len() {
             return Err(ImportError::FieldCount {
                 row,
-                expected: layout.width,
+                expected: layout.cells.len(),
                 found: cells.len(),
             });
         }
@@ -391,22 +376,30 @@ pub(super) fn parse(file: SecretBytes, encoding: TextEncoding) -> Result<ParsedC
             rows.clear();
             continue;
         }
-        let mut take = |i: usize| core::mem::take(&mut decoded[i]);
+        let mut take = |role: Role| match layout.position(role) {
+            Some(i) => core::mem::take(&mut decoded[i]),
+            None => Zeroizing::default(),
+        };
         rows.push(Row {
             row,
-            title: take(layout.title.0),
-            url: take(layout.url.0),
-            username: take(layout.username.0),
-            password: into_secret(take(layout.password.0)),
-            notes: into_secret(layout.notes.map(|(i, _)| take(i)).unwrap_or_default()),
-            otp_uri: into_secret(layout.otp.map(|(i, _)| take(i)).unwrap_or_default()),
+            title: take(Role::Title),
+            url: take(Role::Url),
+            username: take(Role::Username),
+            password: into_secret(take(Role::Password)),
+            notes: into_secret(take(Role::Notes)),
+            otp_uri: into_secret(take(Role::Otp)),
+            fields: into_secret(take(Role::Fields)),
+            kind: take(Role::Kind),
+            group: take(Role::Group),
+            tags: take(Role::Tags),
+            archived: take(Role::Archived),
         });
     }
     if !bad.is_empty() {
         return Err(ImportError::NotUtf8 { cells: bad, more });
     }
     Ok(ParsedCsv {
-        format: layout.format,
+        format: layout.spec.format,
         rows,
         extra_columns,
     })
@@ -436,7 +429,28 @@ mod tests {
             (b"", true),
         ] {
             assert_eq!(
-                closed_at_eof(raw),
+                closed_at_eof(raw, false),
+                closed,
+                "{:?}",
+                String::from_utf8_lossy(raw)
+            );
+        }
+    }
+
+    #[test]
+    fn closed_at_eof_with_backslash_escapes() {
+        for (raw, closed) in [
+            (&b"\"a\\\""[..], false),
+            (b"\"a\\\\\"", true),
+            (b"\"a\\\\\"\r\n", true),
+            (b"\"a\\\"b\"", true),
+            (b"\"a\"\"", false),
+            (b"\"\"", true),
+            (b"\"", false),
+            (b"a\\", true),
+        ] {
+            assert_eq!(
+                closed_at_eof(raw, true),
                 closed,
                 "{:?}",
                 String::from_utf8_lossy(raw)

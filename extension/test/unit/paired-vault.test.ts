@@ -66,6 +66,24 @@ describe("paired vault mapping (D65)", () => {
     await assert.rejects(pairedVault(f.deps, "fillValues", { vaultId: VID, itemId: IID, url: "https://a.test/", topUrl: null, allowSibling: false }), /bad_daemon_output/);
   });
 
+  it("D116 copy: `approve` goes along only when the owner said so", async () => {
+    const f = fake({ copy_value: { value: "synthetic-pw" } });
+    await pairedVault(f.deps, "copy", { vaultId: VID, itemId: IID, field: "password", approve: true });
+    assert.equal(f.sent[0]!.fields["approve"], true);
+    await pairedVault(f.deps, "copy", { vaultId: VID, itemId: IID, field: "password" });
+    assert.equal("approve" in f.sent[1]!.fields, false);
+    await assert.rejects(pairedVault(f.deps, "copy", { vaultId: VID, itemId: IID, field: "password", approve: false }), /bad_request/);
+  });
+
+  it("D115 never list: never_save / set_never_save and find_for_save's `never`", async () => {
+    const f = fake({ never_save: { never: true }, set_never_save: { changed: true }, find_for_save: { action: "never" } });
+    assert.deepEqual(await pairedVault(f.deps, "neverSave", { url: "https://a.test/" }), { never: true });
+    assert.deepEqual(await pairedVault(f.deps, "setNeverSave", { url: "https://a.test/", on: true }), { changed: true, deviceState: null });
+    assert.deepEqual(f.sent[1], { type: "set_never_save", fields: { url: "https://a.test/", on: true } });
+    assert.deepEqual(await pairedVault(f.deps, "findForSave", { url: "https://a.test/", username: "u", password: "p" }), { action: "never" });
+    await assert.rejects(pairedVault(fake({ never_save: {} }).deps, "neverSave", { url: "https://a.test/" }), /bad_daemon_output/);
+  });
+
   it("copy: scoped to the active tab's URL, value goes to the clipboard, not back to the popup", async () => {
     const f = fake({ copy_value: { value: "synthetic-pw" } });
     const r = await pairedVault(f.deps, "copy", { vaultId: VID, itemId: IID, field: "password" });

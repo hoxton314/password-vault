@@ -6,6 +6,7 @@
 //! ctap-check run      # register (PIN, touch) → assert (PIN, touch) → approval with PIN (PIN,
 //!                     # touch, touch: makes the approval key) → 2 touch-only approvals
 //! ctap-check select   # two keys plugged in: touch one; prints which was picked
+//! ctap-check cancel   # a waiting touch is cancelled, twice (no touch, no PIN)
 //! ```
 //!
 //! The PIN is read from the terminal without echo and never printed. Output is non-secret.
@@ -70,11 +71,32 @@ fn info() -> Res<()> {
 fn select() -> Res<()> {
     let ctap = Ctap::system();
     let n = ctap.devices().map_err(|e| e.to_string())?.len();
-    println!("{n} keys plugged in; touch the one you want (the others keep blinking ~30 s)");
+    println!("{n} keys plugged in; touch the one you want (the others stop then)");
     let t0 = std::time::Instant::now();
     match ctap.choose() {
         Ok(_) => println!("RESULT: picked a key after {:?}", t0.elapsed()),
         Err(e) => println!("RESULT: {e}"),
+    }
+    Ok(())
+}
+
+/// Cancels a request that waits for a touch, twice in a row: the key must stop blinking at once
+/// and take the second request (D114: a fingerprint match ends the touch).
+fn cancel() -> Res<()> {
+    println!("don't touch the key: it blinks and stops after 2 s, twice");
+    let ctap = std::sync::Arc::new(Ctap::system());
+    for round in 1..=2 {
+        let c = ctap.clone();
+        let t0 = std::time::Instant::now();
+        // An id no key holds: the key blinks, then would say "no credentials".
+        let waiting = std::thread::spawn(move || {
+            c.approval_touch(&[rand32().to_vec()], &rand32())
+                .map(|_| ())
+        });
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        ctap.cancel();
+        let r = waiting.join().map_err(|_| "thread")?;
+        println!("RESULT {round}: {r:?} after {:?}", t0.elapsed());
     }
     Ok(())
 }
@@ -209,7 +231,8 @@ fn main() {
         Some("info") => info(),
         Some("run") => run(),
         Some("select") => select(),
-        _ => Err("usage: ctap-check info|run|select".into()),
+        Some("cancel") => cancel(),
+        _ => Err("usage: ctap-check info|run|select|cancel".into()),
     };
     if let Err(e) = r {
         println!("RESULT: FAILED: {e}");

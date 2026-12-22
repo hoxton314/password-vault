@@ -44,14 +44,15 @@ impl View {
     }
 }
 
-/// The item types a user can filter by (and create, except the keyring).
-pub const TYPES: [&str; 6] = [
+/// The item types a user can filter by (and create, except the keyring and form recipes).
+pub const TYPES: [&str; 7] = [
     kinds::LOGIN,
     kinds::SECURE_NOTE,
     kinds::CARD,
     kinds::IDENTITY,
     kinds::SSH_KEY,
     kinds::KEYRING_SECRET,
+    kinds::FORM_RECIPE,
 ];
 
 /// People's name for an item type.
@@ -63,6 +64,7 @@ pub fn type_label(kind: &str) -> &str {
         kinds::IDENTITY => "Identity",
         kinds::SSH_KEY => "SSH key",
         kinds::KEYRING_SECRET => "Keyring secret",
+        kinds::FORM_RECIPE => "Form recipe",
         other => other,
     }
 }
@@ -243,6 +245,7 @@ pub fn type_plural(kind: &str) -> &str {
         kinds::IDENTITY => "Identities",
         kinds::SSH_KEY => "SSH keys",
         kinds::KEYRING_SECRET => "Keyring secrets",
+        kinds::FORM_RECIPE => "Form recipes",
         other => other,
     }
 }
@@ -255,6 +258,7 @@ pub fn type_icon(kind: &str) -> Icon {
         kinds::IDENTITY => Icon::Identity,
         kinds::SSH_KEY => Icon::SshKey,
         kinds::KEYRING_SECRET => Icon::Keyring,
+        kinds::FORM_RECIPE => Icon::Fill,
         _ => Icon::Login,
     }
 }

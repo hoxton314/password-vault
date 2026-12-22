@@ -46,6 +46,8 @@ use serde_json::{Value, json};
 
 use super::errors::{ce, internal};
 use super::vault::{DaemonClient, Vault, locate, parse_item, refuse_record_lookalike};
+#[cfg(unix)]
+use super::verify_user::VerifyFor;
 use super::{DaemonBackend, DaemonTransport, quick_anchor};
 use crate::daemon::{Prompter, request_connection};
 
@@ -603,7 +605,7 @@ pub(crate) struct Verified {
 impl<T: DaemonTransport> DaemonBackend<T> {
     /// The user verification of one use (C2, D66): a sensitive login (D24) asks for the master
     /// password (UV = 1 and the re-auth); otherwise, when `ask`, D66's verification on Linux (the
-    /// quick-unlock PIN through the TPM, else the master password) or the master password
+    /// quick-unlock PIN through the TPM, else the master password; or a fingerprint, D114) or the master password
     /// elsewhere (UV = 1, no re-auth). Without either UV = 0.
     pub(crate) async fn verify(
         &self,
@@ -627,7 +629,8 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             });
         }
         #[cfg(unix)]
-        self.verify_user(vault, prompts, purpose).await?;
+        self.verify_user(vault, prompts, VerifyFor::Passkey, purpose)
+            .await?;
         #[cfg(not(unix))]
         vault.confirm_mp(prompts, purpose).await?;
         Ok(Verified {

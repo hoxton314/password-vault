@@ -247,6 +247,8 @@ const EXEMPT: readonly string[] = [
   "identityPlan",
   "identityCapture",
   "identityCoverage",
+  "recipeDraft",
+  "recipePlan",
   "cardPreview",
   "cardFill",
   "cardCapture",

@@ -8,6 +8,7 @@ use super::kinds::{
     SecureNoteDetails, SshKeyDetails, SshKeyOverview, VaultSettingsDetails, VaultSettingsOverview,
 };
 use super::login::{LoginDetails, LoginOverview};
+use super::recipe::{FormRecipeDetails, FormRecipeOverview};
 use super::{
     Ctx, ItemType, MAX_DETAILS_PAYLOAD, MAX_OVERVIEW_PAYLOAD, ModelError, Part, SCHEMA_VERSION,
     invalid,
@@ -95,6 +96,8 @@ pub enum OverviewBody {
     SshKey(SshKeyOverview),
     /// §2.10: Secret Service item (D8).
     KeyringSecret(KeyringSecretOverview),
+    /// §22.2: a custom form recipe (F5).
+    FormRecipe(FormRecipeOverview),
     /// §2.9.
     Folder(FolderOverview),
     /// §2.9.
@@ -115,6 +118,7 @@ impl OverviewBody {
             Self::Identity(_) => ItemType::Identity,
             Self::SshKey(_) => ItemType::SshKey,
             Self::KeyringSecret(_) => ItemType::KeyringSecret,
+            Self::FormRecipe(_) => ItemType::FormRecipe,
             Self::Folder(_) => ItemType::Folder,
             Self::VaultSettings(_) => ItemType::VaultSettings,
             Self::RotationLog(_) => ItemType::RotationLog,
@@ -185,6 +189,8 @@ pub enum DetailsBody {
     SshKey(SshKeyDetails),
     /// §2.10: Secret Service item (D8).
     KeyringSecret(KeyringSecretDetails),
+    /// §22.2: a custom form recipe (F5).
+    FormRecipe(FormRecipeDetails),
     /// §2.9: common details only.
     Folder,
     /// §2.9.
@@ -205,6 +211,7 @@ impl DetailsBody {
             Self::Identity(_) => ItemType::Identity,
             Self::SshKey(_) => ItemType::SshKey,
             Self::KeyringSecret(_) => ItemType::KeyringSecret,
+            Self::FormRecipe(_) => ItemType::FormRecipe,
             Self::Folder => ItemType::Folder,
             Self::VaultSettings(_) => ItemType::VaultSettings,
             Self::RotationLog(_) => ItemType::RotationLog,
@@ -281,6 +288,7 @@ pub fn decode_overview(item_type: ItemType, payload: &[u8]) -> Result<Overview> 
         ItemType::KeyringSecret => {
             OverviewBody::KeyringSecret(KeyringSecretOverview::read(&mut f, ctx)?)
         }
+        ItemType::FormRecipe => OverviewBody::FormRecipe(FormRecipeOverview::read(&mut f, ctx)?),
         ItemType::Folder => OverviewBody::Folder(FolderOverview::read(&mut f)?),
         ItemType::VaultSettings => {
             OverviewBody::VaultSettings(VaultSettingsOverview::read(&mut f, ctx)?)
@@ -312,6 +320,7 @@ pub fn decode_details(item_type: ItemType, payload: &[u8]) -> Result<Details> {
         ItemType::KeyringSecret => {
             DetailsBody::KeyringSecret(KeyringSecretDetails::read(&mut f, ctx)?)
         }
+        ItemType::FormRecipe => DetailsBody::FormRecipe(FormRecipeDetails::read(&mut f, ctx)?),
         ItemType::Folder => DetailsBody::Folder,
         ItemType::VaultSettings => DetailsBody::VaultSettings(VaultSettingsDetails::read(&mut f)?),
         ItemType::RotationLog => DetailsBody::RotationLog(RotationLogDetails::read(&mut f)?),
@@ -340,6 +349,7 @@ pub fn encode_overview(ov: &Overview) -> Result<Vec<u8>> {
         OverviewBody::Identity(b) => b.write(&mut w),
         OverviewBody::SshKey(b) => b.write(&mut w),
         OverviewBody::KeyringSecret(b) => b.write(&mut w)?,
+        OverviewBody::FormRecipe(b) => b.write(&mut w)?,
         OverviewBody::Folder(b) => b.write(&mut w),
         OverviewBody::VaultSettings(b) => {
             if ov.common.trashed_at.is_some() {
@@ -369,6 +379,7 @@ pub fn encode_details(d: &Details) -> Result<SecretBytes> {
         DetailsBody::Identity(b) => b.write(&mut w)?,
         DetailsBody::SshKey(b) => b.write(&mut w),
         DetailsBody::KeyringSecret(b) => b.write(&mut w)?,
+        DetailsBody::FormRecipe(b) => b.write(&mut w)?,
         DetailsBody::Folder => {}
         DetailsBody::VaultSettings(b) => b.write(&mut w),
         DetailsBody::RotationLog(b) => b.write(&mut w),

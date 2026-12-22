@@ -44,6 +44,9 @@ png.workspace = true
 zune-jpeg.workspace = true
 gif.workspace = true
 image-webp.workspace = true
+# D65 (src/nm): the native-messaging daemon key and the paired extensions' keys (ECDSA P-256,
+# PKCS#8).
+p256 = { workspace = true, features = ["pkcs8"] }
 
 # Linux-only front doors (Secret Service, ssh-agent, hotkey fill, logind, tray): not built for
 # Windows (Phase 9), whose daemon is `pvault-winsvc` over the same lib.
@@ -62,9 +65,6 @@ wayland-client.workspace = true
 wayland-protocols-misc.workspace = true
 # Keyring labels are stored NFC (the vault normalises titles); the import compares that form.
 unicode-normalization = { workspace = true, features = ["std"] }
-# D65 (src/nm): the native-messaging daemon key and the paired extensions' keys (ECDSA P-256,
-# PKCS#8).
-p256 = { workspace = true, features = ["pkcs8"] }
 
 # Windows (Phase 9): the boot clock, boot id and the other Win32 pieces (pvault-win holds all
 # unsafe code).

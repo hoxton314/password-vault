@@ -40,7 +40,8 @@ use iced::widget::{column, container, row, span};
 use iced::{Alignment, Element, Length};
 use pvault_native::ipc::prompt_ui::{self, UiAction, UiAnswer};
 use pvault_native::ipc::{
-    PairStage, Prompt, PromptAnswer, PromptKind, PromptUnlockMethod, Request, SettingChange,
+    FingerprintState, PairStage, Prompt, PromptAnswer, PromptKind, PromptUnlockMethod, Request,
+    SettingChange,
 };
 use pvault_ui::blocks::{
     attempts_hint, attention_panel, kv_mono, kv_text, plain_title, rich_title, scope_line,
@@ -315,7 +316,7 @@ impl Prompts {
             .iter_mut()
             .find(|o| o.prompt.prompt_id == prompt.prompt_id)
         {
-            // Only the "insert your key" note changed: nothing new to show or confirm.
+            // Only the key or fingerprint note changed: nothing new to show or confirm.
             if prompt_ui::only_notes_changed(&o.prompt, &prompt) {
                 o.prompt = prompt;
                 return Effect::None;
@@ -355,14 +356,15 @@ impl Prompts {
         focus.and(self.confirm_front())
     }
 
-    /// Tells the daemon what the visible prompt shows, once per content (D62): only a Secret
-    /// Service approval, the exact `kind` rendered, and only the front one (prompts queued behind
-    /// it aren't on screen). A batch covers what joined it only once a UI confirmed showing it.
+    /// Tells the daemon what the visible prompt shows, once per content: only the kinds of
+    /// [`prompt_ui::confirms_shown`], the exact `kind` rendered, and only the front one (prompts
+    /// queued behind it aren't on screen). A batch covers what joined it only once a UI confirmed
+    /// showing it (D62), and the fingerprint reader starts only then (D114).
     fn confirm_front(&mut self) -> Effect<Msg> {
         let Some(o) = self.queue.front_mut() else {
             return Effect::None;
         };
-        if o.confirmed || !matches!(o.prompt.kind, PromptKind::ApproveSecretAccess { .. }) {
+        if o.confirmed || !prompt_ui::confirms_shown(&o.prompt.kind) {
             return Effect::None;
         }
         o.confirmed = true;
@@ -609,6 +611,13 @@ impl Prompts {
                 prompt_ui::KEY_MISSING_NOTE,
                 None,
             ));
+        }
+        if let Some(note) = prompt_ui::fingerprint_note(open.prompt.fingerprint) {
+            let tone = match open.prompt.fingerprint {
+                Some(FingerprintState::Ready) => Tone::Info,
+                _ => Tone::Attention,
+            };
+            body = body.push(ui::banner(tone, "", note, None));
         }
         if let Some(e) = &open.error {
             body = body.push(ui::banner(Tone::Danger, "", e.as_str(), None));
@@ -1550,6 +1559,7 @@ mod tests {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         }
     }
 
@@ -1658,7 +1668,15 @@ mod tests {
             prompt(4, verify(PromptUnlockMethod::QuickUnlockPin, Some(5), None)),
             0,
         );
-        assert!(matches!(e, Effect::Focus(PIN_INPUT)));
+        // Focused, and confirmed as on screen: the fingerprint reader starts on that (D114).
+        let Effect::Batch(parts) = &e else {
+            panic!("focus and confirm")
+        };
+        assert!(matches!(parts[0], Effect::Focus(PIN_INPUT)));
+        assert!(matches!(
+            e.request_list()[..],
+            [Request::PromptShown { prompt_id: 4, .. }]
+        ));
         assert!(p.update(Msg::Primary).requests().is_empty(), "empty");
         p.update(Msg::Pin(SecretInput::new("4711".into())));
         let (id, method, secret) = unlock_answer(&p.update(Msg::Primary));
@@ -2026,6 +2044,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             }
         }
         fn shown(e: &Effect<Msg>) -> Vec<String> {

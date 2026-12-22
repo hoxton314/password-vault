@@ -74,8 +74,6 @@ impl Started {
 
     /// Whether connection `conn` started attempt `id` (NM `rotation_set_generator_policy`: only
     /// for the item the owner has open in that panel).
-    // The paired extension (`crate::nm`) is Linux only for now.
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn started_by(&self, id: &AttemptId, conn: u64) -> bool {
         lock(&self.0).get(id) == Some(&conn)
     }
@@ -323,8 +321,6 @@ async fn act_one<T: DaemonTransport>(
 
 /// One action on `(v, id)` for the paired extension (no revision check: it acts on the item as it
 /// is now). Saves, announces; returns the new revision.
-// The paired extension (`crate::nm`) is Linux only for now.
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) async fn act_now<T: DaemonTransport>(
     vault: &Vault<T>,
     started: &Started,
@@ -347,8 +343,6 @@ pub(crate) async fn act_now<T: DaemonTransport>(
 
 /// §2.6 step 4: sub-step `submitted` (the extension filled and submitted; it retries until this
 /// is acknowledged). Returns the new revision.
-// The paired extension (`crate::nm`) is Linux only for now.
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) async fn set_submitted<T: DaemonTransport>(
     vault: &Vault<T>,
     v: VaultId,
@@ -368,8 +362,6 @@ pub(crate) async fn set_submitted<T: DaemonTransport>(
 }
 
 /// `rotation_start` for the paired extension: `(attempt_id, revision)`.
-// The paired extension (`crate::nm`) is Linux only for now.
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) async fn start_now<T: DaemonTransport>(
     vault: &Vault<T>,
     started: &Started,

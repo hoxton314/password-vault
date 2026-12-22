@@ -142,6 +142,9 @@ Columns: default (= Strict) / Balanced / Relaxed, the allowed range, the kind (�
 
 - **A click can only ever deny.** The draft's "click-to-approve" option was not adopted; it is an
   invariant (§7).
+- **`touch_or_biometric` is built on Linux** through fprintd (D114, `fingerprint.md`). It also lets a
+  fingerprint be the user verification of a paired passkey (`fingerprint.md` §3), beside the PIN. Other
+  platforms have no fingerprint approvals yet and ask for the touch.
 - On a keyless account the factor of option 11 is fixed by crypto §26.7, because there is no key to
   touch.
 - When the account gains a key, the touch comes back (D46). This follows the signed security mode (§1).

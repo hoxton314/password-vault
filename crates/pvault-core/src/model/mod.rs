@@ -53,6 +53,7 @@ mod item;
 mod kinds;
 mod login;
 mod ops;
+mod recipe;
 mod rotation;
 
 pub use cbor::{Extra, RawElement};
@@ -72,9 +73,9 @@ pub use item::{
 };
 pub use kinds::{
     Address, AgentPolicy, CardDetails, CardOverview, FolderOverview, IdentityDetails,
-    IdentityOverview, KeyringBinding, KeyringSecretDetails, KeyringSecretOverview, QueueSettings,
-    RotationLogDetails, RotationLogOverview, SecureNoteDetails, SshKeyDetails, SshKeyOverview,
-    VaultSettingsDetails, VaultSettingsOverview,
+    IdentityOverview, KeyringBinding, KeyringSecretDetails, KeyringSecretOverview, MAX_NEVER_SAVE,
+    QueueSettings, RotationLogDetails, RotationLogOverview, SecureNoteDetails, SshKeyDetails,
+    SshKeyOverview, VaultSettingsDetails, VaultSettingsOverview,
 };
 pub use login::{
     AllowedFrameOrigin, AndroidAppEntry, CorrectionId, FieldCorrection, FieldCorrectionEntry,
@@ -85,6 +86,10 @@ pub use login::{
 pub use ops::{
     InvariantError, attachments_consistent, canonical_vault_settings, check_login_invariants,
     effective_folder_parents, passkeys_consistent,
+};
+pub use recipe::{
+    FormRecipeDetails, FormRecipeOverview, MAX_RECIPE_FIELDS, MAX_RECIPE_LINK_FIELD,
+    MAX_RECIPE_TEXT, RecipeField, RecipeFieldEntry, RecipeFieldId, RecipeLink, RecipeValue,
 };
 pub use rotation::{
     Attempt, AttemptId, Candidate, GeneratorPolicy, RotationDetails, RotationOverview,
@@ -177,6 +182,8 @@ pub enum ItemType {
     SshKey,
     /// `0x0006`: one Secret Service item (D8), served by the Linux daemon from the Keyring vault.
     KeyringSecret,
+    /// `0x0007`: a custom form recipe (form-fill.md §14, data-model.md §22.2).
+    FormRecipe,
     /// `0x0100`: a folder (§4.2).
     Folder,
     /// `0x0101`: one per vault (§4.1).
@@ -198,6 +205,7 @@ impl ItemType {
             0x0004 => Self::Identity,
             0x0005 => Self::SshKey,
             0x0006 => Self::KeyringSecret,
+            0x0007 => Self::FormRecipe,
             0x0100 => Self::Folder,
             0x0101 => Self::VaultSettings,
             0x0102 => Self::RotationLog,
@@ -214,6 +222,7 @@ impl ItemType {
             Self::Identity => 0x0004,
             Self::SshKey => 0x0005,
             Self::KeyringSecret => 0x0006,
+            Self::FormRecipe => 0x0007,
             Self::Folder => 0x0100,
             Self::VaultSettings => 0x0101,
             Self::RotationLog => 0x0102,
@@ -359,14 +368,17 @@ mod tests {
     #[test]
     fn item_type_registry_round_trips() {
         for v in [
-            1u16, 2, 3, 4, 5, 6, 0x100, 0x101, 0x102, 0, 7, 0x8000, 0xffff,
+            1u16, 2, 3, 4, 5, 6, 7, 0x100, 0x101, 0x102, 0, 8, 0x8000, 0xffff,
         ] {
             assert_eq!(ItemType::from_u16(v).to_u16(), v);
         }
         assert_eq!(ItemType::from_u16(0x0005), ItemType::SshKey);
         assert_eq!(ItemType::from_u16(0x0006), ItemType::KeyringSecret);
+        assert_eq!(ItemType::from_u16(0x0007), ItemType::FormRecipe);
+        assert_eq!(ItemType::FormRecipe.to_u16(), 0x0007);
         assert!(ItemType::KeyringSecret.is_known());
-        assert!(!ItemType::from_u16(0x0007).is_known());
+        assert!(ItemType::FormRecipe.is_known());
+        assert!(!ItemType::from_u16(0x0008).is_known());
         assert_eq!(ItemType::Unknown(6).canonical(), ItemType::KeyringSecret);
         assert!(!ItemType::from_u16(0x8000).is_known());
         assert!(ItemType::Unknown(1).is_known());

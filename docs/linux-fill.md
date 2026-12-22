@@ -75,7 +75,8 @@ window between the first touch and the next lock. The daemon shows it as a
 than its class (P3B-8): `type the password of "Example" into the window "~/notes — kitty" of
 "kitty" (pid 4242, /usr/bin/kitty); class and title are the window's own claim`. The exe comes from
 `/proc/<pid>/exe` at `FillBegin`. All of it is a hint: a same-uid process can name its window
-anything and run any binary.
+anything and run any binary. Where the policy allows it (option 11 = `touch_or_biometric`, not the
+default), a fingerprint approves the fill like the touch does (D114, `docs/spec/fingerprint.md`).
 
 **Typing: in-process `zwp_virtual_keyboard_v1`, not `wtype`.** `wayland-client` 0.31.15 +
 `wayland-protocols-misc` 0.3.12 (pure Rust, no libwayland, ~250 lines). Every distinct character
@@ -302,8 +303,10 @@ without padding.
   daemon's prompt (`PromptKind::VerifyUser`): the **quick-unlock PIN**, checked by unsealing the
   quick-unlock record through the TPM (counted like an unlock's PIN, D60; the fifth wrong PIN in a row
   deletes the record and the prompt then asks for the `MP`), or the `MP` when no record is usable. UV
-  = 1 only after it, refused → `reauth_required`; a key touch is never UV. A D24 sensitive login's
-  passkey asks for the `MP` instead (never the PIN). The checks and
+  = 1 only after it, refused → `reauth_required`; a key touch is never UV. On an account with a
+  security key, where option 11 is `touch_or_biometric`, a fingerprint through `fprintd` counts too
+  (D114, `docs/spec/fingerprint.md` §3). A D24 sensitive login's
+  passkey asks for the `MP` instead (never the PIN or a fingerprint). The checks and
   the authenticator are `pvault_core`'s, through the daemon's `Passkey*` IPC requests
   (`backend/passkeys.rs`); the daemon's own records (D63/D64) are never offered or used.
 - Events: `locked` (`reason`), `unlocked`, `state` (`state`), `pairing_removed` (the daemon closes the

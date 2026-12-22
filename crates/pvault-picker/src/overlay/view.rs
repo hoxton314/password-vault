@@ -25,7 +25,7 @@ use iced::widget::text::Span;
 use iced::widget::{Column, Space, column, container, mouse_area, row, scrollable, span};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Shadow};
 use pvault_native::ipc::prompt_ui::{self, UiAction, UiAnswer};
-use pvault_native::ipc::{PairStage, PromptKind, PromptUnlockMethod};
+use pvault_native::ipc::{FingerprintState, PairStage, PromptKind, PromptUnlockMethod};
 use pvault_ui::blocks::{attempts_hint, attention_panel, kv_mono, kv_text, scope_line};
 use pvault_ui::daemon_text::{
     batch_count, batch_joined, batch_rows, capitalise, keyring_access, keyring_verb_counted,
@@ -61,6 +61,14 @@ pub(super) fn controls(kind: &PromptKind) -> &'static [UiAction] {
     }
 }
 
+/// The banner tone of the fingerprint note (D114): it stands out once a finger wasn't accepted.
+pub(crate) fn fingerprint_tone(state: Option<FingerprintState>) -> Tone {
+    match state {
+        Some(FingerprintState::Ready) => Tone::Info,
+        _ => Tone::Attention,
+    }
+}
+
 /// The whole window: the front prompt (nothing between prompts; the window is closed then).
 pub(super) fn view(
     open: Option<&Open>,
@@ -91,6 +99,14 @@ pub(super) fn view(
             Tone::Attention,
             "",
             prompt_ui::KEY_MISSING_NOTE,
+            None,
+        ));
+    }
+    if let Some(note) = prompt_ui::fingerprint_note(open.prompt.fingerprint) {
+        middle = middle.push(ui::banner(
+            fingerprint_tone(open.prompt.fingerprint),
+            "",
+            note,
             None,
         ));
     }
@@ -1482,6 +1498,7 @@ mod tests {
                 requester_pid: Some(42),
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         )

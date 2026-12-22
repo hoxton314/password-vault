@@ -220,7 +220,7 @@ fn multiline_kind(kind: &str) -> bool {
 fn readonly_kind(kind: &str) -> bool {
     matches!(
         kind,
-        kinds::SSH_PUBLIC_KEY | kinds::SSH_FINGERPRINT | kinds::SSH_KEY_TYPE
+        kinds::SSH_PUBLIC_KEY | kinds::SSH_FINGERPRINT | kinds::SSH_KEY_TYPE | kinds::RECIPE_SITE
     )
 }
 
@@ -572,7 +572,8 @@ impl State {
                 };
                 continue;
             }
-            let value = if f.concealed {
+            // A linked recipe row is only kept or removed: its value is another item's.
+            let value = if f.concealed || role == kinds::RECIPE_LINK {
                 Value::Kept
             } else if multiline_kind(&role) {
                 Value::Multi(text_editor::Content::with_text(
@@ -583,7 +584,10 @@ impl State {
             };
             fields.push(FieldEdit {
                 id: Some(f.id.clone()),
-                label: f.label.clone(),
+                label: match &f.value {
+                    Some(v) if role == kinds::RECIPE_LINK => format!("{}: {v}", f.label),
+                    _ => f.label.clone(),
+                },
                 concealed: f.concealed || concealed_kind(&role),
                 readonly: readonly_kind(&role),
                 kind: role,
@@ -677,6 +681,13 @@ impl State {
         }
         if self.kind == kinds::SSH_KEY && !fields.iter().any(|f| f.kind == kinds::SSH_PRIVATE_KEY) {
             return Err("Paste the private key (the whole OpenSSH file).".into());
+        }
+        if self.kind == kinds::FORM_RECIPE
+            && !fields
+                .iter()
+                .any(|f| f.id.as_deref().is_some_and(|i| i.starts_with("row:")))
+        {
+            return Err("A recipe needs a row. Move it to the trash to remove it.".into());
         }
         let entries: Vec<UrlEntryView> = self
             .urls
@@ -1018,6 +1029,7 @@ fn type_icon(kind: &str) -> Icon {
         kinds::IDENTITY => Icon::Identity,
         kinds::SSH_KEY => Icon::SshKey,
         kinds::KEYRING_SECRET => Icon::Keyring,
+        kinds::FORM_RECIPE => Icon::Fill,
         _ => Icon::Login,
     }
 }
@@ -1029,6 +1041,7 @@ fn fields_section_label(kind: &str) -> &'static str {
         kinds::CARD => "Card",
         kinds::IDENTITY => "Identity",
         kinds::SSH_KEY => "Key",
+        kinds::FORM_RECIPE => "Fields",
         _ => "Details",
     }
 }
@@ -1153,6 +1166,9 @@ fn field_view<'a>(
             Some(Msg::RemoveField(i)),
             false,
         ));
+    }
+    if f.kind == kinds::RECIPE_LINK {
+        return head.into();
     }
     let control: Element<'a, Msg> = if f.readonly {
         let v = match &f.value {
@@ -1746,6 +1762,40 @@ mod tests {
         let _: Element<'_, Msg> = view(&s);
         // A new item has none.
         assert_eq!(State::new(kinds::LOGIN, "v1".into()).icon, IconEdit::None);
+    }
+
+    /// F5: a recipe's site is only shown, a linked row kept or removed, a literal one concealed; the
+    /// last row can't be removed here.
+    #[test]
+    fn form_recipe() {
+        let v = ItemView {
+            summary: item("i1", "v1", kinds::FORM_RECIPE, "Parcel"),
+            fields: vec![
+                fv("site", "Fills on", "text", false, Some("shop.test")),
+                fv("row:a", "Locker", kinds::RECIPE_TEXT, true, None),
+                fv(
+                    "row:b",
+                    "City",
+                    kinds::RECIPE_LINK,
+                    false,
+                    Some("city from another item"),
+                ),
+            ],
+            attachments: vec![],
+            field_corrections: Vec::new(),
+        };
+        let mut s = State::edit(&v);
+        let _: Element<'_, Msg> = view(&s);
+        assert!(s.fields[0].readonly);
+        assert_eq!(s.fields[2].label, "City: city from another item");
+        let d = s.draft().unwrap();
+        let ids: Vec<&str> = d.fields.iter().filter_map(|f| f.id.as_deref()).collect();
+        assert_eq!(ids, ["row:a", "row:b"], "the site isn't sent");
+        assert!(d.fields.iter().all(|f| f.keep));
+        update(&mut s, Msg::RemoveField(2));
+        assert_eq!(s.draft().unwrap().fields.len(), 1);
+        update(&mut s, Msg::RemoveField(1));
+        assert!(s.draft().unwrap_err().contains("needs a row"));
     }
 
     fn login_view() -> ItemView {

@@ -28,7 +28,16 @@ impl PrivateBus {
     /// `None` (with a note on stderr) when `dbus-daemon` is not installed, so the tests skip.
     pub fn start() -> Option<Self> {
         let spawned = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
+            .args([
+                "--config-file",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/support/private-bus.conf"
+                ),
+                "--nofork",
+                "--nopidfile",
+                "--print-address=1",
+            ])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn();

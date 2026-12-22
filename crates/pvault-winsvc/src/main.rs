@@ -19,7 +19,10 @@
 //!   would, and exits 1 if it is a genuine `pvault-winsvc`. If it isn't (a squatter), it logs a
 //!   SECURITY error, shows a warning notification (when the tray is on) and exits 3.
 //! - **IPC**: `\\.\pipe\pvault-<SID>-daemon`, DACL = the user only, remote clients rejected, every
-//!   client's token user SID checked; then the same protocol as Linux (`pvault_native::ipc`).
+//!   client's token checked (this user, not sandboxed: `pvault_win::peer`); then the same protocol
+//!   as Linux (`pvault_native::ipc`).
+//! - **Browser pairing** (D103): `pvault_daemon::nm`, the same as on Linux (D65), for the extension
+//!   behind `pvault-nm-host`; no Paste, rotation or passkeys.
 //! - **Hardening** first thing (`pvault_win::harden`: mitigations, no crash dumps).
 //! - **Logs**: `%LOCALAPPDATA%\PasswordVault\logs\pvault-winsvc.log` (the previous run's kept as
 //!   `.log.1` when it grew past 4 MiB) and stderr; never secrets. `PVAULT_LOG` sets the filter.

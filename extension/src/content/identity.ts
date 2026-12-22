@@ -20,7 +20,8 @@ import { parseReply } from "../shared/messages.js";
 import { classes } from "./classify.js";
 import { checkField } from "./fill-visibility.js";
 import { type Control, type Scan, buildScan } from "./form-record.js";
-import { markFilledControl, isTrustedControl, isFilledUnchangedControl } from "./provenance.js";
+import { isTrustedControl, isFilledUnchangedControl } from "./provenance.js";
+import { announce, writeFields, writeValue } from "./write-fields.js";
 
 /** An identity field of the current scan. */
 export interface IdentityField {
@@ -57,43 +58,6 @@ export interface Where {
   readonly group: number;
   readonly field: number;
   readonly id: IdType;
-}
-
-const nativeInputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-const nativeAreaSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-
-function write(c: Control, value: string, option: number | null): boolean {
-  if (c instanceof HTMLSelectElement) {
-    // The option must still be there with the text the preview showed.
-    const o = option === null ? null : c.options[option];
-    if (!o || o.text.replace(/\s+/g, " ").trim() !== value) return false;
-    c.selectedIndex = option!;
-    return true;
-  }
-  if (c instanceof HTMLTextAreaElement) {
-    if (nativeAreaSetter) nativeAreaSetter.call(c, value);
-    else c.value = value;
-    return true;
-  }
-  if (nativeInputSetter) nativeInputSetter.call(c, value);
-  else c.value = value;
-  return true;
-}
-
-function announce(c: Control, value: string): void {
-  c.focus({ preventScroll: true });
-  if (!(c instanceof HTMLSelectElement)) {
-    c.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertReplacementText", data: value }));
-  } else {
-    c.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-  }
-  c.dispatchEvent(new Event("change", { bubbles: true }));
-  markFilledControl(c);
-}
-
-/** F0 for any control (fill-visibility.ts measures inputs, selects and textareas alike). */
-function visible(c: Control, scroll: boolean): ReturnType<typeof checkField> {
-  return checkField(c, scroll);
 }
 
 /** The outcome of an identity fill, with the fields skipped mid-fill. */
@@ -148,37 +112,12 @@ export class IdentityFeature {
       if (!el || now[w.field] !== el || classes.idOf(el) !== w.id || !scan.record.groups[gi]!.fields[w.field]!.visible) return { result: "page_changed", skipped: 0 };
       targets.push([el, w.value, w.option, w.id, w.field]);
     }
-    // F0 before anything is written (all or nothing): every field visible and uncovered where it is.
-    // A field merely outside the viewport passes here (a form can be taller than the window); each one
-    // is scrolled into view and checked in full right before its own write, below.
-    for (const [el] of targets) {
-      const v = visible(el, false);
-      if (v !== "ok" && v !== "field_offscreen") return { result: v, skipped: 0 };
-    }
     // Write order: the country fields first (their change may re-render the rest), then tree order;
     // a stable sort on a rank key, so two country fields keep their own order.
     targets.sort((a, b) => (a[3] === "country" ? 0 : 1) - (b[3] === "country" ? 0 : 1) || a[4] - b[4]);
-    let skipped = 0;
-    let first = true;
-    for (const [el, value, option] of targets) {
-      // The full check (scrolled into view) right before each write. Before the first write nothing
-      // has changed yet: a failure refuses the fill. After it, page code has run: a field it hid or
-      // covered meanwhile is skipped and reported.
-      const v = el.isConnected ? visible(el, true) : "field_hidden";
-      if (v !== "ok") {
-        if (first) return { result: v, skipped: 0 };
-        skipped++;
-        continue;
-      }
-      first = false;
-      if (!write(el, value, option)) {
-        skipped++;
-        continue;
-      }
-      announce(el, value);
-    }
-    this.preview = null;
-    return { result: "filled", skipped };
+    const out = writeFields(targets.map(([el, value, option]) => ({ el, value, option })));
+    if (out.result === "filled") this.preview = null;
+    return out;
   }
 
   /** `identity.applyOne` into `target` (the field the iframe was opened on). */
@@ -186,9 +125,9 @@ export class IdentityFeature {
     if (m.origin !== location.origin) return "origin_changed";
     if (!target || !target.isConnected || !(target instanceof HTMLInputElement)) return "no_field";
     if (classes.idOf(target) !== m.id || !isIdNumberType(m.id)) return "page_changed";
-    const v = visible(target, true);
+    const v = checkField(target, true);
     if (v !== "ok") return v;
-    write(target, m.value, null);
+    writeValue(target, m.value, null);
     announce(target, m.value);
     return "filled";
   }

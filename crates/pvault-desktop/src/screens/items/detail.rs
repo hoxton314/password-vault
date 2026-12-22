@@ -335,7 +335,7 @@ impl State {
 
 /// Field names the daemon uses as the id of a built-in field (its `kind` is then a display type
 /// such as `text` or `hidden`).
-const BUILT_IN: [&str; 46] = [
+const BUILT_IN: [&str; 47] = [
     kinds::USERNAME,
     kinds::PASSWORD,
     kinds::OTP,
@@ -379,6 +379,7 @@ const BUILT_IN: [&str; 46] = [
     kinds::KEYRING_SECRET_VALUE,
     kinds::KEYRING_ATTRIBUTE,
     kinds::KEYRING_CONTENT_TYPE,
+    kinds::RECIPE_SITE,
     kinds::LOGIN,
     kinds::SECURE_NOTE,
     kinds::CARD,
@@ -1408,6 +1409,13 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
         c = c.push(ui::caption(
             "Keyring secrets belong to the apps that store them over the Secret Service; edit \
              them there. You can view, copy and trash them here.",
+        ));
+    }
+
+    if it.kind == kinds::FORM_RECIPE {
+        c = c.push(ui::caption(
+            "A form recipe fills these fields from the browser extension's popup. Edit it to rename \
+             it, change a value or remove a row; a new one is made in the popup, on the page.",
         ));
     }
 

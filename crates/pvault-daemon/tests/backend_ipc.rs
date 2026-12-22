@@ -98,6 +98,21 @@ impl Clock for JustBooted {
     }
 }
 
+/// The instance lock of `paths`. After [`Rig::stop`] it can stay taken for a moment: a test that
+/// starts a process (swtpm) at the same time forks this one, and the child holds a copy of the lock's
+/// descriptor until it execs.
+async fn bind_after_stop(paths: &Paths) -> listen::Instance {
+    for _ in 0..200 {
+        match listen::bind(paths) {
+            Err(listen::ListenError::AlreadyRunning(_)) => {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            r => return r.unwrap(),
+        }
+    }
+    panic!("the instance lock stays taken")
+}
+
 struct Rig {
     client: Arc<IpcClient>,
     daemon: Arc<Daemon<DaemonBackend<UnixTransport>>>,
@@ -164,7 +179,7 @@ impl Rig {
             _ => None,
         })
         .unwrap();
-        let mut instance = listen::bind(&paths).unwrap();
+        let mut instance = bind_after_stop(&paths).await;
         let transport = UnixTransport::new(&server.socket, DEV_PEER, TransportOptions::default());
         let store = Store::new(paths.data_dir.clone(), paths.runtime_dir.clone());
         let (signers, quick) = make(&store);
@@ -1817,6 +1832,51 @@ async fn item_screens_over_ipc() {
     };
     assert_eq!(h[0].reason, "imported_conflict");
     assert!(a.items(false).await.iter().any(|i| i.title == "Shop"));
+
+    // --- import, format from the header (D117) -----------------------------------------------
+    let csv = files.join("bitwarden.csv");
+    std::fs::write(
+        &csv,
+        "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+         Work,1,login,Forge,,pin: 0000,0,\"https://forge.example.test/,https://git.example.test/\",alex,pw-forge,\n\
+         ,,note,Memo,text,a: b,0,,,,\n",
+    )
+    .unwrap();
+    let plan_req = |format| Request::ImportPlan {
+        format,
+        path: csv.display().to_string(),
+        vault: vault.clone(),
+    };
+    assert_eq!(
+        a.fail(plan_req(ImportFormat::KeePassXcCsv)).await,
+        ErrorCode::BadRequest
+    );
+    assert_eq!(
+        a.fail(plan_req(ImportFormat::Unknown)).await,
+        ErrorCode::BadRequest
+    );
+    let Reply::ImportPlan(plan) = a.call(plan_req(ImportFormat::Auto)).await else {
+        panic!()
+    };
+    assert_eq!(plan.format, ImportFormat::BitwardenCsv);
+    assert!(plan.extra_columns.iter().any(|c| c == "folder"));
+    assert_eq!(plan.entries.len(), 1);
+    assert!(plan.entries[0].has_fields && !plan.entries[0].archived);
+    let memo = &plan.not_imported[..];
+    assert!(memo.len() == 1 && memo[0].had_notes && memo[0].had_fields);
+    assert!(
+        memo[0].reason.starts_with("not a login"),
+        "{}",
+        memo[0].reason
+    );
+    a.call(Request::ImportApply {
+        plan_id: plan.plan_id,
+        skip: vec![],
+    })
+    .await;
+    let forge = a.items(false).await;
+    let forge = forge.iter().find(|i| i.title == "Forge").unwrap();
+    assert_eq!(a.reveal(&forge.id, "password").await, "pw-forge");
 
     // --- head fingerprints ----------------------------------------------------------------
     let Reply::HeadFingerprints(f) = a.call(Request::HeadFingerprints).await else {

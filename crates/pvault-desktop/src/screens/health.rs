@@ -18,8 +18,9 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{column, row};
 use iced::{Alignment, Element, Length};
 use pvault_native::ipc::{
-    DiscoverySummaryView, Event, HealthCheckState, HealthCountsView, HealthItemView, HealthView,
-    Reply, Request, RotationFailed, RotationProgressView, RotationTarget,
+    DiscoverySummaryView, Event, ExpiringCardView, HealthCheckState, HealthCountsView,
+    HealthItemView, HealthView, Reply, Request, RotationFailed, RotationProgressView,
+    RotationTarget,
 };
 use pvault_ui::v3_health::{self as v3, Weight};
 use pvault_ui::v3_items::group_count;
@@ -973,6 +974,16 @@ fn header<'a>(s: &'a State, r: &'a HealthView, ctx: &Ctx<'a>) -> Element<'a, Msg
     v3::eyebrow_header(eyebrow.into(), title(r, s.list), actions)
 }
 
+/// "•••• 4242 · 08/2028" of a card in the "Cards" section.
+fn card_line(c: &ExpiringCardView) -> String {
+    let date = format!("{:02}/{}", c.exp_month, c.exp_year);
+    if c.last4.is_empty() {
+        date
+    } else {
+        format!("•••• {} · {date}", c.last4)
+    }
+}
+
 fn overview<'a>(s: &'a State, r: &'a HealthView, blocks: &mut Vec<Element<'a, Msg>>) {
     let mut cards = row![].spacing(space::M).width(Length::Fill);
     for (i, l) in List::ALL.into_iter().enumerate() {
@@ -1006,6 +1017,28 @@ fn overview<'a>(s: &'a State, r: &'a HealthView, blocks: &mut Vec<Element<'a, Ms
         FIX_ORDER,
         v3::focus_ring(start, s.focus == Focus::Start),
     ));
+    if !r.cards.is_empty() {
+        let rows = r
+            .cards
+            .iter()
+            .map(|c| {
+                let tag = if c.expired {
+                    ui::tag(Tone::Attention, "Expired")
+                } else {
+                    ui::tag(Tone::Info, "Expires soon")
+                };
+                v3::item_row(
+                    &c.title,
+                    None,
+                    vec![tag],
+                    Some(ui::mono_caption(card_line(c)).into()),
+                    false,
+                    false,
+                )
+            })
+            .collect();
+        blocks.push(parts::section("Cards", None, parts::rows_card(rows)));
+    }
     if let Some(q) = s.queue.as_ref().filter(|q| q.vault_id == r.vault_id) {
         blocks.push(parts::section(
             "Rotation",
@@ -1207,6 +1240,25 @@ mod tests {
         }
     }
 
+    fn card(title: &str, exp_month: u8, expired: bool) -> ExpiringCardView {
+        ExpiringCardView {
+            item_id: title.into(),
+            title: title.into(),
+            last4: "4242".into(),
+            exp_month,
+            exp_year: 2028,
+            expired,
+        }
+    }
+
+    #[test]
+    fn a_card_line_has_the_last_four_and_the_date() {
+        let mut c = card("Bank card", 8, false);
+        assert_eq!(card_line(&c), "•••• 4242 · 08/2028");
+        c.last4 = String::new();
+        assert_eq!(card_line(&c), "08/2028");
+    }
+
     fn report() -> HealthView {
         let mut abandoned = item("ab", &["breached"]);
         abandoned.abandoned = true;
@@ -1243,6 +1295,7 @@ mod tests {
                 id: 1,
                 members: vec!["r1".into(), "r2".into()],
             }],
+            cards: vec![card("Old card", 7, true), card("Bank card", 8, false)],
             checked_at: Some(10_000_000 - 120_000),
             check: HealthCheckState::Idle,
         }

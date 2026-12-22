@@ -103,7 +103,7 @@ function send(c: Captured | null): void {
   if (key === lastKey && now - lastAt < 10_000) return;
   lastKey = key;
   lastAt = now;
-  void ask({ type: "content.saveCapture", username: c.username, password: c.password }).then((r) => {
+  void ask({ type: "content.saveCapture", username: c.username, password: c.password, ...(c.kind === "login" ? {} : { fresh: true as const }) }).then((r) => {
     const action = isObj(r) && isStr(r["action"], 16) ? r["action"] : null;
     // A full navigation usually follows a submit and the new page shows the bar; if this page is
     // still here shortly after (SPA login), show it here.

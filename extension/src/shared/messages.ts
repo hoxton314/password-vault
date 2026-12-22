@@ -15,6 +15,7 @@ import { type ThemeId, isThemeId } from "./theme.js";
 import { parseIconItems } from "./item-icon.js";
 import { isCountryCode, parseAccepted, parseChoice, parseTyped } from "./identity.js";
 import { isCcType, parseCardAccepted } from "./card.js";
+import { type RecipeFormReport, type RecipePageRequest, parseRecipeFormReport, parseRecipePageRequest } from "./recipe.js";
 import { type Lifetime, type PasteSettings, MAX_TITLE_CHARS, MAX_TEXT_BYTES, isLifetime } from "./paste.js";
 import { type Obj, hasExactly, isB64Url, isInt, isObj, isStr } from "./validate.js";
 
@@ -124,7 +125,8 @@ export type PageRequest =
    * icon; only items that have one).
    */
   | { readonly type: "vault.itemIcons"; readonly items: ReadonlyArray<{ readonly vaultId: string; readonly itemId: string }> }
-  | { readonly type: "vault.copy"; readonly vaultId: string; readonly itemId: string; readonly field: CopyField }
+  /** `approve` (D116): the owner said "copy anyway" for a login that doesn't match the page (paired). */
+  | { readonly type: "vault.copy"; readonly vaultId: string; readonly itemId: string; readonly field: CopyField; readonly approve?: true }
   | { readonly type: "vault.totp"; readonly vaultId: string; readonly itemId: string }
   | { readonly type: "generate.password"; readonly minLength: number | null; readonly maxLength: number | null }
   | { readonly type: "generate.passphrase"; readonly words: number }
@@ -149,10 +151,19 @@ export type PageRequest =
   | { readonly type: "save.pending" }
   /** `mp`: only for the update of a sensitive (D24) item, asked for in the popup (P4A-2). */
   /** `vaultId`: the popup's choice after `vault_choice_required` (P4B-5), else null. */
-  | { readonly type: "save.commit"; readonly action: "new" | "update"; readonly mp: SecretBytes | null; readonly vaultId: string | null }
+  /** `as_new` (D115): "Save as new" on an "Update password?" prompt: a second login, the old one unchanged. */
+  | { readonly type: "save.commit"; readonly action: "new" | "update" | "as_new"; readonly mp: SecretBytes | null; readonly vaultId: string | null }
   /** The vaults a new login may go to (`vault_choice_required`). */
   | { readonly type: "save.vaults" }
   | { readonly type: "save.dismiss" }
+  /** D115 "Never here": the pending new login is dropped and its host goes on the account's list. */
+  | { readonly type: "save.never" }
+  /** The list for the active tab's page: `{host, never}` (`host` null: not a web page). */
+  | { readonly type: "never.get" }
+  | { readonly type: "never.set"; readonly on: boolean }
+  /** Logins submitted while locked, so not saved (form-fill.md §13.1): `{hosts}`. */
+  | { readonly type: "save.missed" }
+  | { readonly type: "save.missedDismiss"; readonly host: string }
   | { readonly type: "generated.copy"; readonly value: string }
   | { readonly type: "generated.fill"; readonly value: string }
   // Paired mode (D65): pairing with the desktop app and its lock follow (src/background/native-session.ts)
@@ -212,6 +223,8 @@ export type PageRequest =
       readonly vaultId: string | null;
     }
   | { readonly type: "idsave.dismiss" }
+  // F5 custom form recipes (docs/spec/form-fill.md §14; src/background/recipes.ts)
+  | RecipePageRequest
   // F4 cards (docs/spec/form-fill.md §12; src/background/card.ts)
   /** The cards for the active tab: `{cards, form}` (`form`: the top frame has a card group, §12.3). */
   | { readonly type: "tab.cards" }
@@ -394,7 +407,7 @@ export function parsePageRequest(m: unknown): PageRequest | null {
     case "vault.totp":
       return hasExactly(m, ["type", "vaultId", "itemId"]) && ids(m) ? (m as PageRequest) : null;
     case "vault.copy":
-      return hasExactly(m, ["type", "vaultId", "itemId", "field"]) &&
+      return (hasExactly(m, ["type", "vaultId", "itemId", "field"]) || (hasExactly(m, ["type", "vaultId", "itemId", "field", "approve"]) && m["approve"] === true)) &&
         ids(m) &&
         COPY_FIELDS.includes(m["field"] as CopyField)
         ? (m as PageRequest)
@@ -431,9 +444,16 @@ export function parsePageRequest(m: unknown): PageRequest | null {
       return hasExactly(m, ["type", "vaultId", "itemId", "correctionId"]) && ids(m) && isB64Url(m["correctionId"], 32) ? (m as PageRequest) : null;
     case "vault.reauth":
       return hasExactly(m, ["type", "vaultId", "itemId", "mp"]) && ids(m) && isSecretBytes(m["mp"], MAX.mpBytes) ? (m as PageRequest) : null;
+    case "never.set":
+      return hasExactly(m, ["type", "on"]) && typeof m["on"] === "boolean" ? (m as PageRequest) : null;
+    case "save.missedDismiss":
+      return hasExactly(m, ["type", "host"]) && isStr(m["host"], 300, 1) ? (m as PageRequest) : null;
     case "save.pending":
     case "save.dismiss":
     case "save.vaults":
+    case "save.never":
+    case "save.missed":
+    case "never.get":
       return hasExactly(m, ["type"]) ? (m as PageRequest) : null;
     case "tab.identities":
     case "identity.pending":
@@ -441,6 +461,12 @@ export function parsePageRequest(m: unknown): PageRequest | null {
     case "idsave.pending":
     case "idsave.dismiss":
       return hasExactly(m, ["type"]) ? (m as PageRequest) : null;
+    case "tab.recipes":
+    case "recipe.preview":
+    case "recipe.fill":
+    case "recipe.draft":
+    case "recipe.save":
+      return parseRecipePageRequest(m);
     case "tab.identityFill":
       return hasExactly(m, ["type", "vaultId", "itemId"]) && ids(m) ? (m as PageRequest) : null;
     case "tab.cards":
@@ -493,7 +519,7 @@ export function parsePageRequest(m: unknown): PageRequest | null {
         : null;
     case "save.commit":
       return hasExactly(m, ["type", "action", "mp", "vaultId"]) &&
-        (m["action"] === "new" || m["action"] === "update") &&
+        (m["action"] === "new" || m["action"] === "update" || m["action"] === "as_new") &&
         (m["mp"] === null || isSecretBytes(m["mp"], MAX.mpBytes)) &&
         (m["vaultId"] === null || isB64Url(m["vaultId"], 64))
         ? (m as PageRequest)
@@ -558,7 +584,8 @@ export type ContentRequest =
    */
   | { readonly type: "content.inlineOpen"; readonly pick?: true; readonly identity?: true; readonly card?: true }
   /** A submitted login, for the save/update prompt (feature agent). */
-  | { readonly type: "content.saveCapture"; readonly username: string; readonly password: string }
+  /** `fresh`: the form set a new password (sign-up or change), form-fill.md §13.1; absent = a sign-in. */
+  | { readonly type: "content.saveCapture"; readonly username: string; readonly password: string; readonly fresh?: true }
   /**
    * This frame has visible login / OTP fields: registers it as a fill target, answers what to offer.
    * `usernameOnly` (F1, optional): its only login is an identifier-only step (form-fill.md §7.1), so a
@@ -588,7 +615,9 @@ export type ContentRequest =
   | { readonly type: "content.cardPopout" }
   | { readonly type: "content.cardCapture"; readonly record: Record<string, unknown>; readonly group: number; readonly typed: ReadonlyArray<{ readonly field: number; readonly value: string; readonly option_text: string; readonly filled: boolean }> }
   /** Phase 6: this frame has a change-password form (answer to `rotation.probe`; rotation-types.ts). */
-  | RotationFormReport;
+  | RotationFormReport
+  /** F5: this frame has a form (answer to `recipe.probe`; recipe.ts). Counts only. */
+  | RecipeFormReport;
 
 export type ContentRequestType = ContentRequest["type"];
 
@@ -607,7 +636,7 @@ export function parseContentRequest(m: unknown): ContentRequest | null {
     case "content.cardPopout":
       return hasExactly(m, ["type"]) ? (m as ContentRequest) : null;
     case "content.saveCapture":
-      return hasExactly(m, ["type", "username", "password"]) &&
+      return (hasExactly(m, ["type", "username", "password"]) || (hasExactly(m, ["type", "username", "password", "fresh"]) && m["fresh"] === true)) &&
         isStr(m["username"], MAX.username) &&
         isStr(m["password"], MAX.password, 1)
         ? (m as ContentRequest)
@@ -646,6 +675,8 @@ export function parseContentRequest(m: unknown): ContentRequest | null {
         : null;
     case "content.rotationForm":
       return parseRotationFormReport(m);
+    case "content.recipeForm":
+      return parseRecipeFormReport(m);
     default:
       return null;
   }
@@ -688,6 +719,8 @@ export type InlineMessage =
   | { readonly type: "inline.cardPreview"; readonly vaultId: string; readonly itemId: string }
   /** F4: Fill these previewed fields (the owner may untick the CVC): PIN / MP every time, this frame only. */
   | { readonly type: "inline.cardFill"; readonly vaultId: string; readonly itemId: string; readonly fields: readonly number[] }
+  /** The locked menu's Unlock (D115, form-fill.md §13.4): asks for the unlock prompt; no credential here. */
+  | { readonly type: "inline.unlock" }
   | { readonly type: "inline.close" };
 
 /** What a field correction says a field is (form-fill.md §10.3). */
@@ -729,6 +762,7 @@ export function parseInlineMessage(m: unknown): InlineMessage | null {
         new Set(m["fields"]).size === m["fields"].length
         ? (m as InlineMessage)
         : null;
+    case "inline.unlock":
     case "inline.close":
       return hasExactly(m, ["type"]) ? (m as InlineMessage) : null;
     default:

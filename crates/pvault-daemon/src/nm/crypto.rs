@@ -1,14 +1,14 @@
 //! D65 keys and byte strings (TM-R42; protocol v2 in `pvault-nm-host`'s docs).
 //!
 //! - The daemon's native-messaging key `D`: ECDSA P-256, made on first use, PKCS#8 DER in
-//!   `$XDG_DATA_HOME/pvault/nm-daemon.key` (0600). Same-uid readable: the accepted X9 residual.
+//!   `$XDG_DATA_HOME/pvault/nm-daemon.key` (0600; Windows, D103: `nm-daemon.key` in the data
+//!   directory with a DACL for the user only, `private`). Same-uid readable: the accepted X9 residual.
 //! - The extension's key `E`: a WebCrypto P-256 key; its 65-byte uncompressed SEC1 public key is
 //!   pinned at pairing.
 //! - Signatures: ECDSA P-256 / SHA-256, 64-byte P1363 `r ‖ s` (WebCrypto's format). High-S is
 //!   accepted (WebCrypto doesn't normalise).
 //! - Every signed or hashed string is `label ‖ 0x00 ‖ fields`, fixed-length fields in order.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use p256::ecdsa::signature::{Signer as _, Verifier as _};
@@ -17,6 +17,8 @@ use p256::pkcs8::{DecodePrivateKey as _, EncodePrivateKey as _};
 use pvault_core::rng::{OsRng, SecureRng};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
+
+use super::private;
 
 /// The pairing code's hash label.
 pub const PAIR_LABEL: &[u8] = b"pvault/v1/nm-pair";
@@ -226,21 +228,6 @@ pub fn fingerprint(public_key: &[u8]) -> String {
         .join(" ")
 }
 
-/// Logs a key file that others than the owner may read.
-#[cfg(unix)]
-fn warn_if_shared(path: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    if let Ok(m) = std::fs::metadata(path)
-        && m.permissions().mode() & 0o077 != 0
-    {
-        tracing::warn!(
-            "nm: {} is readable by others than its owner (mode {:o}); chmod 600 it",
-            path.display(),
-            m.permissions().mode() & 0o777
-        );
-    }
-}
-
 /// The daemon's native-messaging key.
 pub struct DaemonKey {
     key: SigningKey,
@@ -266,8 +253,7 @@ impl DaemonKey {
                 Ok(der) => {
                     let der = Zeroizing::new(der);
                     if let Ok(key) = SigningKey::from_pkcs8_der(&der) {
-                        #[cfg(unix)]
-                        warn_if_shared(&path);
+                        private::warn_if_shared(&path);
                         return Ok(Self::from_key(key));
                     }
                     let aside = dir.join(format!(
@@ -310,30 +296,13 @@ impl DaemonKey {
         std::fs::create_dir_all(dir)?;
         let suffix = hex::encode(random::<8>().ok_or_else(|| other("rng"))?);
         let tmp = dir.join(format!(".{KEY_FILE}.tmp-{suffix}"));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.mode(0o600);
-        }
-        let written = opts.open(&tmp).and_then(|mut f| {
-            f.write_all(der.as_bytes())?;
-            f.sync_all()
-        });
-        if let Err(e) = written {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        private::write_new(&tmp, der.as_bytes())?;
         // `hard_link` fails if `path` exists: a key that appeared meanwhile is never replaced.
         let linked = std::fs::hard_link(&tmp, path);
         let _ = std::fs::remove_file(&tmp);
         match linked {
             Ok(()) => {
-                #[cfg(unix)]
-                if let Ok(d) = std::fs::File::open(dir) {
-                    let _ = d.sync_all();
-                }
+                private::sync_dir(dir);
                 Ok(Some(Self::from_key(key)))
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
@@ -542,15 +511,7 @@ mod tests {
     fn key_file_round_trip_and_signatures() {
         let dir = tempfile::tempdir().unwrap();
         let k = DaemonKey::load_or_create(dir.path()).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(dir.path().join(KEY_FILE))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
+        private::tests::assert_owner_only(&dir.path().join(KEY_FILE));
         let again = DaemonKey::load_or_create(dir.path()).unwrap();
         assert_eq!(k.public(), again.public());
         let msg = message(AUTH_DAEMON_LABEL, &[b"x"]);

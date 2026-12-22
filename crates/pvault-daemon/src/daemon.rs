@@ -113,8 +113,8 @@ use pvault_core::theme::Theme;
 use pvault_native::config::LockPolicy;
 use pvault_native::ipc::server::{Handler, PeerInfo};
 use pvault_native::ipc::{
-    ClientKind, CopyWhat, ErrorCode, Event, FieldDraft, IpcError, ItemDraft, LockReason,
-    ModuleStatus, PanelStatus, Prompt, PromptAnswer, PromptAudience, PromptKind,
+    ClientKind, CopyWhat, ErrorCode, Event, FieldDraft, FingerprintState, IpcError, ItemDraft,
+    LockReason, ModuleStatus, PanelStatus, Prompt, PromptAnswer, PromptAudience, PromptKind,
     PromptUnlockMethod, RecoveryView, Reply, Request, SecretField, SessionState, SessionStatus,
     SettingChange, Settings,
 };
@@ -1014,7 +1014,7 @@ fn includes(audience: PromptAudience, conn_id: u64) -> bool {
 }
 
 impl Prompter {
-    fn new(events: broadcast::Sender<Event>) -> Self {
+    pub(crate) fn new(events: broadcast::Sender<Event>) -> Self {
         Self {
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
@@ -1051,7 +1051,7 @@ impl Prompter {
         request_connection().is_some_and(|c| self.owner().is_some_and(|o| o.conn_id == c))
     }
 
-    fn set_owner(&self, owner: Option<Owner>) {
+    pub(crate) fn set_owner(&self, owner: Option<Owner>) {
         *lock(&self.owner) = owner;
     }
 
@@ -1300,6 +1300,7 @@ impl Prompter {
                 requester_pid,
                 fallback_reason: route.fallback_reason,
                 key_missing: false,
+                fingerprint: None,
             };
             if let Some(c) = st.current.as_ref().map(|c| c.conn_id)
                 && includes(route.audience, c)
@@ -1410,15 +1411,40 @@ impl Prompter {
         let _ = self.events.send(Event::Prompt(prompt));
     }
 
+    /// Changes what the open prompt `prompt_id` says about the fingerprint reader (D114), and
+    /// shows it again to the same audience if that changed ([`Prompt::fingerprint`]). Does
+    /// nothing if it is closed.
+    pub fn set_fingerprint(&self, prompt_id: u64, state: Option<FingerprintState>) {
+        let prompt = {
+            let mut pending = lock(&self.pending);
+            let Some(p) = pending.get_mut(&prompt_id) else {
+                return;
+            };
+            if p.prompt.fingerprint == state {
+                return;
+            }
+            p.prompt.fingerprint = state;
+            p.prompt.clone()
+        };
+        let _ = self.events.send(Event::Prompt(prompt));
+    }
+
     /// A UI on the connection `peer` says it shows `kind` for `prompt_id` (D62). Like an answer,
-    /// only the prompt's audience may say so; the rest get "not found".
+    /// only the prompt's audience may say so; the rest get "not found". It counts only from the
+    /// overlay and the owner connection: a release prompt also goes to the connection that asked
+    /// for the secret, which must not say what is on screen (a fingerprint starts on that, D114).
     pub fn shown(&self, peer: &PeerInfo, prompt_id: u64, kind: PromptKind) -> Result<(), IpcError> {
+        let trusted = lock(&self.overlay)
+            .current
+            .as_ref()
+            .is_some_and(|c| c.conn_id == peer.conn_id)
+            || self.owner().is_some_and(|o| o.conn_id == peer.conn_id);
         let pending = lock(&self.pending);
         let p = pending
             .get(&prompt_id)
             .filter(|p| self.may_answer(p, peer))
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "no such prompt"))?;
-        if let Some(tx) = &p.shown {
+        if let Some(tx) = p.shown.as_ref().filter(|_| trusted) {
             let _ = tx.send(kind);
         }
         Ok(())
@@ -5829,6 +5855,7 @@ mod tests {
                 crate::backend::ceremony::approve_with_touch(
                     &keys,
                     d2.prompter(),
+                    &mut crate::backend::fingerprint::Finger::none(),
                     approve_ss(),
                     Some(live),
                     vec![vec![1; 16]],
@@ -5930,11 +5957,12 @@ mod tests {
         let (d, _l) = unlocked_with_launcher(&owner).await;
         let mut ev = d.subscribe();
         let keys: Arc<dyn crate::backend::SecurityKeys> = Arc::new(PlatformPinKeys);
-        let (outcome, _) = as_approval(
+        let approved = as_approval(
             Some(4242),
             crate::backend::ceremony::approve_with_touch(
                 &keys,
                 d.prompter(),
+                &mut crate::backend::fingerprint::Finger::none(),
                 approve_ss(),
                 None,
                 vec![vec![1; 16]],
@@ -5944,8 +5972,11 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(
-            outcome,
-            crate::backend::TouchOutcome::Verified { .. }
+            approved,
+            crate::backend::ceremony::Approved::Touch(
+                crate::backend::TouchOutcome::Verified { .. },
+                _
+            )
         ));
         let r =
             crate::backend::ceremony::register(&keys, d.prompter(), &serde_json::json!({}), "test")
@@ -6038,6 +6069,7 @@ mod tests {
                 crate::backend::ceremony::approve_with_touch(
                     &keys,
                     d2.prompter(),
+                    &mut crate::backend::fingerprint::Finger::none(),
                     approve_ss(),
                     None,
                     vec![vec![1; 16]],
@@ -6082,14 +6114,17 @@ mod tests {
             PromptAnswer::Secret(SecretField::from_str_copy("123456")),
         )
         .await;
-        let (outcome, _) = tokio::time::timeout(Duration::from_secs(10), task)
+        let approved = tokio::time::timeout(Duration::from_secs(10), task)
             .await
             .unwrap()
             .unwrap()
             .unwrap();
         assert!(matches!(
-            outcome,
-            crate::backend::TouchOutcome::Verified { .. }
+            approved,
+            crate::backend::ceremony::Approved::Touch(
+                crate::backend::TouchOutcome::Verified { .. },
+                _
+            )
         ));
     }
 
@@ -6105,6 +6140,7 @@ mod tests {
             crate::backend::ceremony::approve_with_touch(
                 &keys,
                 d.prompter(),
+                &mut crate::backend::fingerprint::Finger::none(),
                 approve_ss(),
                 None,
                 vec![vec![1; 16]],

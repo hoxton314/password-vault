@@ -1,6 +1,8 @@
-//! Who may serve the daemon pipe: the client's checks on the server process (P9A-2). Pure: tested
-//! on Linux; `pipe::connect_to` gathers the facts with `token` (Windows only).
+//! Who may serve the daemon pipe, and who may use it: the client's checks on the server process
+//! (P9A-2) and the server's on each client process (D103). Pure: tested on Linux; `pipe` gathers
+//! the facts with `token` (Windows only).
 //!
+//! **The client on the server.**
 //! The pipe's DACL (`sddl`) only protects instances `pvault-winsvc` created. When it isn't running,
 //! any process of the user may create a pipe under the same name first, including a sandboxed one
 //! (a browser renderer at low integrity, an AppContainer app, a restricted token), so the client
@@ -17,6 +19,12 @@
 //!    `pvault-winsvc.exe` next to the client's exe), the server must be exactly that file; refused
 //!    otherwise. Without that layout (a development build, a test binary) a server that isn't
 //!    named `pvault-winsvc.exe` only gets a warning.
+//!
+//! **The server on each client** (D103, "sandboxed pipe clients refused"): checks 1-3
+//! ([`check_token`], the same function). The pipe's DACL and the missing label already keep
+//! AppContainer and low-integrity processes from opening it (`sddl`); this doesn't depend on them.
+//! The client's image isn't checked: any medium-integrity program of the user may connect, as on
+//! Linux (TM-R40).
 
 use std::path::{Path, PathBuf};
 
@@ -26,7 +34,7 @@ pub const MEDIUM_RID: u32 = 0x2000;
 /// The daemon's executable name.
 pub const SERVER_EXE: &str = "pvault-winsvc.exe";
 
-/// What the client learned about a process's token.
+/// What one end of the pipe learned about the other process's token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenFacts {
     /// The token user's string SID.
@@ -39,38 +47,39 @@ pub struct TokenFacts {
     pub restricted: bool,
 }
 
-/// Why a pipe server was refused.
+/// Why the process at the other end of the pipe was refused. The text names that process ("served
+/// by ...", "refused a pipe client: ...").
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// Another user serves the pipe.
-    #[error("the daemon pipe is served by another user")]
+    /// It runs as another user.
+    #[error("a process of another user")]
     OtherUser,
-    /// The server runs at a lower integrity level than the client needs.
-    #[error("the daemon pipe is served at a lower integrity level (0x{0:x})")]
+    /// It runs at a lower integrity level than ours (capped at medium).
+    #[error("a process at a lower integrity level (0x{0:x})")]
     LowIntegrity(u32),
-    /// The server is an AppContainer process.
-    #[error("the daemon pipe is served by an AppContainer process")]
+    /// It is an AppContainer process.
+    #[error("an AppContainer process")]
     AppContainer,
-    /// The server has a restricted token.
-    #[error("the daemon pipe is served by a process with a restricted token")]
+    /// It has a restricted token.
+    #[error("a process with a restricted token")]
     Restricted,
     /// The server isn't the installed `pvault-winsvc.exe`.
-    #[error("the daemon pipe is served by {0}, not by the installed pvault-winsvc.exe")]
+    #[error("{0}, not by the installed pvault-winsvc.exe")]
     WrongImage(String),
 }
 
-/// Checks 1–3 of the module docs.
-pub fn check_token(own: &TokenFacts, server: &TokenFacts) -> Result<(), Refusal> {
-    if server.sid != own.sid {
+/// Checks 1–3 of the module docs, by either end on the `other` process.
+pub fn check_token(own: &TokenFacts, other: &TokenFacts) -> Result<(), Refusal> {
+    if other.sid != own.sid {
         return Err(Refusal::OtherUser);
     }
-    if server.integrity_rid < own.integrity_rid.min(MEDIUM_RID) {
-        return Err(Refusal::LowIntegrity(server.integrity_rid));
+    if other.integrity_rid < own.integrity_rid.min(MEDIUM_RID) {
+        return Err(Refusal::LowIntegrity(other.integrity_rid));
     }
-    if server.app_container {
+    if other.app_container {
         return Err(Refusal::AppContainer);
     }
-    if server.restricted {
+    if other.restricted {
         return Err(Refusal::Restricted);
     }
     Ok(())
@@ -193,6 +202,30 @@ mod tests {
             ..facts(MEDIUM_RID)
         };
         assert_eq!(check_token(&me, &r), Err(Refusal::Restricted));
+    }
+
+    /// D103: what the daemon (medium) says about a client that is sandboxed in more than one way,
+    /// as browser renderers and Store apps are; the browser's own native host is an ordinary
+    /// medium process.
+    #[test]
+    fn sandboxed_clients() {
+        let daemon = facts(MEDIUM_RID);
+        assert_eq!(check_token(&daemon, &facts(MEDIUM_RID)), Ok(()));
+        let store_app = TokenFacts {
+            app_container: true,
+            ..facts(0x1000)
+        };
+        let renderer = TokenFacts {
+            restricted: true,
+            ..facts(0)
+        };
+        for c in [store_app, renderer] {
+            assert!(check_token(&daemon, &c).is_err(), "{c:?}");
+        }
+        // An elevated daemon (started from an administrator's console) caps at medium too.
+        assert_eq!(check_token(&facts(0x3000), &facts(MEDIUM_RID)), Ok(()));
+        assert!(check_token(&facts(0x3000), &facts(0x1000)).is_err());
+        assert_eq!(Refusal::AppContainer.to_string(), "an AppContainer process");
     }
 
     #[test]

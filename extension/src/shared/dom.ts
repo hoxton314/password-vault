@@ -152,9 +152,21 @@ export function errorText(code: string): string {
     read_only_item: "This login can't be changed here.",
     bad_anchor: "This field can't be fixed.",
     too_many: "This login already has 32 fixed fields. Remove one first.",
+    never_full: "The list of sites without save offers is full (500). Remove one first: open it and choose \"Offer again\".",
     rate_limited: "Too many changes in a minute. Try again shortly.",
     no_pick: "Choose \"Fix fields on this page\" in the toolbar button again.",
-    unsupported: "The desktop app needs an update for this.",
+    // F5 custom form recipes (form-fill.md §14); the popup's own words for shared codes: popup/recipes.ts.
+    no_preview: "The preview is gone. Look at it again, then fill.",
+    page_changed: "The page changed. Nothing was filled.",
+    nothing_to_fill: "Nothing here fits this page.",
+    no_draft: "The form's values are gone. Start again.",
+    nothing_to_save: "No field here can go into a recipe. Passwords, codes, cards and ID numbers never do.",
+    no_fields: "Tick at least one field.",
+    bad_field: "One of these fields can't be in a recipe.",
+    bad_link: "A linked item changed or is gone. Untick \"From …\", or start again.",
+    unknown_item: "That item is gone.",
+    // An older desktop app, or Paste and rotation with the one on Windows (D103).
+    unsupported: "The desktop app can't do this. It may need an update. Paste and rotation aren't available on Windows.",
     // D72 Paste (src/popup/paste.ts). No message ever carries content.
     paste_empty: "Type or paste something to send.",
     paste_too_long: "That text is too long to send.",

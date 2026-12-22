@@ -242,6 +242,7 @@ export const SIGN_IN_AND_FILL: readonly string[] = [
   "identityValues",
   "identityIdValue",
   "cardValues",
+  "recipeValues",
 ];
 /** How long a sign-in or fill call waits for a record in flight. */
 export const RECORD_WAIT_LONG_MS = 45_000;

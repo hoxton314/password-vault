@@ -46,6 +46,11 @@ export async function launch(opts: LaunchOptions = {}): Promise<Launched> {
   const extDir = opts.extensionDir ?? EXTENSION_DIR;
   const executablePath = process.env["PVAULT_CHROMIUM"];
   const args = [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`, "--no-first-run", "--no-default-browser-check"];
+  // The sites' certificates are self-signed. Playwright's `ignoreHTTPSErrors` (below) is set per page,
+  // once Playwright has attached to it; a tab the extension opens itself starts loading before that, and
+  // on a busy machine lost the race: `chrome-error://chromewebdata/`, with no failed request reported
+  // (the rotation_open flake). The browser-wide switch has no such gap.
+  args.push("--ignore-certificate-errors");
   if (executablePath) {
     // A system Chromium in a container (CI): small /dev/shm, no GPU. Playwright adds the rest of its
     // usual flags (headless=new, no-sandbox when root, …) for any executable.

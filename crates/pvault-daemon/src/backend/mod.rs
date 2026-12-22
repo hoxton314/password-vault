@@ -22,6 +22,7 @@ pub(crate) mod ceremony;
 pub mod ctap;
 mod errors;
 mod fill;
+pub(crate) mod fingerprint;
 mod flows;
 pub(crate) mod health;
 pub mod icons;
@@ -69,15 +70,16 @@ use pvault_native::ipc::{
 pub use fill::SessionFill;
 pub use fill::{FillPort, TypeText};
 pub use items::Exposure;
-#[cfg(unix)]
 pub(crate) use passkeys::passkey_code;
 pub use seams::{
-    ApprovalKeyError, ApprovalKeys, ApprovalUndo, AttestRound, AttestStart, DaemonSigner, KeyError,
-    NewApprovalKey, NoApprovalKeys, NoQuickUnlock, NoSecurityKeys, QuickUnlock, QuickUnlockError,
-    SecurityKeys, SignerError, SignerFactory, SoftwareSigners, TouchApproval, TouchOutcome,
-    WhichApprovalKey,
+    ApprovalKeyError, ApprovalKeys, ApprovalUndo, AttestRound, AttestStart, DaemonSigner,
+    FingerprintEvent, FingerprintReader, KeyError, NewApprovalKey, NoApprovalKeys, NoQuickUnlock,
+    NoSecurityKeys, QuickUnlock, QuickUnlockError, SecurityKeys, SignerError, SignerFactory,
+    SoftwareSigners, TouchApproval, TouchOutcome, WhichApprovalKey,
 };
 pub use store::{KEYRING_INDEX, QuickKind, Store, StoreError};
+#[cfg(unix)]
+pub(crate) use verify_user::VerifyFor;
 
 /// The data-dir files sign-out deletes besides the device state (tests).
 #[doc(hidden)]
@@ -86,12 +88,12 @@ pub fn store_local_extras() -> &'static [&'static str] {
 }
 pub use transport::AnyTransport;
 #[cfg(unix)]
-pub(crate) use vault::{AnchoredFile, IconFail, IconSet};
+pub(crate) use vault::AnchoredFile;
 pub use vault::{DaemonClient, Loosen, Updated, Vault};
+pub(crate) use vault::{IconFail, IconSet};
 
 use crate::daemon::{Backend, ItemUpdate, Outcome, Prompter, Release, UntrustedUpdate};
 /// A core client error as an IPC error (the paste service's fallback mapping).
-#[cfg(unix)]
 pub(crate) use errors::ipc as ipc_error;
 use errors::{bad, ce, internal};
 
@@ -273,6 +275,8 @@ pub struct DaemonBackend<T: Transport> {
     live: Mutex<crate::live_policy::LivePolicy>,
     /// IP-4: this device's TPM approval key (crypto §26.5); unset = none.
     approval: std::sync::OnceLock<Arc<dyn ApprovalKeys>>,
+    /// D114: the fingerprint reader (unset: none).
+    fingerprint: std::sync::OnceLock<Arc<dyn FingerprintReader>>,
     /// D74 test hooks (`*_for_tests`): 1 = stop after the server's answer, 2 = report a gateway
     /// error after the server's answer. 0 in a running daemon.
     upgrade_hook: std::sync::atomic::AtomicU8,
@@ -598,6 +602,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             fill: std::sync::OnceLock::new(),
             passkeys: passkeys::Pending::default(),
             approval: std::sync::OnceLock::new(),
+            fingerprint: std::sync::OnceLock::new(),
             server_policy: Mutex::new((None, None)),
             live: Mutex::new(crate::live_policy::LivePolicy::compiled()),
             upgrade_hook: std::sync::atomic::AtomicU8::new(0),
@@ -633,6 +638,12 @@ impl<T: DaemonTransport> DaemonBackend<T> {
     /// `tpm::platform_parts_with_approval`). Without it the device has none.
     pub fn set_approval_keys(&self, keys: Arc<dyn ApprovalKeys>) {
         let _ = self.approval.set(keys);
+    }
+
+    /// D114: plugs in the fingerprint reader (Linux: `fprintd::Fprintd::system`). Without it, or
+    /// where the policy doesn't take a fingerprint, no prompt offers one.
+    pub fn set_fingerprint_reader(&self, reader: Arc<dyn FingerprintReader>) {
+        let _ = self.fingerprint.set(reader);
     }
 
     fn set_device(&self, state: Option<DeviceState>) {
@@ -1595,17 +1606,31 @@ impl<T: DaemonTransport> DaemonBackend<T> {
         let ids = vault.credential_ids().await?;
         let local = vault.approval_keys(&ids).await;
         let approval_ids = local.keys.iter().map(|k| k.credential_id.clone()).collect();
-        let (outcome, challenge) = ceremony::approve_with_touch(
+        // D114: or a fingerprint, where it counts. Pairing a browser isn't in the spec's list (§2):
+        // it stays a touch.
+        let mut finger = match &request {
+            pvault_native::ipc::PromptKind::PairBrowser { .. } => fingerprint::Finger::none(),
+            _ => self.finger(vault),
+        };
+        let approved = ceremony::approve_with_touch(
             &self.parts.keys,
             prompts,
+            &mut finger,
             request,
             live,
             ids,
             approval_ids,
         )
         .await?;
+        drop(finger);
         vault.ensure_live()?;
-        vault.finish_approval(local, outcome, &challenge).await?;
+        match approved {
+            ceremony::Approved::Touch(outcome, challenge) => {
+                vault.finish_approval(local, outcome, &challenge).await?;
+            }
+            // Nothing signed, so nothing to check, count or store (§2).
+            ceremony::Approved::Fingerprint => tracing::info!("approved with a fingerprint"),
+        }
         vault.ensure_live()
     }
 }

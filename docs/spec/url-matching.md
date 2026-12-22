@@ -69,7 +69,7 @@ UrlEntry =
 WebMode = Host | HostPort | Domain | Prefix | Regex | Never
 ```
 
-- `mode` defaults to `Host` (D7). Importers (Edge, Apple Passwords CSV) **must** create `Host` entries.
+- `mode` defaults to `Host` (D7). Importers (every CSV format of rotation-agent §1) **must** create `Host` entries.
 - `value` is stored as the user typed it, not in normalised form, so a later fix to normalisation applies
   to old entries. The editor shows the normalised form next to it.
 - A scheme-less `value` (common in CSV exports: `example.com`) is read as `https://` + value.

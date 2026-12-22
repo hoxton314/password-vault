@@ -399,7 +399,11 @@ fn identity(path: &str) -> Option<IdentityFn> {
         "attempts" if path.ends_with("rotation_secret.attempts") => by("attempt_id"),
         "allowed_frame_origins" => by("frame"),
         "field_corrections" => by("id"),
+        // F5 (data-model §22.2).
+        "fields" if path == "details.fields" => by("id"),
         "tags" => by("tags"),
+        // D115: hosts, by element (data-model §22.1).
+        "never_save" if path == "overview.never_save" => by("tags"),
         _ => return None,
     })
 }
@@ -449,6 +453,12 @@ fn merge_value(
                 .map(|n| Value::Integer(n.into()))
                 .or_else(|| r.cloned());
         }
+        // Who wrote `updated_at` (informational, data-model §2.3): it goes with the newer one. Two
+        // devices always differ here, so as an ordinary field it would turn every merge of two
+        // devices' edits into a conflict copy.
+        "updated_by" if path == "overview.updated_by" => {
+            return if cx.local_newer { l } else { r }.cloned();
+        }
         "last_used_at" if path.ends_with("passkey_secrets[].last_used_at") => {
             return as_u64(l)
                 .max(as_u64(r))
@@ -484,7 +494,7 @@ fn merge_value(
             return Some(Value::Integer(n.into()));
         }
         // Mirrors are recomputed from the merged details.
-        "has_password" | "otp_kind" | "has_candidate" | "attachment_count" => {
+        "has_password" | "otp_kind" | "has_candidate" | "attachment_count" | "field_count" => {
             return r.cloned();
         }
         // Set once: `finish` writes the value of `set_once_decoy_key`; never a conflict.
@@ -637,6 +647,9 @@ fn finish(
         0 => None,
         n => Some(n as u64),
     };
+    if let (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) = (&mut o.body, &d.body) {
+        ro.field_count = rd.fields.len() as u64;
+    }
     if let (OverviewBody::Login(lo), DetailsBody::Login(ld)) = (&mut o.body, &mut d.body) {
         if let DetailsBody::Login(local) = &local_det.body {
             if cx.conflicts.iter().any(|p| p == "details.password")
@@ -806,6 +819,35 @@ mod tests {
         assert_eq!(o.common.title, "Mail (work)");
         assert_eq!(d.password.unwrap().expose_secret(), "pw2");
         assert_eq!(o.common.updated_at, 3_000, "the newer updated_at");
+    }
+
+    #[test]
+    fn two_devices_never_conflict_on_who_wrote_last() {
+        use crate::encoding::DeviceId;
+        let by = |title: &str, pw: &str, at: u64, dev: u8| {
+            let (mut o, d) = login(title, "alex", Some(pw), &[], at).decode().unwrap();
+            o.common.updated_by = Some(DeviceId::from_bytes([dev; 16]));
+            ItemPlain::from_parts(&o, &d).unwrap()
+        };
+        let base = by("Mail", "pw1", 1_000, 1);
+        for (l_at, r_at, want) in [(2_000, 3_000, 3), (3_000, 2_000, 2)] {
+            let MergeOutcome::Merged { item, notes } = merge_item(
+                Some(&base),
+                &by("Mail (work)", "pw1", l_at, 2),
+                &by("Mail", "pw2", r_at, 3),
+                id(),
+                5_000,
+            )
+            .unwrap() else {
+                panic!("clean merge")
+            };
+            assert!(notes.conflicting_fields.is_empty());
+            let (o, _, d) = parts(&item);
+            assert_eq!(o.common.title, "Mail (work)");
+            assert_eq!(d.password.unwrap().expose_secret(), "pw2");
+            assert_eq!(o.common.updated_at, 3_000);
+            assert_eq!(o.common.updated_by, Some(DeviceId::from_bytes([want; 16])));
+        }
     }
 
     #[test]
@@ -1141,6 +1183,131 @@ mod tests {
         };
         assert_eq!(item.as_ref().map(ring_of), Some(Some(a)));
         assert_eq!(ring_of(&copy), Some(a));
+    }
+
+    fn never(title: &str, hosts: Option<&[&str]>) -> ItemPlain {
+        let ov = Overview::new(
+            CommonOverview::new(title, 1_000),
+            OverviewBody::VaultSettings(VaultSettingsOverview {
+                never_save: hosts
+                    .map(|h| Value::Array(h.iter().map(|x| Value::Text((*x).into())).collect())),
+                ..VaultSettingsOverview::default()
+            }),
+        );
+        let det = Details::new(
+            CommonDetails::default(),
+            DetailsBody::VaultSettings(VaultSettingsDetails::default()),
+        );
+        ItemPlain::from_parts(&ov, &det).unwrap()
+    }
+
+    #[test]
+    fn never_save_hosts_merge_one_by_one() {
+        // D115: two devices change the list from the same base; both changes stay, no copy.
+        for (base, local, remote, want) in [
+            (
+                Some(&["a.test"][..]),
+                &["a.test", "b.test"][..],
+                &["a.test", "c.test"][..],
+                &["a.test", "b.test", "c.test"][..],
+            ),
+            (
+                Some(&["a.test"][..]),
+                &[][..],
+                &["a.test", "c.test"][..],
+                &["c.test"][..],
+            ),
+            (
+                None,
+                &["a.test"][..],
+                &["b.test"][..],
+                &["a.test", "b.test"][..],
+            ),
+        ] {
+            let MergeOutcome::Merged { item, notes } = merge_item(
+                Some(&never("Personal", base)),
+                &never("Personal", Some(local)),
+                &never("Personal", Some(remote)),
+                id(),
+                5_000,
+            )
+            .unwrap() else {
+                panic!("clean merge of {base:?} {local:?} {remote:?}")
+            };
+            assert!(notes.conflicting_fields.is_empty(), "{notes:?}");
+            let OverviewBody::VaultSettings(s) = item.decode().unwrap().0.body else {
+                panic!("vault_settings")
+            };
+            let mut got = s.never_save_hosts();
+            got.sort_unstable();
+            assert_eq!(got, want);
+        }
+    }
+
+    fn recipe(rows: &[(u8, &str)]) -> ItemPlain {
+        use crate::formfill::FieldAnchor;
+        use crate::model::{
+            FormRecipeDetails, FormRecipeOverview, RecipeField, RecipeFieldEntry, RecipeFieldId,
+            RecipeValue,
+        };
+        let ov = Overview::new(
+            CommonOverview::new("Form", 1_000),
+            OverviewBody::FormRecipe(FormRecipeOverview {
+                site: Some("shop.test".into()),
+                field_count: rows.len() as u64,
+            }),
+        );
+        let fields = rows
+            .iter()
+            .map(|(id, v)| {
+                RecipeFieldEntry::Valid(RecipeField {
+                    id: RecipeFieldId::from_bytes([*id; 16]),
+                    field: FieldAnchor {
+                        label: format!("field {id}"),
+                        count: 9,
+                        ..FieldAnchor::default()
+                    },
+                    field_extra: Default::default(),
+                    value: RecipeValue::Text(SecretString::from_str_copy(v)),
+                    extra: Default::default(),
+                })
+            })
+            .collect();
+        let det = Details::new(
+            CommonDetails::default(),
+            DetailsBody::FormRecipe(FormRecipeDetails { fields }),
+        );
+        ItemPlain::from_parts(&ov, &det).unwrap()
+    }
+
+    /// F5: two devices change different rows of a recipe; both changes stay and the count follows.
+    #[test]
+    fn recipe_rows_merge_one_by_one() {
+        use crate::model::RecipeValue;
+        let base = recipe(&[(1, "a"), (2, "b"), (3, "c")]);
+        let local = recipe(&[(1, "a2"), (2, "b"), (3, "c")]);
+        let remote = recipe(&[(1, "a"), (3, "c")]);
+        let MergeOutcome::Merged { item, notes } =
+            merge_item(Some(&base), &local, &remote, id(), 5_000).unwrap()
+        else {
+            panic!("clean merge")
+        };
+        assert!(notes.conflicting_fields.is_empty(), "{notes:?}");
+        let (o, d) = item.decode().unwrap();
+        let (OverviewBody::FormRecipe(o), DetailsBody::FormRecipe(d)) = (o.body, d.body) else {
+            panic!("form_recipe")
+        };
+        let got: Vec<(u8, String)> = d
+            .valid()
+            .map(|f| {
+                let RecipeValue::Text(t) = &f.value else {
+                    panic!("text")
+                };
+                (f.id.as_bytes()[0], t.expose_secret().to_owned())
+            })
+            .collect();
+        assert_eq!(got, [(1, "a2".to_owned()), (3, "c".to_owned())]);
+        assert_eq!(o.field_count, 2);
     }
 
     #[test]

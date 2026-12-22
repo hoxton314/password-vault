@@ -217,6 +217,7 @@ pub fn collect_match_values(details: &Details, b: &mut MatchSetBuilder) {
             }
         }
         DetailsBody::SecureNote(_)
+        | DetailsBody::FormRecipe(_)
         | DetailsBody::Folder
         | DetailsBody::VaultSettings(_)
         | DetailsBody::RotationLog(_)

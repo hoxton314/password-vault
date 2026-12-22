@@ -352,6 +352,37 @@ test("the Codes page: TOTP codes only, search, countdown, copy; no passkeys on a
   });
 });
 
+test("a login's passkeys: listed read only, with the owner's name, the account and the dates", async () => {
+  await withHarness(async (h, s) => {
+    await s.addAuthenticator(h.state.credentials);
+    await open(s.page);
+    await enrol(s.page, h.state.username, h.mp);
+    const page = s.page;
+    const seeded = (h.state.items["login_custom_field"] as unknown as { passkeys: Array<{ credential_id: string }> }).passkeys;
+    assert.equal(seeded.length, 2);
+    await openItem(page, "Forum");
+    const sec = page.locator(".passkeys");
+    await sec.waitFor();
+    assert.equal(await sec.locator(".section-title").textContent(), "2 passkeys");
+    const row = (i: number) => sec.locator(`.passkey[data-passkey="${seeded[i]!.credential_id}"]`);
+    const today = new Date().toISOString().slice(0, 10);
+    // Renamed by the owner, with a sign-in recorded.
+    assert.equal(await row(0).locator(".row-title").textContent(), "Work laptop");
+    assert.equal(await row(0).locator(".row-sub").first().textContent(), "example.test · alice");
+    assert.match((await row(0).locator(".passkey-dates").textContent()) ?? "", /^Created \d{4}-\d{2}-\d{2} · Last used \d{4}-\d{2}-\d{2}$/);
+    // As the site made it.
+    assert.equal(await row(1).locator(".row-title").textContent(), "alice-admin");
+    assert.equal(await row(1).locator(".row-sub").first().textContent(), "example.test");
+    const plain = (await row(1).locator(".passkey-dates").textContent()) ?? "";
+    assert.match(plain, /^Created \d{4}-\d{2}-\d{2} · No sign-in recorded$/);
+    assert.ok(plain.slice(8, 18) <= today);
+    // Nothing to press (TM-R65).
+    assert.equal(await sec.locator("button, input, a").count(), 0);
+    assert.equal(await sec.locator(".hint").textContent(), "Rename or delete passkeys in the desktop app.");
+    assertReadOnly(s);
+  });
+});
+
 test("the clipboard is cleared after 30 s", async () => {
   await withHarness(async (h, s) => {
     await s.context.clock.install();

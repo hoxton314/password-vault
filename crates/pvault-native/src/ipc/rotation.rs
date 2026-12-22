@@ -437,11 +437,31 @@ pub struct HealthView {
     pub items: Vec<HealthItemView>,
     /// Items sharing a password.
     pub reuse_groups: Vec<ReuseGroupView>,
+    /// Cards that have expired or soon will (form-fill.md §15). An older daemon sends none.
+    #[serde(default)]
+    pub cards: Vec<ExpiringCardView>,
     /// When the last full HIBP check finished (this unlock).
     #[serde(default)]
     pub checked_at: Option<u64>,
     /// The HIBP check now.
     pub check: HealthCheckState,
+}
+
+/// A card that has expired or soon will.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpiringCardView {
+    /// Item id.
+    pub item_id: String,
+    /// Title.
+    pub title: String,
+    /// Last four digits.
+    pub last4: String,
+    /// Expiry month, 1–12.
+    pub exp_month: u8,
+    /// Expiry year, four digits.
+    pub exp_year: u64,
+    /// The expiry month has ended.
+    pub expired: bool,
 }
 
 /// Counts per finding, plus coverage.

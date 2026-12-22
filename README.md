@@ -17,8 +17,8 @@ locally, and all of them share one Rust core.
 
 Licensed under the [GNU GPL v3.0 or later](LICENSE).
 
-> **Status.** This is the source tree **before the first tagged release**: `v0.1.0` will follow the
-> maintainer's remaining checks. There is nothing to download yet; self-hosters build from source.
+> **Status.** The first tagged release, `v0.1.0`, is a **source-only pre-release**; this tree is ahead
+> of it. There are no packages or binaries to download: self-hosters build from source.
 > The first release covers the **Linux desktop app**, the **browser extension** and the **server**.
 > The **Android**, **iOS** and **Windows** clients are in the tree but **experimental**. Read
 > [Status](#status) before you rely on it.
@@ -104,7 +104,8 @@ The page where a phone app hands the security-key step over to the browser. Real
 - One-time codes: TOTP (SHA-1/256/512, 6 or 8 digits, custom period) and HOTP. The Android app can scan
   QR codes.
 - Password generator.
-- Import from Edge CSV and Apple Passwords CSV, and from an existing Secret Service keyring.
+- Import from the CSV exports of Edge, Apple Passwords, Bitwarden, 1Password, KeePassXC, KeePass 2 and
+  Firefox, and from an existing Secret Service keyring.
 - Item icons. The extension captures site icons from the browser's own cache and stores them encrypted
   in the item, so the server never fetches them.
 
@@ -127,7 +128,9 @@ The page where a phone app hands the security-key step over to the browser. Real
 **Desktop integration (Linux)**
 - The daemon implements the freedesktop **Secret Service** API, so it can replace gnome-keyring for
   applications that store secrets. Each device gets its own keyring vault, plus a shared one.
-- **SSH agent.** Each use of a key needs approval: a fingerprint or a security-key touch.
+- **SSH agent.** Each use of a key needs approval: a security-key touch, or the PIN on an account
+  without a security key. If you allow it when you build (`PVAULT_POLICY_APPROVAL`, off by default), a
+  fingerprint through `fprintd` works in place of the touch.
 - Tray icon with a quick-use panel.
 - Quick-unlock PIN sealed in the TPM.
 
@@ -384,9 +387,8 @@ Other setups are described in [docs/self-hosting/](docs/self-hosting/).
 
 ## Status
 
-**Before the first tagged release.** `v0.1.0` (sources only) will follow the maintainer's remaining
-checks. There are no packages or binaries to download: self-hosters build the server and the clients
-from source (see [Building from source](#building-from-source) and [Self-hosting](#self-hosting)).
+**`v0.1.0` is out as a source-only pre-release.** There are no packages or binaries to download:
+self-hosters build the server and the clients from source (see [Building from source](#building-from-source) and [Self-hosting](#self-hosting)).
 
 **In the first release:** the Linux desktop app, the browser extension and the server.
 
@@ -403,7 +405,7 @@ from source (see [Building from source](#building-from-source) and [Self-hosting
 
 | Surface | State |
 |---|---|
-| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows |
+| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows; the paired extension has no Paste, rotation or passkeys there |
 | iOS/iPadOS app | **Experimental.** Built and tested in the simulator before the second security audit; its changes after that audit (recovery head view, confirmed forget dialogs, key-gone screen) were written without access to a Mac and have not been compiled or run. Not installable yet: AutoFill and associated domains need a paid Apple Developer team |
 | Android app | **Experimental.** Built, with unit tests. Not yet run on a real phone. Missing so far: sign-up, recovery, CSV import and the autofill save flow. Browser autofill and passkeys stay off until a trusted-browser list is set up. Paste is not built |
 

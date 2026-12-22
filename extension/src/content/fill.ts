@@ -28,6 +28,8 @@ import { parseIdentityApply, parseIdentityApplyOne } from "../shared/identity.js
 import { type CardField, CardFeature, cardFields, setCardCaptureLocked } from "./card.js";
 import { type CcType, parseCardApply } from "../shared/card.js";
 import type { Control } from "./form-record.js";
+import { RecipeFeature, reportForm } from "./recipe.js";
+import { parseRecipeApply, parseRecipeControl } from "../shared/recipe.js";
 
 async function ask(req: ContentRequest): Promise<unknown> {
   try {
@@ -57,6 +59,8 @@ export class FillFeature {
   /** F4: the card fields of the last scan (form-fill.md §12.2) and the card feature. */
   private ccFields = new Map<Control, CardField>();
   private readonly card = new CardFeature();
+  /** F5: custom form recipes, on the toolbar popup's request only (form-fill.md §14). */
+  private readonly recipe = new RecipeFeature();
   /** F4: the card field whose icon asked for the popup / window preview (frame too small, D69). */
   private popoutField: HTMLInputElement | null = null;
 
@@ -78,6 +82,7 @@ export class FillFeature {
         return true;
       },
     });
+    this.recipe.track();
     document.addEventListener("focusin", (e) => this.onFocus(e), true);
     document.addEventListener(
       "pointerdown",
@@ -399,6 +404,29 @@ export class FillFeature {
         if (o.result === "filled") this.ui.close();
         if (__PVAULT_DEV__) document.documentElement.dataset["pvaultLastCardFill"] = `${o.result}/${o.skipped}`;
         void ask({ type: "content.fillAck", fillId: cap.fillId, result: o.result });
+        return o.result === "filled" ? { ok: true, result: { skipped: o.skipped } } : { ok: false, error: o.result };
+      });
+    }
+    const rec = parseRecipeControl(message);
+    if (rec) {
+      switch (rec.type) {
+        case "recipe.probe": {
+          const f = this.recipe.probe();
+          if (f) void reportForm(rec.probeId, f);
+          return Promise.resolve({ ok: true, result: null });
+        }
+        case "recipe.where":
+          return Promise.resolve({ ok: true, result: this.recipe.where() });
+        case "recipe.values":
+          return this.recipe.values().then((v) => ({ ok: true, result: v }));
+      }
+    }
+    const rap = parseRecipeApply(message);
+    if (rap) {
+      return this.recipe.apply(rap).then((o) => {
+        if (o.result === "filled") this.ui.close();
+        if (__PVAULT_DEV__) document.documentElement.dataset["pvaultLastRecipeFill"] = `${o.result}/${o.skipped}`;
+        void ask({ type: "content.fillAck", fillId: rap.fillId, result: o.result });
         return o.result === "filled" ? { ok: true, result: { skipped: o.skipped } } : { ok: false, error: o.result };
       });
     }

@@ -9,7 +9,7 @@
 //! Starts the dev server (test CA trusted, default `web_origin = https://vault.example.com`,
 //! `[outbound] static_dir = <built viewer dir>`), signs up a synthetic account as a `linux` device
 //! with two synthetic YubiKeys, seeds a login with TOTP, a sensitive (D24) login, a login with a
-//! hidden custom field, a secure note, a card, an identity, a keyring secret and a trashed note,
+//! hidden custom field and two passkeys, a secure note, a card, an identity, a keyring secret and a trashed note,
 //! writes the MP to `<dir>/mp` and `state.json` (both 0600), then serves `http://127.0.0.1:<p>` by
 //! proxying to the server's socket with `X-Pvault-Peer` set (`/`, `/assets/*`, `/ceremony` and the
 //! API). Prints only `ready <state.json>` on stdout; runs until SIGTERM or Ctrl-C and removes nothing.

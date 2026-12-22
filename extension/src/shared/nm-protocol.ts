@@ -54,10 +54,22 @@ export function isPairLabel(v: unknown): v is string {
   return (PAIR_LABEL_BROWSERS as readonly string[]).includes(browser) && (PAIR_LABEL_SYSTEMS as readonly string[]).includes(system);
 }
 
+function systemOf(ua: string): (typeof PAIR_LABEL_SYSTEMS)[number] {
+  return /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : "Linux";
+}
+
+/**
+ * Whether the desktop app on this system serves the `passkey_*` requests (D66: Linux only; on Windows
+ * it answers `unsupported`, D103). Says nothing about the vault, so a page may notice it.
+ */
+export function desktopServesPasskeys(ua: string): boolean {
+  return systemOf(ua) !== "Windows";
+}
+
 /**
  * This browser's pairing label from its user agent (and, where the browser has them, its
  * `navigator.userAgentData` brands and Brave's `navigator.brave`). An unknown system says "Linux":
- * the desktop app that pairs runs there.
+ * the desktop app that pairs runs there (or on Windows, D103).
  */
 export function pairingLabelFor(ua: string, brands: readonly string[] | null, brave: boolean): string {
   let browser: (typeof PAIR_LABEL_BROWSERS)[number];
@@ -65,8 +77,7 @@ export function pairingLabelFor(ua: string, brands: readonly string[] | null, br
   else if (brands?.includes("Microsoft Edge") || /\bEdg\//.test(ua)) browser = "Edge";
   else if (brands === null || brands.includes("Google Chrome")) browser = "Chrome";
   else browser = "Chromium";
-  const system = /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : "Linux";
-  return `${browser} on ${system}`;
+  return `${browser} on ${systemOf(ua)}`;
 }
 
 /** How long the extension waits for the owner's decision on a pairing (the daemon's own is 2 min). */

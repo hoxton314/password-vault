@@ -5,7 +5,7 @@
 //!    certificate is in NV, else RSA 2048) and its certificate from NV, if the TPM keeps one. Firmware
 //!    TPMs often don't; then the caller fetches it from the vendor (§26.11.1, [`super::ekcert`]).
 //! 2. [`AttestationKey::create`]: a fresh restricted signing AK (ECDSA P-256) under the EK, the
-//!    pattern of `tss_esapi::abstraction::ak` (keylime, go-attestation). The AK is used for one
+//!    template of `tss_esapi::abstraction::ak` (keylime, go-attestation). The AK is used for one
 //!    attestation and then thrown away; nothing is stored.
 //! 3. Row 68 (`POST /v1/attestation/tpm/begin`) with the EK, its certificate and the AK's public area;
 //!    the server answers with `MakeCredential` output bound to the AK's name.
@@ -20,15 +20,18 @@
 
 use pvault_core::client::TpmCertified;
 use tss_esapi::Context;
-use tss_esapi::abstraction::{AsymmetricAlgorithmSelection, ak, ek};
+use tss_esapi::abstraction::{AsymmetricAlgorithmSelection, ek};
+use tss_esapi::attributes::ObjectAttributesBuilder;
 use tss_esapi::constants::SessionType;
 use tss_esapi::handles::{AuthHandle, KeyHandle, ObjectHandle, SessionHandle};
-use tss_esapi::interface_types::algorithm::{HashingAlgorithm, SignatureSchemeAlgorithm};
+use tss_esapi::interface_types::algorithm::{HashingAlgorithm, PublicAlgorithm};
 use tss_esapi::interface_types::ecc::EccCurve;
 use tss_esapi::interface_types::key_bits::RsaKeyBits;
 use tss_esapi::interface_types::session_handles::{AuthSession, PolicySession};
 use tss_esapi::structures::{
-    Data, Digest, EncryptedSecret, IdObject, Public, SignatureScheme, SymmetricDefinition,
+    Data, Digest, EccPoint, EccScheme, EncryptedSecret, HashScheme, IdObject,
+    KeyDerivationFunctionScheme, Public, PublicBuilder, PublicEccParametersBuilder,
+    SignatureScheme, SymmetricDefinition, SymmetricDefinitionObject,
 };
 use tss_esapi::traits::{Marshall, UnMarshall};
 
@@ -181,6 +184,39 @@ impl Drop for AttestationKey {
     }
 }
 
+/// The AK's template: a restricted ECDSA P-256 / SHA-256 signing key fixed to this TPM and this EK
+/// (what `tss_esapi::abstraction::ak` makes).
+///
+/// Created and loaded here rather than with that module's `create_ak_2` / `load_ak`: those encrypt
+/// the parameters in a session with neither salt nor bind, whose key anyone who sees the bus can
+/// compute, so it protects nothing (the AK's private part is wrapped by the EK anyway), and on
+/// swtpm 0.10 with OpenSSL 4 the TPM refuses the AK it has just made (`TPM_RC_SIZE` from Load).
+fn ak_template() -> Result<Public, tss_esapi::Error> {
+    let attributes = ObjectAttributesBuilder::new()
+        .with_restricted(true)
+        .with_user_with_auth(true)
+        .with_sign_encrypt(true)
+        .with_decrypt(false)
+        .with_fixed_tpm(true)
+        .with_fixed_parent(true)
+        .with_sensitive_data_origin(true)
+        .build()?;
+    PublicBuilder::new()
+        .with_public_algorithm(PublicAlgorithm::Ecc)
+        .with_name_hashing_algorithm(HashingAlgorithm::Sha256)
+        .with_object_attributes(attributes)
+        .with_ecc_parameters(
+            PublicEccParametersBuilder::new()
+                .with_symmetric(SymmetricDefinitionObject::Null)
+                .with_ecc_scheme(EccScheme::EcDsa(HashScheme::new(HashingAlgorithm::Sha256)))
+                .with_curve(EccCurve::NistP256)
+                .with_key_derivation_function_scheme(KeyDerivationFunctionScheme::Null)
+                .build()?,
+        )
+        .with_ecc_unique_identifier(EccPoint::default())
+        .build()
+}
+
 /// Runs `f` with a policy session satisfying the EK's policy A (`PolicySecret(TPM_RH_ENDORSEMENT)`).
 fn with_ek_policy<R>(
     ctx: &mut Context,
@@ -222,17 +258,19 @@ impl AttestationKey {
         let mut ctx = target.open()?;
         let (alg, ek_cert) = choose_ek(&mut ctx);
         let (ek, ek_pub) = ek_public(&mut ctx, alg)?;
-        let made = ak::create_ak_2(
-            &mut ctx,
-            ek,
-            HashingAlgorithm::Sha256,
-            AsymmetricAlgorithmSelection::Ecc(EccCurve::NistP256),
-            SignatureSchemeAlgorithm::EcDsa,
-            None,
-            None,
-        )
-        .and_then(|c| ak::load_ak(&mut ctx, ek, None, c.out_private, c.out_public.clone()))
-        .and_then(|h| ctx.read_public(h).map(|(p, _, _)| (h, p)));
+        let made = ak_template().and_then(|template| {
+            let made = with_ek_policy(&mut ctx, |c, session| {
+                c.execute_with_session(Some(session), |c| {
+                    c.create(ek, template, None, None, None, None)
+                })
+            })?;
+            let h = with_ek_policy(&mut ctx, |c, session| {
+                c.execute_with_session(Some(session), |c| {
+                    c.load(ek, made.out_private, made.out_public)
+                })
+            })?;
+            ctx.read_public(h).map(|(p, _, _)| (h, p))
+        });
         let (ak, ak_public) = match made {
             Ok(v) => v,
             Err(e) => {

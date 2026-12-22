@@ -4,7 +4,8 @@
 //! **When**: an app waits for the locked vault (`Event::UnlockRequested`), or an approval found no
 //! UI to show it (no owner desktop: `Daemon::set_no_ui_hook`; that request still fails with "open
 //! pvault-desktop", and the window that opens lets the owner unlock and retry). The tray's "Open"
-//! opens it on request, without the rate limit.
+//! and a paired browser's "Open the app" (`open_app`, which has its own limit) open it on request,
+//! without the rate limit.
 //!
 //! **What**: `pvault-desktop.exe` **from our own directory**, by absolute path (`Command` with an
 //! absolute program path does no `PATH` search), no arguments, stdio closed. A second window exits
@@ -65,7 +66,7 @@ pub enum Why {
     UnlockRequested,
     /// An approval had no UI to show it.
     NoUi,
-    /// The owner asked (tray "Open"): not rate-limited.
+    /// The owner asked (tray "Open", a paired browser's `open_app`): not rate-limited.
     User,
 }
 

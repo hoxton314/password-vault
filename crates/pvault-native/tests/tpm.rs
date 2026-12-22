@@ -6,6 +6,8 @@
 //!   tests that spend DA tries (wrong PINs, lockout) run only with `PVAULT_TEST_TPM_DA=1`, because
 //!   the lockout counter is shared with everything else on the machine.
 //!
+//! With `PVAULT_REQUIRE_SWTPM=1` a missing TPM fails the test instead of skipping it (CI).
+//!
 //! Test PINs are synthetic and never printed.
 
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -104,6 +106,11 @@ fn start_swtpm(bin: &PathBuf) -> Tpm {
     panic!("swtpm did not come up");
 }
 
+/// `PVAULT_REQUIRE_SWTPM=1` (CI's `tpm` job): no TPM to test with is a failure, not a skip.
+fn skip_allowed() -> bool {
+    !std::env::var("PVAULT_REQUIRE_SWTPM").is_ok_and(|v| v == "1")
+}
+
 /// A TPM for this test, or `None` (test skipped) when there is none.
 fn tpm(test: &str) -> Option<Tpm> {
     if let Ok(tcti) = std::env::var("PVAULT_TEST_TCTI") {
@@ -117,6 +124,10 @@ fn tpm(test: &str) -> Option<Tpm> {
     match swtpm_binary() {
         Some(bin) => Some(start_swtpm(&bin)),
         None => {
+            assert!(
+                skip_allowed(),
+                "{test}: no swtpm, and PVAULT_REQUIRE_SWTPM=1"
+            );
             eprintln!("{test}: skipped (no swtpm on PATH / PVAULT_SWTPM, no PVAULT_TEST_TCTI)");
             None
         }

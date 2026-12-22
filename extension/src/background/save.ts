@@ -10,7 +10,8 @@
 // secrets, only which document of a tab is its top frame (to address fills and close the bar).
 // Every lock wipes the stash and closes the offscreen document. A login submitted while locked is
 // dropped (review A C3): no offscreen document is created or kept for it while locked, and the page
-// never sees a "locked" bar (P4A-3).
+// never sees a "locked" bar (P4A-3). Only its site is remembered (form-fill.md §13.1), so the popup can
+// say after the unlock that it wasn't saved.
 //
 // The bar shows only on the same host as the capture (P4A-3): a login submitted on one site doesn't
 // announce itself to whatever site the tab goes to next. Elsewhere the pending save is in the popup,
@@ -45,6 +46,18 @@ import type { Caller, Own } from "./senders.js";
 export const SAVE_TTL_MS = 5 * 60_000;
 export const SAVE_EXPIRY_ALARM = "pv_save_expiry";
 const MAX_TABS = 256;
+/** Form-fill.md §13.1: at most this many sites of logins missed while locked, for an hour. */
+const MAX_MISSED = 8;
+const MISSED_TTL_MS = 60 * 60_000;
+
+/** A login submitted while locked: its site only, never the username or password. */
+interface Missed {
+  /** The form set a new password: announced also when a login for the site is saved. */
+  fresh: boolean;
+  at: number;
+  /** Checked after the unlock: the popup shows it. */
+  notice: boolean;
+}
 
 export interface RpcLike {
   call(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
@@ -73,6 +86,12 @@ export interface SaveDeps {
    * it was captured on. Must not throw or wait (icon-capture.ts).
    */
   readonly afterSave?: (vaultId: string, itemId: string, pageUrl: string) => void;
+  /** The vault call of the current mode (standalone session or desktop app); throws `locked`. */
+  readonly vault: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
+  /** Keeps the missed sites over a worker restart (storage.session: RAM only); null removes them. */
+  readonly storeMissed: (list: unknown[] | null) => Promise<void>;
+  /** The number of announced missed logins changed (toolbar badge). */
+  readonly missedChanged: () => void;
   readonly random: () => string;
   readonly now: () => number;
 }
@@ -120,6 +139,11 @@ export function isNotifyPort(name: string, s: Sender, own: Own): boolean {
   return u.protocol === "chrome-extension:" && u.pathname === `/${NOTIFY_PATH}` && s.tabId !== undefined && s.frameId !== undefined && s.documentId !== undefined;
 }
 
+/** `too_many` says something else elsewhere (field corrections). */
+function neverError(e: unknown): never {
+  throw errorCode(e) === "too_many" ? new CodeError("never_full") : e;
+}
+
 interface TopDoc {
   readonly documentId: string;
   readonly url: string;
@@ -137,6 +161,9 @@ export class SaveFlow {
   private readonly ports = new Set<Port>();
   /** Tabs with a "pending save" badge (bar not shown there). */
   private readonly badged = new Set<number>();
+  /** origin → a login submitted there while locked (form-fill.md §13.1). */
+  private readonly missed = new Map<string, Missed>();
+  private resolving: Promise<void> | null = null;
 
   constructor(private readonly d: SaveDeps) {
     this.tokens = new InlineTokens(d.random, d.now);
@@ -160,7 +187,10 @@ export class SaveFlow {
       case "content.saveCapture": {
         if (!captureAllowed(c)) return { action: "ignored" };
         // C3: nothing is kept while locked (no offscreen document for it, no "locked" bar).
-        if (this.d.state() !== "unlocked") return { action: "ignored" };
+        if (this.d.state() !== "unlocked") {
+          await this.noteMissed(c.url, req.fresh === true);
+          return { action: "ignored" };
+        }
         const params = { tabId: c.tabId, url: c.url, username: req.username, password: req.password, generated: false, top: c.frameId === 0 };
         const run = async (): Promise<unknown> => {
           try {
@@ -210,6 +240,117 @@ export class SaveFlow {
         return { token: this.tokens.issue(ctx) };
       }
     }
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // Logins submitted while locked (form-fill.md §13.1): only their site is kept, in RAM.
+
+  /** How many the popup has to announce (the toolbar badge). */
+  get missedCount(): number {
+    this.sweepMissed();
+    return [...this.missed.values()].filter((m) => m.notice).length;
+  }
+
+  private sweepMissed(): void {
+    const t = this.d.now();
+    for (const [k, m] of this.missed) if (m.at + MISSED_TTL_MS <= t || m.at > t) this.missed.delete(k);
+    while (this.missed.size > MAX_MISSED) {
+      const first = this.missed.keys().next();
+      if (first.done) break;
+      this.missed.delete(first.value);
+    }
+  }
+
+  private async saveMissed(): Promise<void> {
+    this.sweepMissed();
+    const list = [...this.missed].map(([origin, m]) => ({ origin, fresh: m.fresh, at: m.at, notice: m.notice }));
+    await this.d.storeMissed(list.length > 0 ? list : null).catch(() => undefined);
+    this.d.missedChanged();
+  }
+
+  private async noteMissed(url: string, fresh: boolean): Promise<void> {
+    const origin = originOf(url);
+    // No vault on this browser yet: nothing could have been saved.
+    if (origin === null || this.d.state() === "no_device") return;
+    const before = this.missed.get(origin);
+    this.missed.delete(origin);
+    this.missed.set(origin, { fresh: fresh || before?.fresh === true, at: this.d.now(), notice: false });
+    await this.saveMissed();
+  }
+
+  /** After a lock cleared storage.session: the sites not announced yet stay (`gone`: no device, none do). */
+  async keepMissed(gone: boolean): Promise<void> {
+    if (gone) this.missed.clear();
+    await this.saveMissed();
+  }
+
+  /** A restarted worker. Every value is checked again. */
+  async restoreMissed(raw: unknown): Promise<void> {
+    if (!Array.isArray(raw)) return;
+    for (const v of raw.slice(0, MAX_MISSED)) {
+      if (!isObj(v) || !isStr(v["origin"], 2048, 1) || originOf(v["origin"]) !== v["origin"] || typeof v["at"] !== "number") continue;
+      this.missed.set(v["origin"], { fresh: v["fresh"] === true, at: v["at"], notice: v["notice"] === true && this.d.state() === "unlocked" });
+    }
+    await this.saveMissed();
+  }
+
+  /**
+   * After an unlock: which of them to announce. Not one on the "Never here" list; a plain sign-in only
+   * when no saved login matches the site (else it was almost always that login).
+   */
+  resolveMissed(): Promise<void> {
+    this.resolving ??= this.resolveNow().finally(() => {
+      this.resolving = null;
+    });
+    return this.resolving;
+  }
+
+  private async resolveNow(): Promise<void> {
+    this.sweepMissed();
+    for (const [origin, m] of [...this.missed]) {
+      if (m.notice) continue;
+      const url = `${origin}/`;
+      try {
+        const never = await this.neverSave(url);
+        const r = never || m.fresh ? null : await this.d.vault("match", { url, topUrl: null }, 15_000);
+        const known = isObj(r) && Array.isArray(r["matches"]) && r["matches"].length > 0;
+        if (this.d.state() !== "unlocked") return;
+        if (this.missed.get(origin) !== m) continue;
+        if (never || known) this.missed.delete(origin);
+        else m.notice = true;
+      } catch {
+        // Locked again or the vault isn't answering: checked at the popup's next question.
+        continue;
+      }
+    }
+    await this.saveMissed();
+  }
+
+  private async forgetMissed(host: string): Promise<void> {
+    let changed = false;
+    for (const origin of [...this.missed.keys()]) if (hostOf(origin) === host) changed = this.missed.delete(origin) || changed;
+    if (changed) await this.saveMissed();
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // "Never here" (D115, form-fill.md §13.2): the core applies the account's list in `findForSave`
+
+  /** Whether the page's host is on the list. A desktop app from before it has none. */
+  private async neverSave(url: string): Promise<boolean> {
+    try {
+      const r = await this.d.vault("neverSave", { url }, 10_000);
+      return isObj(r) && r["never"] === true;
+    } catch (e) {
+      if (errorCode(e) === "unsupported") return false;
+      throw e;
+    }
+  }
+
+  private async never(tabId: number): Promise<void> {
+    if (this.d.state() !== "unlocked") throw new CodeError("locked");
+    const r = await (await this.d.offscreen()).call("save.never", { tabId }, 60_000).catch(neverError);
+    const ds = isObj(r) ? r["deviceState"] : null;
+    if (ds !== null && ds !== undefined) await this.d.persistDeviceState(ds);
   }
 
   private async peek(tabId: number): Promise<PendingSave | null> {
@@ -356,7 +497,7 @@ export class SaveFlow {
     await this.d.setTabBadge(tabId, on ? "save" : null).catch(() => undefined);
   }
 
-  private async commit(tabId: number, expect: "new" | "update", mp: number[] | null = null, vaultId: string | null = null): Promise<"saved" | "updated" | "same"> {
+  private async commit(tabId: number, expect: "new" | "update" | "as_new", mp: number[] | null = null, vaultId: string | null = null): Promise<"saved" | "updated" | "same"> {
     if (this.d.state() !== "unlocked") throw new CodeError("locked");
     const rpc = await this.d.offscreen();
     const sent = rpc.call("save.commit", { tabId, expect, mp, vaultId }, 60_000);
@@ -372,6 +513,7 @@ export class SaveFlow {
     if (r["done"] !== "same") {
       await this.d.persistDeviceState(r["deviceState"]);
       this.iconAfter(r["icon"]);
+      if (isStr(r["host"], 300, 1)) await this.forgetMissed(r["host"]);
     }
     return r["done"];
   }
@@ -445,13 +587,24 @@ export class SaveFlow {
             case "notify.refresh":
               await context();
               return;
+            case "notify.never": {
+              if (this.d.state() !== "unlocked") {
+                await context();
+                return;
+              }
+              await this.never(tabId);
+              post({ type: "notify.result", done: "never" });
+              this.closeBar(tabId);
+              return;
+            }
             case "notify.save":
+            case "notify.saveNew":
             case "notify.update": {
               if (this.d.state() !== "unlocked") {
                 await context();
                 return;
               }
-              const done = await this.commit(tabId, msg.type === "notify.save" ? "new" : "update");
+              const done = await this.commit(tabId, msg.type === "notify.save" ? "new" : msg.type === "notify.saveNew" ? "as_new" : "update");
               post({ type: "notify.result", done });
               this.closeBar(tabId);
               return;
@@ -510,6 +663,13 @@ export class SaveFlow {
     return t;
   }
 
+  /** The active tab's page origin as a URL, or null for anything but a web page. */
+  private async pageUrl(): Promise<string | null> {
+    const t = await this.d.activeTab();
+    const origin = t?.url === undefined ? null : originOf(t.url);
+    return origin === null ? null : `${origin}/`;
+  }
+
   /** The tab's top document; asks the top frame to introduce itself if we don't know it yet. */
   private async topDoc(tabId: number, fresh = false): Promise<TopDoc> {
     if (fresh) this.topDocs.delete(tabId);
@@ -523,7 +683,7 @@ export class SaveFlow {
     return doc;
   }
 
-  async handlePage(req: Extract<PageRequest, { type: "save.pending" | "save.commit" | "save.dismiss" | "save.vaults" | "generated.copy" | "generated.fill" }>): Promise<unknown> {
+  async handlePage(req: Extract<PageRequest, { type: "save.pending" | "save.commit" | "save.dismiss" | "save.vaults" | "save.never" | "save.missed" | "save.missedDismiss" | "never.get" | "never.set" | "generated.copy" | "generated.fill" }>): Promise<unknown> {
     switch (req.type) {
       case "save.pending": {
         if (this.d.state() === "no_device") return null;
@@ -537,12 +697,39 @@ export class SaveFlow {
       }
       case "save.vaults": {
         if (this.d.state() !== "unlocked") throw new CodeError("locked");
-        return (await this.d.offscreen()).call("writableVaults", {}, 10_000);
+        // The current mode's vault: paired, the daemon knows them (the offscreen document has no session).
+        return this.d.vault("writableVaults", {}, 10_000);
       }
       case "save.dismiss": {
         const { tabId } = await this.tab();
         await this.dismiss(tabId);
         this.closeBar(tabId);
+        return null;
+      }
+      case "save.never": {
+        const { tabId } = await this.tab();
+        await this.never(tabId);
+        this.closeBar(tabId);
+        return null;
+      }
+      case "save.missed": {
+        if (this.d.state() !== "unlocked") return { hosts: [] };
+        await this.resolveMissed();
+        return { hosts: [...new Set([...this.missed].filter(([, m]) => m.notice).map(([o]) => hostOf(o)))].reverse() };
+      }
+      case "save.missedDismiss":
+        await this.forgetMissed(req.host);
+        return null;
+      case "never.get": {
+        const url = await this.pageUrl();
+        return url === null || this.d.state() !== "unlocked" ? { host: null, never: false } : { host: hostOf(url), never: await this.neverSave(url) };
+      }
+      case "never.set": {
+        const url = await this.pageUrl();
+        if (url === null) throw new CodeError("no_page");
+        const r = await this.d.vault("setNeverSave", { url, on: req.on }, 60_000).catch(neverError);
+        const ds = isObj(r) && r["changed"] === true ? r["deviceState"] : null;
+        if (ds !== null && ds !== undefined) await this.d.persistDeviceState(ds);
         return null;
       }
       case "generated.copy": {
@@ -600,6 +787,8 @@ export class SaveFlow {
     for (const tabId of [...this.bars.keys()]) this.closeBar(tabId);
     for (const tabId of [...this.badged]) void this.badge(tabId, false);
     this.inflight.clear();
+    // Form-fill.md §13.1: an announcement ends with the lock; what wasn't announced yet stays.
+    for (const [k, m] of [...this.missed]) if (m.notice) this.missed.delete(k);
   }
 
   /** The expiry alarm: clear the badge of tabs whose pending save has run out. */

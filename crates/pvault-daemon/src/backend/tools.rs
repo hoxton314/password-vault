@@ -83,6 +83,9 @@ fn flag_text(k: FlagKind) -> &'static str {
         FlagKind::UrlUserinfoRemoved => {
             "the URL held a user name or password, which was removed (it was in the export too)"
         }
+        FlagKind::UrlsDropped => "some URLs were left out (too many for one login)",
+        FlagKind::TagsCut => "a tag was cut to 64 characters or left out (more than 32)",
+        FlagKind::FieldsDropped => "a custom field was dropped (too many)",
         _ => "flagged",
     }
 }
@@ -93,8 +96,27 @@ fn reason_text(r: NotImportedReason) -> String {
         NotImportedReason::PasskeyOrNoPassword => {
             "passkey or no password: re-create the passkey in Password Vault".into()
         }
-        NotImportedReason::CellTooLarge { column } => format!("{column:?} is too large"),
+        NotImportedReason::CellTooLarge { column } => format!("{column} is too large"),
+        NotImportedReason::NotALogin => {
+            "not a login (a note, card or identity): only logins are imported".into()
+        }
+        NotImportedReason::InRecycleBin => "in the recycle bin".into(),
+        NotImportedReason::BrowserInternal => {
+            "Firefox's own account entry, not a website login".into()
+        }
         _ => "not imported".into(),
+    }
+}
+
+fn format_view(f: CoreFormat) -> ImportFormat {
+    match f {
+        CoreFormat::Edge => ImportFormat::EdgeCsv,
+        CoreFormat::Apple => ImportFormat::AppleCsv,
+        CoreFormat::Bitwarden => ImportFormat::BitwardenCsv,
+        CoreFormat::OnePassword => ImportFormat::OnePasswordCsv,
+        CoreFormat::KeePassXc => ImportFormat::KeePassXcCsv,
+        CoreFormat::KeePass2 => ImportFormat::KeePass2Csv,
+        CoreFormat::Firefox => ImportFormat::FirefoxCsv,
     }
 }
 
@@ -143,6 +165,8 @@ fn entry_view(index: usize, e: &PlanEntry, titles: &HashMap<ItemId, String>) -> 
         add_urls,
         export_conflict_group: p.export_conflict_group,
         reuse_group: p.reuse_group,
+        has_fields: !p.fields.is_empty(),
+        archived: p.archived,
     }
 }
 
@@ -176,9 +200,11 @@ fn plan_view<T: Transport>(
                 reason: reason_text(n.reason),
                 had_otp: n.had_otp,
                 had_notes: n.had_notes,
+                had_fields: n.had_fields,
             })
             .collect(),
         extra_columns: plan.extra_columns.clone(),
+        format: format_view(plan.format),
     })
 }
 
@@ -189,11 +215,9 @@ pub(crate) async fn import_plan<T: Transport>(
     path: &str,
     target: &str,
 ) -> Result<ImportPlanView, IpcError> {
-    let want = match format {
-        ImportFormat::EdgeCsv => CoreFormat::Edge,
-        ImportFormat::AppleCsv => CoreFormat::Apple,
-        ImportFormat::Unknown => return Err(bad("unknown import format")),
-    };
+    if format == ImportFormat::Unknown {
+        return Err(bad("unknown import format"));
+    }
     let vault_id = VaultId::from_b64url(target).map_err(|_| bad("bad vault id"))?;
     let path = std::path::Path::new(path);
     if !path.is_absolute() {
@@ -208,10 +232,12 @@ pub(crate) async fn import_plan<T: Transport>(
     let bytes = SecretBytes::from_vec(
         std::fs::read(path).map_err(|e| bad(format!("{}: {e}", path.display())))?,
     );
-    let parsed =
-        parse_csv(bytes, TextEncoding::Utf8).map_err(|e| bad(format!("import: {}", e.code())))?;
-    if parsed.format() != want {
-        return Err(bad("the file is not in the chosen format"));
+    let parsed = parse_csv(bytes, TextEncoding::Utf8).map_err(|e| bad(format!("import: {e}")))?;
+    if format != ImportFormat::Auto && format != format_view(parsed.format()) {
+        return Err(bad(format!(
+            "the file is not in the chosen format: it is a {} export",
+            parsed.format().name()
+        )));
     }
     let plan = {
         let c = vault.client().await;

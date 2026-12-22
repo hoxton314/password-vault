@@ -63,7 +63,8 @@ export interface PasteView {
 }
 
 function errText(code: string): string {
-  return code === "not_found" ? "That paste is gone." : popupErrorText(code);
+  if (code === "not_found") return "That paste is gone.";
+  return code === "unsupported" ? errorText(code) : popupErrorText(code);
 }
 
 function select<T extends string>(testid: string, options: ReadonlyArray<readonly [T, string]>, value: T, onChange: (v: T) => void): HTMLSelectElement {
