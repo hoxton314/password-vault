@@ -1,4 +1,5 @@
-//! The rescue reader (D119): opens an account from a server backup, without the server.
+//! The rescue reader (D119): opens an account from a server backup or from a device's own copy,
+//! without the server.
 //!
 //! The caller (`pvault-rescue`) reads the rows of the backup's database into a [`RescueSnapshot`];
 //! nothing in it is trusted. [`RescueSnapshot::unlock`] opens the user key bundle with the `MP` or the
@@ -10,57 +11,216 @@
 //! **What the checks can't say:** a backup has no counterpart of a device's HWM, so an old copy, or an
 //! old copy passed off as a new one, verifies. [`RescuedAccount::last_change_ms`] is the newest
 //! signed time in the copy; show it.
+//!
+//! **A device's own copy.** [`Client::rescue_snapshot`] reads the account again the way a new device
+//! would, opens it with the code above, and compares the heads with the ones this device verified
+//! against its HWMs, so a copy is only made of what this device accepted and is known to open.
+//! [`RescueCopy`] is its file format; the caller encrypts it before it reaches a disk.
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
+use super::Client;
+use super::device::DeviceSigner;
 use super::error::{Error, Result};
 use super::state::{Record, VaultView};
 use super::sync::{Fetched, Fetched1, open_details, open_overview, open_vaults};
-use super::wire::AccountState;
+use super::transport::Transport;
+use super::wire::{AccountState, b64, b64_list};
 use crate::encoding::{AccountId, ItemId, VaultId};
 use crate::kdf::{KdfParams, RecoveryKey, check_prelogin, derive_auth_key_and_kek};
 use crate::keys::{BundleKekAd, BundleRecoveryAd, UserKeyBundle};
-use crate::manifest::{HeadKeys, VaultManifest, VerifierState, verify_account_chain, verify_sync};
+use crate::manifest::{
+    AccountManifest, ChainPoint, HeadKeys, VaultManifest, VerifierState, verify_account_chain,
+    verify_sync,
+};
 use crate::model::{Details, Overview, OverviewBody, canonical_vault_settings};
+use crate::persist::{PersistError, check_version};
 use crate::secret::SecretString;
 
 /// One vault of a backup, as stored.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RescueVault {
     /// Vault.
     pub id: VaultId,
     /// The account's role.
     pub role: String,
     /// The account's grant.
+    #[serde(with = "b64")]
     pub grant: Vec<u8>,
     /// Every stored manifest, ascending; the last one is the head. The server prunes old ones, so it
     /// may start after seq 1.
+    #[serde(with = "b64_list")]
     pub manifests: Vec<Vec<u8>>,
     /// Every live item.
     pub records: Vec<Record>,
 }
 
 /// One account of a backup, as stored. Ciphertext and signed manifests; nothing is verified yet.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RescueSnapshot {
     /// The account name.
     pub username: String,
     /// The account.
     pub account_id: AccountId,
     /// Stored `KdfParams` (checked before Argon2id runs).
+    #[serde(with = "b64")]
     pub kdf_params: Vec<u8>,
     /// Stored user key epoch.
     pub user_key_epoch: u32,
     /// Stored recovery generation.
     pub recovery_gen: u32,
     /// The bundle under the `KEK`.
+    #[serde(with = "b64")]
     pub bundle_kek: Vec<u8>,
     /// The bundle under the recovery kit.
+    #[serde(with = "b64")]
     pub bundle_recovery: Vec<u8>,
     /// Every account manifest, ascending from seq 1; the last one is the head.
+    #[serde(with = "b64_list")]
     pub manifests: Vec<Vec<u8>>,
     /// The vaults the account has a grant for.
     pub vaults: Vec<RescueVault>,
+}
+
+/// The first bytes of an encoded [`RescueCopy`].
+pub const RESCUE_COPY_MAGIC: &[u8] = b"pvault rescue copy\n";
+
+/// The largest encoded [`RescueCopy`] that is written or read (attachments aren't in it).
+pub const RESCUE_COPY_MAX_BYTES: usize = 256 << 20;
+
+/// Version of the encoded [`RescueCopy`].
+const RESCUE_COPY_VERSION: u32 = 1;
+
+/// A device's own copy of one account, as written to a file (inside the file's encryption). Like a
+/// server backup it holds ciphertext and signed manifests, and nothing in it is trusted when read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RescueCopy {
+    /// When the copy was made (ms, the device's clock; not signed).
+    pub made_at_ms: u64,
+    /// The account.
+    pub snapshot: RescueSnapshot,
+}
+
+#[derive(Serialize)]
+struct CopyRef<'a> {
+    version: u32,
+    made_at_ms: u64,
+    snapshot: &'a RescueSnapshot,
+}
+
+#[derive(Deserialize)]
+struct CopyVersion {
+    version: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyOwned {
+    #[serde(rename = "version")]
+    _version: u32,
+    made_at_ms: u64,
+    snapshot: RescueSnapshot,
+}
+
+impl RescueCopy {
+    /// [`RESCUE_COPY_MAGIC`], then CBOR with `version` first.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = RESCUE_COPY_MAGIC.to_vec();
+        ciborium::into_writer(
+            &CopyRef {
+                version: RESCUE_COPY_VERSION,
+                made_at_ms: self.made_at_ms,
+                snapshot: &self.snapshot,
+            },
+            &mut out,
+        )
+        .unwrap_or_else(|_| unreachable!("in-memory CBOR serialisation"));
+        out
+    }
+
+    /// Reads an encoded copy under the [`crate::persist`] policy: a newer version, an unknown field
+    /// or trailing bytes are refused. The content is checked by [`RescueSnapshot::open`].
+    pub fn decode(bytes: &[u8]) -> core::result::Result<Self, PersistError> {
+        let body = bytes
+            .strip_prefix(RESCUE_COPY_MAGIC)
+            .ok_or(PersistError::Malformed("not a rescue copy"))?;
+        // Twice through the bytes rather than once into a generic tree: a tree of a hostile file takes
+        // many times the file's size.
+        let v: CopyVersion = ciborium::from_reader(body)
+            .map_err(|_| PersistError::Malformed("rescue copy has no version"))?;
+        check_version(v.version, RESCUE_COPY_VERSION)?;
+        let mut rest = body;
+        let c: CopyOwned = ciborium::from_reader(&mut rest)
+            .map_err(|_| PersistError::Malformed("rescue copy fields"))?;
+        if !rest.is_empty() {
+            return Err(PersistError::Malformed("bytes after the rescue copy"));
+        }
+        Ok(Self {
+            made_at_ms: c.made_at_ms,
+            snapshot: c.snapshot,
+        })
+    }
+}
+
+impl<T: Transport, S: DeviceSigner> Client<T, S> {
+    /// The account as the server has it now, for this device's own [`RescueCopy`]: everything a new
+    /// device would read, opened once with this unlock's keys by the code that reads a copy.
+    ///
+    /// `None` when its heads aren't the ones of this device's last [`sync`](Self::sync) (somebody
+    /// wrote in between): sync, then ask again. That comparison is what the HWMs do for a sync, so an
+    /// old state served for the copy alone is refused. The device state doesn't change.
+    pub async fn rescue_snapshot(&mut self) -> Result<Option<RescueSnapshot>> {
+        self.require_session()?;
+        self.account()?;
+        let f = self.fetch_fresh().await?;
+        let key = RescueKey {
+            bundle: self.open_bundle(&f)?,
+            kdf: Some(self.keys()?.kdf),
+        };
+        let head = AccountManifest::decode(&f.head)?;
+        let vaults = f
+            .vaults
+            .into_iter()
+            .map(|mut v| {
+                // Nothing after the anchor: the head is the anchor itself.
+                if v.chain.last() != Some(&v.head) {
+                    v.chain.push(v.head);
+                }
+                RescueVault {
+                    id: v.id,
+                    role: v.role,
+                    grant: v.grant,
+                    manifests: v.chain,
+                    records: v.records.into_values().collect(),
+                }
+            })
+            .collect();
+        let snapshot = RescueSnapshot {
+            username: self.device.username.clone(),
+            account_id: self.device.account_id,
+            kdf_params: head.body().kdf_params.to_vec(),
+            user_key_epoch: f.user_key_epoch,
+            recovery_gen: head.body().recovery_gen,
+            bundle_kek: f.bundle_kek,
+            bundle_recovery: f.bundle_recovery,
+            manifests: f.chain,
+            vaults,
+        };
+        let opened = snapshot.clone().open(key, self.config.now())?;
+        let view = self.account()?;
+        let same = opened.head == view.head.point()
+            && opened.vaults.len() == view.vaults.len()
+            && opened.vaults.iter().all(|(id, v)| {
+                view.vaults
+                    .get(id)
+                    .is_some_and(|w| w.head.point() == v.head.point())
+            });
+        Ok(same.then_some(snapshot))
+    }
 }
 
 /// What opens a backup.
@@ -196,6 +356,7 @@ impl RescueSnapshot {
             username: self.username,
             account_id: self.account_id,
             last_change_ms,
+            head: out.account_head.point(),
             vaults,
         })
     }
@@ -225,6 +386,7 @@ pub struct RescuedAccount {
     username: String,
     account_id: AccountId,
     last_change_ms: u64,
+    head: ChainPoint,
     vaults: BTreeMap<VaultId, VaultView>,
 }
 
@@ -277,5 +439,113 @@ impl RescuedAccount {
         let v = self.vaults.get(vault_id).ok_or(Error::UnknownVault)?;
         let r = v.records.get(item_id).ok_or(Error::UnknownItem)?;
         Ok((open_overview(v, r)?, open_details(v, r)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ciborium::Value;
+
+    use super::*;
+
+    fn copy() -> RescueCopy {
+        let vault = VaultId::from_bytes([2; 16]);
+        RescueCopy {
+            made_at_ms: 1_790_000_000_000,
+            snapshot: RescueSnapshot {
+                username: "owner".into(),
+                account_id: AccountId::from_bytes([1; 16]),
+                kdf_params: vec![3; 5],
+                user_key_epoch: 4,
+                recovery_gen: 5,
+                bundle_kek: vec![6; 7],
+                bundle_recovery: vec![8; 9],
+                manifests: vec![vec![10; 11], vec![]],
+                vaults: vec![RescueVault {
+                    id: vault,
+                    role: "owner".into(),
+                    grant: vec![12; 13],
+                    manifests: vec![vec![14; 15]],
+                    records: vec![Record {
+                        vault_id: vault,
+                        item_id: ItemId::from_bytes([16; 16]),
+                        item_type: 1,
+                        revision: 17,
+                        vault_key_epoch: 18,
+                        wrapped_item_key: [19; 72],
+                        overview: vec![20; 21],
+                        details: vec![22; 23],
+                    }],
+                }],
+            },
+        }
+    }
+
+    /// The encoded copy after `change` to its top-level map.
+    fn changed(change: impl FnOnce(&mut Vec<(Value, Value)>)) -> Vec<u8> {
+        let b = copy().encode();
+        let mut v: Value = ciborium::from_reader(&b[RESCUE_COPY_MAGIC.len()..]).unwrap();
+        change(v.as_map_mut().unwrap());
+        let mut out = RESCUE_COPY_MAGIC.to_vec();
+        ciborium::into_writer(&v, &mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_copy_reads_back() {
+        assert_eq!(RescueCopy::decode(&copy().encode()).unwrap(), copy());
+        // The helper below changes nothing by itself.
+        assert_eq!(changed(|_| ()), copy().encode());
+    }
+
+    #[test]
+    fn a_newer_copy_says_so_whatever_else_is_in_it() {
+        let b = changed(|m| {
+            m[0].1 = Value::from(2);
+            m.push(("later".into(), Value::from(1)));
+            m[2].1 = Value::from("not a snapshot");
+        });
+        assert_eq!(
+            RescueCopy::decode(&b),
+            Err(PersistError::NewerVersion {
+                found: 2,
+                supported: 1
+            })
+        );
+    }
+
+    #[test]
+    fn malformed_copies_are_refused() {
+        let good = copy().encode();
+        let malformed = |b: &[u8], what: &str| {
+            assert!(
+                matches!(RescueCopy::decode(b), Err(PersistError::Malformed(_))),
+                "{what}"
+            );
+        };
+        malformed(&good[1..], "magic");
+        malformed(b"", "empty");
+        malformed(&[&good[..], &[0]].concat(), "trailing byte");
+        for n in RESCUE_COPY_MAGIC.len()..good.len() {
+            malformed(&good[..n], "cut short");
+        }
+        malformed(&changed(|m| m[0].1 = Value::from(0)), "version 0");
+        malformed(&changed(|m| drop(m.remove(0))), "no version");
+        malformed(&changed(|m| drop(m.remove(2))), "no snapshot");
+        malformed(
+            &changed(|m| m.push(("more".into(), Value::Null))),
+            "unknown field",
+        );
+        malformed(
+            &changed(|m| {
+                let snapshot = m[2].1.as_map_mut().unwrap();
+                snapshot.push(("more".into(), Value::Null));
+            }),
+            "unknown field in the snapshot",
+        );
+        // An array that claims to be huge: an error, not an allocation.
+        let mut huge = RESCUE_COPY_MAGIC.to_vec();
+        huge.extend([0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        malformed(&huge, "a map of 2^64 entries");
     }
 }

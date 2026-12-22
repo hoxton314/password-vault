@@ -5,10 +5,12 @@ use std::io::Read as _;
 use pvault_core::client::{Record, RescueSnapshot, RescueVault};
 use pvault_core::encoding::{AccountId, ItemId, VaultId};
 use pvault_core::kdf::normalize_username;
+use pvault_native::ipc::text::clean;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
 use rusqlite::{Connection, Row, params};
 
+use crate::archive::Source;
 use crate::{Backup, RescueError, Result};
 
 /// The tables read. Each must be an ordinary table with stored columns: a view, a virtual table or a
@@ -30,9 +32,35 @@ const MAX_VALUE_BYTES: i32 = 64 << 20;
 const JOURNAL_VERSION: [usize; 2] = [18, 19];
 
 impl Backup {
+    /// The account names in the copy.
+    pub fn accounts(&self) -> Result<Vec<String>> {
+        match &self.source {
+            Source::Database(db) => Database(db).accounts(),
+            Source::Device(c) => Ok(vec![c.snapshot.username.clone()]),
+        }
+    }
+
+    /// Everything the copy has of the account `username`, unverified.
+    pub fn snapshot(&self, username: &str) -> Result<RescueSnapshot> {
+        match &self.source {
+            Source::Database(db) => Database(db).snapshot(username),
+            Source::Device(c)
+                if normalize_username(&c.snapshot.username) == normalize_username(username) =>
+            {
+                Ok(c.snapshot.clone())
+            }
+            Source::Device(_) => Err(RescueError::NoAccount(clean(username))),
+        }
+    }
+}
+
+/// The bytes of the server's database.
+struct Database<'a>(&'a [u8]);
+
+impl Database<'_> {
     fn open(&self) -> Result<Connection> {
         let (start, rest) = self
-            .db
+            .0
             .split_first_chunk::<20>()
             .ok_or(RescueError::NotABackup("pvault.db is too short"))?;
         let mut start = *start;
@@ -44,7 +72,7 @@ impl Backup {
         c.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
         c.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)?;
         let db = start.as_slice().chain(rest);
-        c.deserialize_read_exact("main", db, self.db.len(), true)?;
+        c.deserialize_read_exact("main", db, self.0.len(), true)?;
         for t in TABLES {
             let n: i64 = c.query_row(
                 "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1 AND rootpage > 0
@@ -61,16 +89,14 @@ impl Backup {
         Ok(c)
     }
 
-    /// The account names in the copy.
-    pub fn accounts(&self) -> Result<Vec<String>> {
+    fn accounts(&self) -> Result<Vec<String>> {
         let c = self.open()?;
         let mut st = c.prepare("SELECT username FROM accounts ORDER BY username")?;
         let names = st.query_map([], |r| r.get(0))?.collect::<Result2<_>>()?;
         Ok(names)
     }
 
-    /// Everything the copy has of the account `username`, unverified.
-    pub fn snapshot(&self, username: &str) -> Result<RescueSnapshot> {
+    fn snapshot(&self, username: &str) -> Result<RescueSnapshot> {
         let c = self.open()?;
         let name = normalize_username(username);
         let mut s = c

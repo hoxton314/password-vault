@@ -1011,7 +1011,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         self.require_session()?;
         self.ensure_fresh().await?;
         let j = self.sync_root(true).await?;
-        let f = self.fetch(j, &Mode::Full).await?;
+        let f = self.fetch(j, &Mode::Full, &self.device.verifier).await?;
         let bundle = self.open_bundle(&f)?;
         let pks = bundle.public_keys();
         let kdf = self.keys()?.kdf;

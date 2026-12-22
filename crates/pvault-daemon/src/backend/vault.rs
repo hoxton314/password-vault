@@ -117,6 +117,8 @@ pub struct Vault<T: Transport> {
     key_ids: Mutex<Option<Vec<Vec<u8>>>>,
     /// Phase 6: HIBP results, the desktop's open target (RAM only, D3; cleared on lock).
     pub(crate) rot: super::health::RotRam,
+    /// D119: the state of this computer's own copy.
+    pub(crate) rescue: super::rescue_copy::RescueRam,
     /// Item icons: decoded pixels and app lookups (RAM only, dropped on lock; `super::icons`).
     pub(crate) icons: super::icons::IconRam,
 }
@@ -261,6 +263,7 @@ impl<T: Transport> Vault<T> {
             synced_ms: Mutex::new(None),
             key_ids: Mutex::new(None),
             rot: super::health::RotRam::default(),
+            rescue: super::rescue_copy::RescueRam::default(),
             icons: super::icons::IconRam::default(),
         }
     }
@@ -523,11 +526,8 @@ impl<T: Transport> Vault<T> {
     pub(crate) fn set_mp_kek(&self, kek: Kek) {
         // D94: the tagged files follow the new `KEK` (`rename_info` is account ‖ device).
         let (account, device) = self.rename_info.split_at(16);
-        self.store.retag(super::local_tags::TagKey::derive_raw(
-            kek.expose_secret(),
-            account,
-            device,
-        ));
+        let key = super::local_tags::TagKey::derive_raw(kek.expose_secret(), account, device);
+        self.rescue.hold(|| self.store.retag(key));
         *lock(&self.kek) = Some(kek);
         // C3: the rename file follows the new `KEK`.
         self.save_renames();
@@ -881,6 +881,11 @@ impl<T: Transport> Vault<T> {
         self.store
             .save_device(c.device_state())
             .map_err(|e| internal(e.to_string()))
+    }
+
+    /// The heads of the last sync or commit.
+    pub(crate) fn heads(&self) -> Option<HeadFingerprints> {
+        lock(&self.heads).clone()
     }
 
     /// Announces [`Event::ItemsChanged`] if the heads moved since the last call.

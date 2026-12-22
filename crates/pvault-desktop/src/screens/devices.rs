@@ -366,7 +366,7 @@ pub fn view<'a>(s: &'a State, _: &Ctx<'a>) -> Element<'a, Msg> {
             "Sign this device out?",
             vec![
                 parts::note(
-                    "Its local data is wiped. To use it again you'll need the master password \
+                    "Its local data is wiped, with its rescue copy if it keeps one. To use it again you'll need the master password \
                      and a security key. This device's rollback memory (what it has already \
                      seen of your account) is reset too: its next enrolment starts as a new \
                      device.",

@@ -1,4 +1,5 @@
-//! `pvault rescue`: a read-only session over a server backup (D119, `docs/spec/rescue.md`). No daemon,
+//! `pvault rescue`: a read-only session over a server backup or this computer's own copy (D119,
+//! `docs/spec/rescue.md`). No daemon,
 //! no network; the copy and what is opened from it stay in this process's memory.
 //!
 //! Values go to the clipboard (cleared as after `pvault copy`) or, on request, to the terminal:
@@ -38,8 +39,12 @@ const HELP: &str = "  ls [text]          list items, or search titles, user name
 pub(crate) fn run(args: RescueArgs, deps: Deps) -> Result<(), CliError> {
     harden_process();
     let ui = deps.ui.clone();
-    ui.notice("Reading the copy…");
-    let backup = Backup::read(&args.path, args.identity.as_deref())?;
+    let (path, own_identity) = match args.path {
+        Some(p) => (p, None),
+        None => crate::rescue_copy::own_copy()?,
+    };
+    ui.notice(&format!("Reading the copy {}…", path.display()));
+    let backup = Backup::read(&path, args.identity.or(own_identity).as_deref())?;
     let user = pick_account(&backup, args.user)?;
     let snapshot = backup.snapshot(&user)?;
     let made = backup.made_ms();

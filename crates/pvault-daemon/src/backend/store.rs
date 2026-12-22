@@ -14,6 +14,8 @@
 //! | `approval-keys.bin` | `~/.local/share/pvault/` | the local approval keys (public keys + ids, signed by the device key and `KEK`-tagged; crypto §8.4) |
 //! | `keyring-index` | `~/.local/share/pvault/` | the Secret Service's locked index (item ids + attribute hashes) |
 //! | `keyring-apps.bin` | `~/.local/share/pvault/` | D63: the "keyring until reboot" switch and the remembered apps, sealed under a key from the `KEK` (`keyring_keep`) |
+//! | `rescue-copy.age`, `rescue-copy.identity` | `~/.local/share/pvault/` | D119: this computer's own copy of the vault, `age`-encrypted, and the identity file of the YubiKeys that open it (no secret); read by `pvault rescue` |
+//! | `rescue-copy.conf` | next to them | D119: the copy's `age` recipients, and the heads, hash and time of the last one; `KEK`-tagged like the files below (`rescue_copy`) |
 //! | `approval-key.pin`, `trusted-keys.json`, `key-add.pending` | `~/.local/share/pvault/` | D94: the approval key's pinned public key, the D88 trusted key set and a keyless key add's registration, each behind a `pvault-tag v1 <hex tag>` line, the tag an HMAC under a key from the `KEK` (`local_tags`); a file whose tag doesn't verify is refused |
 //!
 //! Writes are atomic (temp file 0600 in the same directory, `fsync`, `rename`, `fsync` of the
@@ -130,6 +132,16 @@ impl Store {
     /// A file in the data dir (e.g. the TPM key blob), if it exists.
     pub fn load_data_file(&self, name: &str) -> Result<Option<Vec<u8>>, StoreError> {
         read(&self.data_dir.join(name))
+    }
+
+    /// The path of a data-dir file.
+    pub(crate) fn data_path(&self, name: &str) -> PathBuf {
+        self.data_dir.join(name)
+    }
+
+    /// Whether a data-dir file is there.
+    pub(crate) fn has_data_file(&self, name: &str) -> bool {
+        self.data_path(name).exists()
     }
 
     /// Writes a file in the data dir (atomic, 0600).
@@ -340,6 +352,10 @@ pub const LOCAL_EXTRAS: &[&str] = &[
     super::trusted_keys::TRUSTED_KEYS,
     // D94: the approval key's public key, pinned under the `KEK`.
     super::local_tags::APPROVAL_PIN,
+    // D119: this computer's own copy of the vault.
+    pvault_native::rescue_copy::COPY_FILE,
+    pvault_native::rescue_copy::IDENTITY_FILE,
+    super::rescue_copy::CONF_FILE,
 ];
 
 /// This device's local approval keys (crypto.md §8.4), signed by the device key.

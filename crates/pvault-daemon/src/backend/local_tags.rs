@@ -36,6 +36,7 @@ pub(crate) const TAGGED_FILES: &[&str] = &[
     super::trusted_keys::TRUSTED_KEYS,
     super::keyless::KEY_ADD_PENDING,
     super::store::APPROVAL_KEYS,
+    super::rescue_copy::CONF_FILE,
 ];
 
 /// The tag key: pvault-core's ([`pvault_core::device::local_tags`], the scheme above).

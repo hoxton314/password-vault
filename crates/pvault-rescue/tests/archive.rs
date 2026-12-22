@@ -1,9 +1,12 @@
-//! Archives as `deploy/backup.sh` writes them, and hostile ones. The database here has the tables but
-//! no real account; reading a real one is tested in `pvault-server` (`tests/client_e2e.rs`).
+//! Archives as `deploy/backup.sh` writes them, a device's own copy, and hostile ones. The database and
+//! the copy here hold no real account; reading a real one is tested in `pvault-server`
+//! (`tests/client_e2e.rs`) and `pvault-daemon` (`tests/rescue_copy_ipc.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use pvault_core::client::{RESCUE_COPY_MAGIC, RescueCopy, RescueSnapshot};
+use pvault_core::encoding::AccountId;
 use pvault_rescue::{Backup, RescueError};
 
 const TS: i64 = 1_790_000_000_000;
@@ -196,6 +199,115 @@ fn damaged_and_hostile_copies_are_refused() {
     }
     let bad = write(d, "bad.db", &bad);
     assert!(Backup::read(&bad, None).unwrap().accounts().is_err());
+}
+
+/// A device's own copy. Its snapshot has the right shape and nothing that opens.
+fn device_copy(made_at_ms: u64) -> Vec<u8> {
+    RescueCopy {
+        made_at_ms,
+        snapshot: RescueSnapshot {
+            username: "Owner".into(),
+            account_id: AccountId::from_bytes([1; 16]),
+            kdf_params: vec![1; 40],
+            user_key_epoch: 1,
+            recovery_gen: 1,
+            bundle_kek: vec![2; 60],
+            bundle_recovery: vec![3; 60],
+            // More than the pipe and the reader's buffer hold.
+            manifests: vec![vec![4; 300_000]; 3],
+            vaults: vec![],
+        },
+    }
+    .encode()
+}
+
+#[test]
+fn a_device_copy_opens_and_a_damaged_one_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let good = device_copy(1_790_000_000_000);
+    let b = Backup::read(&write(d, "a", &good), None).unwrap();
+    assert_eq!(b.made_ms(), Some(TS));
+    assert_eq!(b.accounts().unwrap(), ["Owner"]);
+    assert_eq!(b.snapshot("oWNER").unwrap().manifests.len(), 3);
+    let Err(RescueError::NoAccount(name)) = b.snapshot("guest\u{1b}[2J") else {
+        panic!()
+    };
+    assert!(!name.contains('\u{1b}'));
+    // Not a time.
+    let b = Backup::read(&write(d, "b", &device_copy(u64::MAX)), None).unwrap();
+    assert_eq!(b.made_ms(), None);
+
+    for (name, bad) in [
+        ("cut", good[..good.len() - 1].to_vec()),
+        ("more", [&good[..], b"x"].concat()),
+        ("only the start", RESCUE_COPY_MAGIC.to_vec()),
+    ] {
+        assert!(
+            matches!(
+                Backup::read(&write(d, "c", &bad), None),
+                Err(RescueError::NotABackup(_))
+            ),
+            "{name}"
+        );
+    }
+    // `{"version": 2}`
+    let newer = [RESCUE_COPY_MAGIC, b"\xa1\x67version\x02"].concat();
+    assert!(matches!(
+        Backup::read(&write(d, "d", &newer), None),
+        Err(RescueError::NewerVersion)
+    ));
+}
+
+#[test]
+fn an_encrypted_device_copy_must_be_complete() {
+    if !have_programs() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (key, other) = (d.join("key.txt"), d.join("other.txt"));
+    let recipient = keygen(&key);
+    keygen(&other);
+    let encrypt = |plain: &[u8]| {
+        let (from, to) = (write(d, "plain", plain), d.join("rescue-copy.age"));
+        let s = Command::new("age")
+            .args(["-r", &recipient, "-o"])
+            .arg(&to)
+            .arg(&from)
+            .status()
+            .unwrap();
+        assert!(s.success());
+        to
+    };
+    let copy = encrypt(&device_copy(1_790_000_000_000));
+    let b = Backup::read(&copy, Some(&key)).unwrap();
+    assert_eq!(b.accounts().unwrap(), ["Owner"]);
+    assert_eq!(b.made_ms(), Some(TS));
+    assert!(matches!(
+        Backup::read(&copy, None),
+        Err(RescueError::IdentityNeeded)
+    ));
+    assert!(matches!(
+        Backup::read(&copy, Some(&other)),
+        Err(RescueError::AgeFailed)
+    ));
+    let whole = std::fs::read(&copy).unwrap();
+    // Inside the content, and with bytes after its end: `age` refuses both.
+    for bad in [
+        whole[..whole.len() - 1].to_vec(),
+        [&whole[..], b"x"].concat(),
+    ] {
+        assert!(matches!(
+            Backup::read(&write(d, "bad.age", &bad), Some(&key)),
+            Err(RescueError::AgeFailed)
+        ));
+    }
+    let more = encrypt(&[&device_copy(1)[..], b"x"].concat());
+    assert!(matches!(
+        Backup::read(&more, Some(&key)),
+        Err(RescueError::NotABackup(_))
+    ));
 }
 
 /// The programs of `deploy/backup.sh`'s last step. Without them the test skips; CI sets

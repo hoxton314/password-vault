@@ -1,8 +1,10 @@
 # Rescue reader (D119)
 
-Opens the owner's account from a **server backup** while the server, the tailnet or DNS is away. Phase 1
-is `pvault rescue`; the later phases are at the end. It changes D37 ("no offline CLI backup reader") and
-narrows D3 (online only): normal use stays online only, and there is still no offline cache in any client.
+Opens the owner's account from a **copy** while the server, the tailnet or DNS is away: a server backup, or
+the copy that a PC keeps by itself (§7). The reader is `pvault rescue`; the later phases are at the end. It
+changes D37 ("no offline CLI backup reader") and narrows D3 (online only): normal use stays online only. The
+PC's copy is not an offline cache: no client reads it in normal use, and opening it takes a YubiKey or the
+offline `age` key.
 
 ## 1. What it is
 
@@ -12,13 +14,13 @@ narrows D3 (online only): normal use stays online only, and there is still no of
   written to disk.
 - **No passkey use, no counter-based codes** (HOTP): a code's counter must be saved before the code is
   shown, and a copy can't be written. **Codes, never seeds** (D112, TM-R61). Attachments are listed, not
-  opened (they are separate files in the archive).
+  opened (they are separate files in a server archive, and not in a PC's own copy at all).
 
 ## 2. What opens a copy
 
 | Situation | Copy | Decrypts the archive | Opens the vault |
 |---|---|---|---|
-| Everyday outage | the encrypted archive on the PC | a YubiKey as an `age` recipient (phase 2 sets it up), or the offline `age` key | `MP` |
+| Everyday outage | the PC's own copy (§7) | a YubiKey as an `age` recipient, or the offline `age` key | `MP` |
 | Disaster | any archive | the offline `age` key | recovery kit (or `MP`) |
 
 The `MP` and the kit are those **of the moment of the backup**: after an `MP` change or a new kit, an older
@@ -28,11 +30,11 @@ could always do this); it is one more reason to delete old copies after an `MP` 
 ## 3. Reading a copy
 
 `crates/pvault-rescue`. Input is told apart by its first bytes: an `age` file, a `.tar.zst`, a snapshot
-directory, or `pvault.db`.
+directory, `pvault.db`, or a PC's own copy (§7.1). What `age` decrypts is told apart the same way.
 
 1. **`age`**: the installed `age` program decrypts to a pipe. It finds its plugins (`age-plugin-yubikey`) and
    asks for a passphrase, PIN or touch on the terminal by itself. Its exit status counts whenever the archive
-   ends before the database was complete.
+   ends before the database was complete. A PC's own copy is read to its end, and `age` must succeed.
 2. **Archive**: only the top-level `pvault.db` and `backup.json` are read; reading stops after the database.
    The database is capped at 1 GiB, `backup.json` at 64 KiB. An archive that ends inside the database is
    refused.
@@ -60,8 +62,9 @@ copy says it was made (not signed), the newest signed time in it, and that a new
 
 ## 5. The session (`pvault rescue`)
 
-`pvault rescue PATH [--identity FILE] [--kit] [--user NAME]`, without the daemon. Commands: `ls`, `trash`,
-`show`, `copy`, `code`, `reveal`, `help`, `quit`. There is no one-shot form and no `--json`, so no value can
+`pvault rescue [PATH] [--identity FILE] [--kit] [--user NAME]`, without the daemon. Without `PATH` it opens
+this PC's own copy, with the YubiKey identity stored next to it if `--identity` isn't given. Commands: `ls`,
+`trash`, `show`, `copy`, `code`, `reveal`, `help`, `quit`. There is no one-shot form and no `--json`, so no value can
 be asked for from a script.
 
 - The `MP` or kit is typed without echo, three tries.
@@ -79,10 +82,79 @@ be asked for from a script.
 - A copy on the PC plus its `age` identity and the `MP` give the whole vault without the server's checks
   (device keys, revocation, rate limits). A copy never had those: see TM-R33 and D32. The `age` layer is what
   makes a stolen copy useless.
+- **The PC's own copy** is one more place with the vault's ciphertext. It never exists there without the `age`
+  layer, and the PC keeps nothing that opens it.
 - A program already running as the owner can read the terminal and the clipboard during a session, as with
   `pvault get --reveal`.
 
-## 7. Later phases
+## 7. The PC's own copy (phase 2)
 
-2. The PC keeps an encrypted copy up to date by itself, with a YubiKey among the `age` recipients.
+The daemon keeps **one** encrypted copy of its own account, `~/.local/share/pvault/rescue-copy.age` (0600),
+while the vault is unlocked. The server's nightly backups don't change: they are the copies for a disaster,
+with history and attachments. Off by default; Linux only so far.
+
+### 7.1 Format
+
+`age` around `"pvault rescue copy\n"` and CBOR `{version: 1, made_at_ms, snapshot}`. The snapshot is what the
+reader takes from a server database for one account (§4): stored `KdfParams`, both bundles, grants, manifests
+and item records. Everything in it is ciphertext, signed, or known to the server; attachments are not in it.
+A newer version, an unknown field or trailing bytes are refused. At most 256 MiB. Nothing in it is trusted:
+it goes through the same checks as a server backup (§4).
+
+### 7.2 Making it
+
+1. The core reads the account from the API as a new device would: the whole account chain, each vault's chain
+   from where a new device starts, every item. The device state doesn't change.
+2. It opens the result once, with the reader's own code and this unlock's keys.
+3. The account head and every vault head must be those of this device's last sync, which were checked against
+   its HWMs. Otherwise another device wrote, or the server showed something else: sync and read again, at most
+   three times. So an old state served for the copy alone never becomes a copy.
+4. The installed `age` program encrypts it, through pipes. Plaintext CBOR never reaches a disk. `age` is
+   started only from `/usr/bin` or `/usr/local/bin`, with an empty environment except for that `PATH`, and must
+   exit with success within 60 s.
+5. The new file replaces the old one atomically.
+
+**When:** in the background after an unlocked request or on the daemon's timer, if a head changed, if the file
+is missing or isn't the one written last (compared once per unlock), or if the copy is 24 hours old. At least a
+minute lies between two copies, five minutes after a failure. A lock stops one that is being made; the next
+unlock makes it.
+
+### 7.3 What opens it
+
+`age` recipients (public keys): a YubiKey's, the offline backup key's, or several. One of them is enough, together
+with the `MP` or the kit of that moment. `age` doesn't mix post-quantum and other recipients in one file, so
+they must be of one kind; the daemon says so before it asks for anything. The YubiKey is set up by the owner
+with `age-plugin-yubikey` (`docs/SELF-HOSTING.md` §9).
+
+- **Turning it on and changing the recipients asks for the `MP`,** from any connection, and the prompt shows
+  each key. Whoever can add a recipient gets every item's ciphertext and can guess the `MP` offline.
+- The first copy must succeed; otherwise nothing changes.
+- The settings are in `rescue-copy.conf`: recipients, and the heads, hash and time of the last copy, with an
+  HMAC under the `KEK` as the other settings of the daemon. Settings that don't verify, or a copy without
+  settings, are not used: no new copy is written, the state is "needs turning on", and the owner is told.
+- An `MP` change on this PC signs the settings again. After one on another device they no longer verify, and
+  the copy must be turned on again.
+- `rescue-copy.identity` holds the YubiKey's identity lines from the plugin (which key and slot; no secret),
+  so that `pvault rescue` finds the key. Only `AGE-PLUGIN-YUBIKEY-…` lines are taken; a file with a secret key
+  is refused.
+
+### 7.4 Commands and messages
+
+`pvault rescue-copy` (`status`, `on [--yubikey FILE] [--recipient AGE1…]`, `off`, `now`). `off` deletes the copy,
+the identity and the settings, and so does signing this device out: the copy belongs to this device's
+account. Status, `now` and `off` don't ask for the `MP`.
+
+A desktop notification, at most one per unlock and without vault contents: the copy must be turned on again, or
+at least two tries failed and the last good copy is three days old or older.
+
+### 7.5 Risks accepted
+
+- Other code of the same user can delete the copy, or put back older settings that the owner once confirmed
+  under the same `MP` (for example with a key that was removed since). It can't add a key of its own. If a
+  removed key may be in wrong hands, change the `MP` too.
+- `age` and its plugin see the CBOR, that is ciphertext the server has as well, never an item's plaintext.
+- The PC's copy is as new as this PC's last unlocked sync. What another device wrote later isn't in it.
+
+## 8. Later phases
+
 3. A read-only screen in the desktop app, and a reminder to practise. A phone later.

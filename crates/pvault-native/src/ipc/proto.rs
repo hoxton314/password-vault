@@ -1528,6 +1528,25 @@ pub enum Request {
         password: SecretField,
     },
 
+    // Added for D119 phase 2 (additive).
+    /// This PC's own encrypted copy of the vault (docs/spec/rescue.md §7). → [`Reply::RescueCopy`].
+    RescueCopyStatus,
+    /// Turns the copy on, or changes what opens it, and writes it. Asks for the master password again
+    /// from any connection ([`PromptKind::ConfirmMasterPassword`]): who can add a recipient of their
+    /// own gets every item's ciphertext. Nothing changes if the first copy fails.
+    /// → [`Reply::RescueCopy`].
+    RescueCopyOn {
+        /// `age` recipients (public keys), besides the YubiKeys'.
+        recipients: Vec<String>,
+        /// A YubiKey identity file's text (`age-plugin-yubikey --identity`; holds no secret).
+        #[serde(default)]
+        identity: Option<String>,
+    },
+    /// Turns it off and deletes the copy. → [`Reply::Ok`].
+    RescueCopyOff,
+    /// Writes a new copy now. → [`Reply::RescueCopy`].
+    RescueCopyNow,
+
     // Added for design board 18 "Start with Windows" (additive).
     /// Whether the daemon starts at logon (Windows: the HKCU `Run` value of `pvault-winsvc
     /// --install`). Any connection (it reveals nothing). → [`Reply::Autostart`]; `supported:
@@ -2229,6 +2248,45 @@ mod icon_wire_tests {
     }
 }
 
+/// Whether the PC keeps its own copy (D119 phase 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RescueCopyState {
+    /// Off.
+    #[default]
+    Off,
+    /// On.
+    On,
+    /// It was on, but the settings don't verify under this unlock's keys (the master password was
+    /// changed on another device, or the file was changed): the copy isn't updated until it is turned
+    /// on again.
+    NeedsTurningOn,
+    /// Not available on this system.
+    Unsupported,
+    /// A state from a newer daemon.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The PC's own encrypted copy ([`Request::RescueCopyStatus`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RescueCopyView {
+    /// Whether it is kept.
+    pub state: RescueCopyState,
+    /// The copy's path.
+    pub path: String,
+    /// Its `age` recipients.
+    pub recipients: Vec<String>,
+    /// When the last copy was made (ms).
+    #[serde(default)]
+    pub made_ms: Option<u64>,
+    /// The vault changed since then; a new copy is written shortly.
+    #[serde(default)]
+    pub outdated: bool,
+    /// Why the last try failed, if it did.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 /// The frame calling WebAuthn, as the browser reported it (never page data).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PasskeyCaller {
@@ -2345,6 +2403,10 @@ impl Request {
             Self::HealthAddToQueue { .. } => "health_add_to_queue",
             Self::SetRotationDailyGoal { .. } => "set_rotation_daily_goal",
             Self::RotationSaveTypedCandidate { .. } => "rotation_save_typed_candidate",
+            Self::RescueCopyStatus => "rescue_copy_status",
+            Self::RescueCopyOn { .. } => "rescue_copy_on",
+            Self::RescueCopyOff => "rescue_copy_off",
+            Self::RescueCopyNow => "rescue_copy_now",
             Self::GetAutostart => "get_autostart",
             Self::SetAutostart { .. } => "set_autostart",
             Self::OpenWindow { .. } => "open_window",
@@ -2482,6 +2544,10 @@ impl Request {
                 | Self::ClaimAction { .. }
                 | Self::ConfirmSecurityKeys
                 | Self::ConfirmApprovalPin
+                | Self::RescueCopyStatus
+                | Self::RescueCopyOn { .. }
+                | Self::RescueCopyOff
+                | Self::RescueCopyNow
         ) || self.is_rotation()
             || self.is_paste()
             || self.is_authenticator()
@@ -2790,6 +2856,9 @@ pub enum Reply {
         /// The learned URL is on a host the item doesn't list.
         other_host: bool,
     },
+    // Added for D119 phase 2 (additive).
+    /// The PC's own encrypted copy.
+    RescueCopy(RescueCopyView),
     // Added for design board 18 "Start with Windows" (additive).
     /// Start at logon ([`Request::GetAutostart`], [`Request::SetAutostart`]).
     Autostart {

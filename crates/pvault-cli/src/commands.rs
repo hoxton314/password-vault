@@ -128,6 +128,7 @@ impl App {
             Command::Approvals { action } => self.approvals(action).await,
             Command::Actions { all, action } => self.actions(all, action).await,
             Command::ApprovalPin { action } => self.approval_pin(action).await,
+            Command::RescueCopy { action } => self.rescue_copy(action).await,
             Command::Rescue(_) => Err(CliError::Usage("rescue runs without the daemon".into())),
             Command::ClearClipboard { .. } => Err(CliError::Usage(
                 "__clear-clipboard is internal and runs without the daemon".into(),
@@ -135,7 +136,7 @@ impl App {
         }
     }
 
-    async fn simple(&mut self, request: Request, done: &str) -> Result<(), CliError> {
+    pub(crate) async fn simple(&mut self, request: Request, done: &str) -> Result<(), CliError> {
         let name = request.name();
         let reply = self.call(request).await?;
         if !matches!(reply, Reply::Ok) {

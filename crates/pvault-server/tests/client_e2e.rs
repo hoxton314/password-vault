@@ -21,8 +21,8 @@ use pvault_cli::{Cli, CliError, Deps};
 use pvault_core::attachment::CHUNK_SIZE;
 use pvault_core::client::{
     Client, ClientConfig, CommitNote, Error, ItemEdit, MaybeSend, Method, Platform, Request,
-    RescueFactor, RescueSnapshot, Response, SessionKind, Setup, SoftwareSigner, Transport,
-    TransportError,
+    RescueCopy, RescueFactor, RescueSnapshot, Response, SessionKind, Setup, SoftwareSigner,
+    Transport, TransportError,
 };
 use pvault_core::device::StepUpPurpose;
 use pvault_core::encoding::{AccountId, DeviceId, ItemId, VaultId};
@@ -216,11 +216,48 @@ fn snapshot(path: &std::path::Path) -> RescueSnapshot {
 }
 
 /// Without the server, a copy of its database shows what the synced client `c` shows, with the `MP`
-/// and with the kit of that moment.
-fn assert_rescue(app: &TestApp, c: &C, mp: &str, kit: &SecretString) {
+/// and with the kit of that moment. So does the device's own copy, which `c` makes from the API.
+async fn assert_rescue(app: &TestApp, c: &mut C, mp: &str, kit: &SecretString) {
     let (_dir, path) = copy_db(app);
-    let snap = snapshot(&path);
     let t = u64::try_from(app.now()).unwrap();
+    assert_opens_like(&snapshot(&path), c, mp, kit, t);
+
+    let before = c.device_state().encode();
+    let own = c.rescue_snapshot().await.unwrap().expect("c is synced");
+    assert!(
+        c.device_state().encode() == before,
+        "making a copy changed the device state"
+    );
+    let file = RescueCopy {
+        made_at_ms: t,
+        snapshot: own,
+    }
+    .encode();
+    // It holds no plaintext: neither a title nor a password.
+    for v in c.vault_ids() {
+        for (id, ov) in c.overviews(&v).unwrap() {
+            assert!(!contains(&file, ov.common.title.as_bytes()));
+            if let DetailsBody::Login(l) = c.item(&v, &id).unwrap().1.body
+                && let Some(p) = l.password
+            {
+                assert!(!contains(&file, p.expose_secret().as_bytes()));
+            }
+        }
+    }
+    std::fs::write(&path, &file).unwrap();
+    let b = Backup::read(&path, None).unwrap();
+    assert_eq!(b.made_ms(), Some(app.now()));
+    assert_eq!(b.accounts().unwrap(), ["owner"]);
+    assert_opens_like(&b.snapshot("Owner").unwrap(), c, mp, kit, t);
+    assert!(b.snapshot("guest").is_err());
+}
+
+/// Short needles are skipped: ciphertext in base64 can hold them by chance.
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    needle.len() >= 8 && hay.windows(needle.len()).any(|w| w == needle)
+}
+
+fn assert_opens_like(snap: &RescueSnapshot, c: &C, mp: &str, kit: &SecretString, t: u64) {
     let mp = SecretString::from_str_copy(mp);
     for f in [
         RescueFactor::MasterPassword(&mp),
@@ -421,7 +458,7 @@ async fn rescue_session(app: &TestApp, kit: bool, secrets: &[&str], lines: &[&st
             json: false,
             socket: None,
             command: Command::Rescue(RescueArgs {
-                path,
+                path: Some(path),
                 identity: None,
                 kit,
                 user: None,
@@ -533,7 +570,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
     let keys_now = l.security_keys().await.unwrap();
     assert_eq!(keys_now.len(), 2);
-    assert_rescue(&app(), &l, MP1, &kit);
+    assert_rescue(&app(), &mut l, MP1, &kit).await;
 
     // 2. A phone enrols (MP + YubiKey, iOS = web origin), signs in with the MP (boot marker), then
     //    quick-unlocks.
@@ -576,6 +613,10 @@ async fn whole_lifecycle_through_the_core_client() {
     let r = p.commit(v, vec![bank_edit], vec![]).await.unwrap();
     assert_eq!(r.retries, 1, "phone built on an old head");
     assert_eq!(title(&p, v, mail), "Mail");
+    assert!(
+        l.rescue_snapshot().await.unwrap().is_none(),
+        "the phone wrote since the laptop's last sync"
+    );
     l.sync().await.unwrap();
     assert_eq!(title(&l, v, bank), "Bank");
     // Different fields on both sides: merged (title from the laptop, password from the phone).
@@ -741,7 +782,7 @@ async fn whole_lifecycle_through_the_core_client() {
     assert!(rep.kdf_changed);
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue(&app(), &mut l, MP2, &kit).await;
 
     // 6. Kit regeneration (step-up kit_regen, device-op 0x06): a wrong typed kit is refused locally.
     stepup(
@@ -764,7 +805,7 @@ async fn whole_lifecycle_through_the_core_client() {
     p.sync().await.unwrap();
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue(&app(), &mut l, MP2, &kit).await;
 
     // 7. User-key rotation (step-up rotate_keys, device-op 0x09): new bundle and kit, every grant
     //    and vault manifest re-signed, the transition signed by both keys.
@@ -788,7 +829,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue(&app(), &mut l, MP2, &kit).await;
     assert_rescue_refuses_changes(&app(), MP2);
 
     // 8. The laptop revokes the phone: refused without a step-up, then step-up `revoke` bound to the
@@ -856,6 +897,10 @@ async fn whole_lifecycle_through_the_core_client() {
     l.login_native(&pre.params, ak, kek, None).await.unwrap();
     let e = l.sync().await.unwrap_err();
     assert_eq!(e.code(), "rollback", "{e:?}");
+    assert!(
+        matches!(l.rescue_snapshot().await, Err(Error::Locked)),
+        "no copy of a state this device doesn't accept"
+    );
     let plan = l.prepare_restore().await.unwrap();
     assert_eq!(plan.lost_vault_changes(), 1);
     stepup(
@@ -872,7 +917,7 @@ async fn whole_lifecycle_through_the_core_client() {
     assert_eq!(title(&l, v, doc_id), "Passport scan");
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue(&app(), &mut l, MP2, &kit).await;
 
     // A vault made after the restore, with its first manifests pruned: the copy still opens, and so
     // does the vault on fresh devices below. Its chain starts at its own checkpoint,
@@ -887,7 +932,7 @@ async fn whole_lifecycle_through_the_core_client() {
     let t = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, t));
     assert!(pruned.manifests > 0, "{pruned:?}");
-    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue(&app(), &mut l, MP2, &kit).await;
     // A fresh device enrolled now meets the restore and the pruned chain in its first sync.
     let fresh = setup(&shared, PHONE, Platform::Ios, "New phone");
     let pre = fresh.prelogin("owner").await.unwrap();
@@ -1047,7 +1092,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
     r.refresh_checkpoints().await.unwrap();
     r.sync().await.unwrap();
-    assert_rescue(&app(), &r, MP3, &typed);
+    assert_rescue(&app(), &mut r, MP3, &typed).await;
 
     // `pvault rescue`, the whole session. A sensitive login with a code, and a value that tries to
     // drive the terminal.
@@ -1287,7 +1332,7 @@ async fn sync_reanchors_after_the_retention_window() {
     let now = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, now));
     assert!(pruned.manifests > 0, "{pruned:?}");
-    assert_rescue(&app(), &l, MP1, &kit);
+    assert_rescue(&app(), &mut l, MP1, &kit).await;
 
     // 181 days on, the old device signs in again and syncs.
     app().clock.advance(181 * 24 * 3600 * 1000);

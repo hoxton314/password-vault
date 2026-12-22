@@ -4690,6 +4690,7 @@ dependencies = [
  "pvault-core",
  "pvault-native",
  "pvault-nm-host",
+ "pvault-rescue",
  "pvault-server",
  "pvault-whois",
  "pvault-win",

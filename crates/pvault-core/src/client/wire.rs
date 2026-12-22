@@ -69,11 +69,15 @@ pub(crate) mod b64_opt {
     }
 }
 
-/// Array of base64url strings → `Vec<Vec<u8>>` (responses only).
+/// Array of base64url strings ↔ `Vec<Vec<u8>>`.
 pub(crate) mod b64_list {
-    use serde::{Deserialize, Deserializer};
+    use serde::{Deserialize, Deserializer, Serializer};
 
-    use crate::encoding::decode_b64url;
+    use crate::encoding::{decode_b64url, encode_b64url};
+
+    pub fn serialize<S: Serializer>(v: &[Vec<u8>], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(v.iter().map(|b| encode_b64url(b)))
+    }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<u8>>, D::Error> {
         Vec::<String>::deserialize(d)?
