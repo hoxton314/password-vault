@@ -38,6 +38,7 @@ pub(crate) mod quick_anchor;
 #[doc(hidden)]
 pub use quick_anchor::paste_record_generation_for_tests;
 mod renames;
+pub(crate) mod rescue_copy;
 pub(crate) mod rotation;
 mod seams;
 mod store;
@@ -71,6 +72,7 @@ pub use fill::SessionFill;
 pub use fill::{FillPort, TypeText};
 pub use items::Exposure;
 pub(crate) use passkeys::passkey_code;
+pub use rescue_copy::RescueNotice;
 pub use seams::{
     ApprovalKeyError, ApprovalKeys, ApprovalUndo, AttestRound, AttestStart, DaemonSigner,
     FingerprintEvent, FingerprintReader, KeyError, NewApprovalKey, NoApprovalKeys, NoQuickUnlock,
@@ -277,6 +279,8 @@ pub struct DaemonBackend<T: Transport> {
     approval: std::sync::OnceLock<Arc<dyn ApprovalKeys>>,
     /// D114: the fingerprint reader (unset: none).
     fingerprint: std::sync::OnceLock<Arc<dyn FingerprintReader>>,
+    /// D119: what the owner should know about this computer's copy ([`Self::rescue_notices`]).
+    rescue_notices: tokio::sync::broadcast::Sender<RescueNotice>,
     /// D74 test hooks (`*_for_tests`): 1 = stop after the server's answer, 2 = report a gateway
     /// error after the server's answer. 0 in a running daemon.
     upgrade_hook: std::sync::atomic::AtomicU8,
@@ -603,10 +607,16 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             passkeys: passkeys::Pending::default(),
             approval: std::sync::OnceLock::new(),
             fingerprint: std::sync::OnceLock::new(),
+            rescue_notices: tokio::sync::broadcast::channel(4).0,
             server_policy: Mutex::new((None, None)),
             live: Mutex::new(crate::live_policy::LivePolicy::compiled()),
             upgrade_hook: std::sync::atomic::AtomicU8::new(0),
         })
+    }
+
+    /// D119: notices about this computer's own copy, for a desktop notification.
+    pub fn rescue_notices(&self) -> tokio::sync::broadcast::Receiver<RescueNotice> {
+        self.rescue_notices.subscribe()
     }
 
     /// Test hook (D74 crash test): the next device key upgrade stops right after the server's
@@ -1992,6 +2002,26 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
     ) -> Result<Reply, IpcError> {
         match request {
             Request::ListVaults => Ok(Reply::Vaults(vault.list_vaults().await?)),
+            Request::RescueCopyStatus => Ok(Reply::RescueCopy(rescue_copy::status(vault))),
+            Request::RescueCopyOn {
+                recipients,
+                identity,
+            } => Ok(Reply::RescueCopy(
+                Box::pin(rescue_copy::turn_on(
+                    vault,
+                    prompts,
+                    &recipients,
+                    identity.as_deref(),
+                ))
+                .await?,
+            )),
+            Request::RescueCopyOff => {
+                rescue_copy::turn_off(vault)?;
+                Ok(Reply::Ok)
+            }
+            Request::RescueCopyNow => Ok(Reply::RescueCopy(
+                Box::pin(rescue_copy::write_now(vault)).await?,
+            )),
             Request::ListItems { filter } => Ok(Reply::Items(vault.list_items(&filter).await?)),
             Request::ItemIcons { items } => {
                 Ok(Reply::ItemIcons(vault.item_icons(&items, true).await?))
@@ -2439,9 +2469,10 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
         health::hibp_tick(vault, wall_clock_ms())
     }
 
-    // AP-D3: the passkey `last_used_at` writes an assertion queued (`passkeys`, final review M1).
+    // AP-D3: the passkey `last_used_at` writes an assertion queued (`passkeys`, final review M1);
+    // D119: this computer's own copy.
     fn deferred_step(&self, vault: &Arc<Vault<T>>) -> Option<crate::daemon::BoxedStep> {
-        passkeys::record_uses(vault)
+        passkeys::record_uses(vault).or_else(|| rescue_copy::step(vault, &self.rescue_notices))
     }
 
     // The account theme (`account`).

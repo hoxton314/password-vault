@@ -193,6 +193,7 @@ pub(crate) fn open_vaults(
             key,
             key_epoch: verified.vault_key_epoch(),
             role: v.role,
+            grant: v.grant,
             head,
             records: v.records,
         };

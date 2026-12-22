@@ -1,4 +1,5 @@
-//! `pvault rescue`: a read-only session over a server backup (D119, `docs/spec/rescue.md`). No daemon,
+//! `pvault rescue`: a read-only session over a server backup or this computer's own copy (D119,
+//! `docs/spec/rescue.md`). No daemon,
 //! no network; the copy and what is opened from it stay in this process's memory.
 //!
 //! Values go to the clipboard (cleared as after `pvault copy`) or, on request, to the terminal:
@@ -38,11 +39,20 @@ const HELP: &str = "  ls [text]          list items, or search titles, user name
 pub(crate) fn run(args: RescueArgs, deps: Deps) -> Result<(), CliError> {
     harden_process();
     let ui = deps.ui.clone();
-    ui.notice("Reading the copy…");
-    let backup = Backup::read(&args.path, args.identity.as_deref())?;
+    let (path, own_identity) = match args.path {
+        Some(p) => (p, None),
+        None => crate::rescue_copy::own_copy()?,
+    };
+    ui.notice(&format!("Reading the copy {}…", path.display()));
+    let backup = Backup::read(&path, args.identity.or(own_identity).as_deref())?;
     let user = pick_account(&backup, args.user)?;
     let snapshot = backup.snapshot(&user)?;
     let made = backup.made_ms();
+    let kind = if backup.is_device_copy() {
+        "a PC's own copy"
+    } else {
+        "a server backup"
+    };
     if backup.has_unmerged_changes() {
         ui.notice(
             "This is a database file with changes still in its -wal file, not a finished backup: the \
@@ -61,7 +71,7 @@ pub(crate) fn run(args: RescueArgs, deps: Deps) -> Result<(), CliError> {
         idle: false,
         deps,
     };
-    s.intro(made)?;
+    s.intro(kind, made)?;
     let result = s.commands();
     if s.revealed {
         ui.clear_screen();
@@ -166,12 +176,12 @@ impl Session {
         Ok(())
     }
 
-    fn intro(&mut self, made: Option<i64>) -> Result<(), CliError> {
+    fn intro(&mut self, kind: &str, made: Option<i64>) -> Result<(), CliError> {
         let a = self.rescue.account();
         let last = i64::try_from(a.last_change_ms()).unwrap_or(i64::MAX);
         let made = made.map_or_else(|| "unknown".into(), local_date_ms);
         let text = format!(
-            "\nRead-only copy of {}\n  made:        {made} (as the copy says)\n  last change: {} (signed)\n\
+            "\nRead-only copy of {}\n  kind:        {kind}\n  made:        {made} (as the copy says)\n  last change: {} (signed)\n\
              A newer copy may exist: this can't be told from the copy. Nothing you do here changes the \
              vault.\n\n{HELP}\n",
             clean(a.username()),

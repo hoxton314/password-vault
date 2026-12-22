@@ -25,7 +25,7 @@ getrandom.workspace = true
 hkdf.workspace = true
 chacha20poly1305.workspace = true
 pvault-native = { path = "../pvault-native", features = ["ipc", "transport", "clipboard", "ws"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util", "process"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 thiserror.workspace = true
@@ -82,6 +82,8 @@ pvault-server = { path = "../pvault-server", features = ["test-support"] }
 pvault-whois = { path = "../pvault-whois" }
 # D65: the native-messaging host's bridge against the real daemon (tests/nm_paired.rs).
 pvault-nm-host = { path = "../pvault-nm-host" }
+# The rescue reader (D119) on the copy that the daemon writes (tests/rescue_copy_ipc.rs).
+pvault-rescue = { path = "../pvault-rescue" }
 x509-cert.workspace = true
 p256 = { workspace = true, features = ["pkcs8"] }
 ciborium.workspace = true

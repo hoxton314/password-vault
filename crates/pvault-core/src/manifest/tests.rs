@@ -1008,3 +1008,125 @@ fn vault_key_epoch_never_decreases() {
         ManifestError::VaultKeyEpochDecreased
     );
 }
+
+// --- a device's own rescue copy: heads without chains ------------------------------------------------
+
+/// What [`verify_heads`] says about these two heads.
+fn heads(a: &AccountManifest, v: &VaultManifest) -> Result<SyncOutcome, ManifestError> {
+    heads_with(a, v, &seed(1), b"grant")
+}
+
+fn heads_with(
+    a: &AccountManifest,
+    v: &VaultManifest,
+    bundle_key: &UserSignKp,
+    grant: &[u8],
+) -> Result<SyncOutcome, ManifestError> {
+    let kem = [0x4b; USER_KEM_PK_LEN];
+    verify_heads(
+        ACCOUNT,
+        &SyncInput {
+            account_chain: &[],
+            account_head: a.bytes(),
+            bundle_kek: KEK_BLOB,
+            bundle_recovery: REC_BLOB,
+            public_keys: HeadKeys {
+                user_kem_pk: &kem,
+                user_ed25519_pk: bundle_key.public_key(),
+            },
+            kdf_params: None,
+            vaults: &[VaultSyncInput {
+                vault_id: VAULT,
+                grant,
+                chain: &[],
+                head: v.bytes(),
+                records: &[],
+            }],
+            now_ms: T_SYNC,
+        },
+    )
+}
+
+#[test]
+fn heads_verify_without_their_chains() {
+    let (_, a1, v1) = synced();
+    let v2 = vnext(&v1, DEVICE, vec![]);
+    let v3 = vnext(&v2, DEVICE, vec![]);
+    let mut b = AccountManifestBody::successor(&a1, DEVICE, 5);
+    b.vaults[0].checkpoint = Some(v2.point());
+    let a2 = sign_account_manifest(&b, &seed(1), &blobs()).unwrap();
+
+    // The checkpoint itself and anything after it.
+    for v in [&v2, &v3] {
+        let out = heads(&a2, v).unwrap();
+        assert_eq!(out.vault_heads[&VAULT], *v);
+        assert_eq!(out.account_head, a2);
+        assert!(out.grant(&VAULT).is_some());
+    }
+    // Before it, and another manifest in its place.
+    assert_eq!(heads(&a2, &v1).unwrap_err(), ManifestError::Rollback);
+    let fork = vnext(&v1, DEV_B, vec![]);
+    assert_eq!(
+        heads(&a2, &fork).unwrap_err(),
+        ManifestError::CheckpointMismatch
+    );
+    // An item the copy doesn't have.
+    let more = vnext(&v3, DEVICE, vec![item(0x17, 1, 0xaa)]);
+    assert_eq!(heads(&a2, &more).unwrap_err(), ManifestError::ItemMissing);
+}
+
+#[test]
+fn heads_of_others_are_refused() {
+    let (_, a1, v1) = synced();
+    // Another key than the bundle's, however well signed.
+    assert_eq!(
+        heads_with(&a1, &v1, &seed(2), b"grant").unwrap_err(),
+        ManifestError::HeadKeyMismatch
+    );
+    assert_eq!(
+        heads_with(&a1, &v1, &seed(1), b"other").unwrap_err(),
+        ManifestError::GrantHashMismatch
+    );
+    // A signature of another key, on either head.
+    let mut b = genesis_body();
+    b.vaults[0].checkpoint = Some(v1.point());
+    let mut forged = a1.signed_body().to_vec();
+    forged.extend_from_slice(&seed(2).sign(a1.signed_body()));
+    let forged = AccountManifest::decode(&forged).unwrap();
+    assert_eq!(
+        heads(&forged, &v1).unwrap_err(),
+        ManifestError::BadSignature
+    );
+    let v = VaultManifestBody::successor(&v1, DEVICE, 2);
+    let forged = sign_vault_manifest(&v, &seed(2)).unwrap();
+    assert_eq!(
+        heads(&a1, &forged).unwrap_err(),
+        ManifestError::BadSignature
+    );
+    // Another account, another vault.
+    b.account_id = AccountId::from_bytes([0xa2; 16]);
+    let other = sign_account_manifest(&b, &seed(1), &blobs()).unwrap();
+    assert_eq!(heads(&other, &v1).unwrap_err(), ManifestError::WrongChain);
+    let mut v = v1.body().clone();
+    v.vault_id = VaultId::from_bytes([0x52; 16]);
+    let other = sign_vault_manifest(&v, &seed(1)).unwrap();
+    assert_eq!(heads(&a1, &other).unwrap_err(), ManifestError::WrongChain);
+}
+
+/// Without the chain no older key is known, so a head of an earlier epoch is refused.
+#[test]
+fn heads_must_be_of_the_current_epoch() {
+    let mut b = genesis_body();
+    b.user_key_epoch = 2;
+    let a = sign_account_manifest(&b, &seed(1), &blobs()).unwrap();
+    let mut v = vault_genesis();
+    v.items.clear();
+    let old = sign_vault_manifest(&v, &seed(1)).unwrap();
+    assert!(matches!(
+        heads(&a, &old).unwrap_err(),
+        ManifestError::UnknownEpoch | ManifestError::StaleEpoch
+    ));
+    v.signer_epoch = 2;
+    let now = sign_vault_manifest(&v, &seed(1)).unwrap();
+    assert!(heads(&a, &now).is_ok());
+}

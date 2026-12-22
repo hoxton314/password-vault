@@ -25,7 +25,7 @@ impl App {
         if !yes
             && !self.ask(
                 "Sign this device out? It is revoked on the server and its local vault data is \
-                 wiped. Signing in again needs the master password and a security key. This \
+                 wiped, with its rescue copy if it keeps one. Signing in again needs the master password and a security key. This \
                  device's rollback memory (what it has already seen of your account) is reset \
                  too: its next enrolment starts as a new device.",
             )?

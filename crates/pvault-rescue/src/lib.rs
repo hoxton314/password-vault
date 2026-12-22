@@ -1,8 +1,8 @@
-//! The rescue reader (D119): shows an account from a server backup while the server is away.
+//! The rescue reader (D119): shows an account from a copy while the server is away.
 //!
 //! - [`Backup`] reads the copy: the encrypted archive `pvault-<stamp>.tar.zst.age` that
 //!   `deploy/backup.sh` writes, the same archive already decrypted, a snapshot directory, or the bare
-//!   `pvault.db`.
+//!   `pvault.db`; or the encrypted copy that a PC keeps by itself (`rescue-copy.age`).
 //! - [`RescueSnapshot`](pvault_core::client::RescueSnapshot) (core) opens and verifies it with the
 //!   master password or the recovery kit.
 //! - [`Rescue`] is the read-only view the clients show: the same summaries, fields, reveals and
@@ -42,8 +42,11 @@ pub enum RescueError {
     /// `age` refused; its own message went to the terminal.
     #[error("age could not decrypt the copy: another key, or a damaged file")]
     AgeFailed,
+    /// A device's copy in a later format.
+    #[error("the copy was written by a newer version of the app; update this one to read it")]
+    NewerVersion,
     /// Not a backup.
-    #[error("not a backup of the vault server: {0}")]
+    #[error("not a copy of the vault: {0}")]
     NotABackup(&'static str),
     /// The database is larger than [`MAX_DB_BYTES`].
     #[error("the database in the copy is too large")]

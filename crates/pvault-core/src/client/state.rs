@@ -294,6 +294,8 @@ pub struct VaultView {
     pub key_epoch: u32,
     /// The caller's role (`owner`, `write`, `read`).
     pub role: String,
+    /// The caller's grant, as served (its hash is in the account head).
+    pub(crate) grant: Vec<u8>,
     /// The verified head.
     pub head: VaultManifest,
     /// Every live record, verified against the head.

@@ -365,6 +365,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             .delete_device()
             .map_err(|e| internal(e.to_string()))?;
         self.drop_quick(Dropped::SignedOut);
+        vault.rescue.stop();
         self.store.delete_local_extras();
         self.parts.signers.signed_out();
         self.approval_keys().signed_out();

@@ -14,7 +14,8 @@
 //! - Verification, pure functions over the state and the served bytes: [`verify_sync`] runs the whole
 //!   read rule of §5.1 (account chain, head binding, vault list, grants, every vault chain, items);
 //!   [`verify_account_chain`], [`verify_vault_chain`], [`check_account_head`], [`check_grant`] and
-//!   [`check_vault_items`] are its steps.
+//!   [`check_vault_items`] are its steps. [`verify_heads`] is for a device's own rescue copy, which has
+//!   no chains.
 //! - Chain unavailable (§5.6): [`vault_reanchor_point`] after a vault 410, [`manual_vault_reanchor`]
 //!   for the owner-confirmed path. The account chain has no re-anchor. The automatic checkpoint
 //!   re-anchor of a vault this device already holds a HWM for is allowed only once its last verified
@@ -56,7 +57,8 @@ pub use vault::{VaultItemEntry, VaultManifest, VaultManifestBody, sign_vault_man
 pub use verify::{
     AccountChainOutcome, ChainEvent, HeadBinding, HeadKeys, SyncInput, SyncOutcome,
     VaultChainOutcome, VaultSyncInput, VerifiedGrant, check_account_head, check_grant,
-    check_vault_items, vault_reanchor_point, verify_account_chain, verify_sync, verify_vault_chain,
+    check_vault_items, vault_reanchor_point, verify_account_chain, verify_heads, verify_sync,
+    verify_vault_chain,
 };
 
 use crate::encoding::EncodingError;

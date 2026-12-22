@@ -4,7 +4,7 @@
 //! the daemon and `pvault-core`. When the daemon isn't running the CLI says how to start it
 //! (`systemctl --user start pvault-daemon`) and exits with code 3. (PLAN §2 also wants a direct
 //! mode with its own `cli` device; that is a later step.) `pvault rescue` needs no daemon: it reads a
-//! server backup (D119, docs/spec/rescue.md).
+//! server backup or this computer's own copy (D119, docs/spec/rescue.md).
 //!
 //! # Secrets
 //!
@@ -47,6 +47,7 @@ mod localtime;
 mod paste;
 pub mod prompts;
 mod rescue;
+mod rescue_copy;
 mod rotate;
 mod setup;
 pub mod ui;

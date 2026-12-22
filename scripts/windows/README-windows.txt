@@ -41,6 +41,14 @@ Where things live
   %LOCALAPPDATA%\Programs\PasswordVault   programs
   %LOCALAPPDATA%\PasswordVault            data, config.toml, run\ (runtime files), logs\
 
+When the server is away
+  This PC can keep one encrypted copy of your items, at most an hour behind your changes, that a
+  YubiKey opens together with your master password:
+    pvault.exe rescue-copy on --yubikey yubikey-identity.txt     turn it on
+    pvault.exe rescue                                            open it, read-only
+  It needs age.exe and age-plugin-yubikey.exe in C:\Program Files\age (copied there as
+  administrator, not moved). The steps are in docs/SELF-HOSTING.md, section 9.
+
 Things that differ from Linux
   - Copied passwords are marked so Windows keeps them out of clipboard history (Win+V) and
     cloud clipboard sync, and are cleared after 30 s if the clipboard still holds them.
@@ -48,9 +56,8 @@ Things that differ from Linux
     quick-unlock record is deleted when you sign out of Windows.
   - Security keys: Windows' own dialog asks for the YubiKey PIN and touch; the app never
     sees the PIN. Every approval asks for PIN + touch (no touch-only approvals on Windows).
-  - In a paired browser extension Paste and password rotation don't work, and passkeys are left
-    to the browser's own dialog. Filling a card or an ID number asks for the master password,
-    not the quick-unlock PIN.
+  - In a paired browser extension Paste and password rotation don't work. Filling a card or an ID
+    number, and using a passkey, ask for the master password, not the quick-unlock PIN.
   - Printing the recovery kit: Windows has no RAM-only temporary folder, so the printable page
     is written to disk under %LOCALAPPDATA%\PasswordVault\run (readable only by you). Delete it
     with the button in the app as soon as it has printed.

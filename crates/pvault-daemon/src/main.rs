@@ -209,6 +209,10 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
         session_bus.as_ref().ok(),
         window_server.clone(),
     );
+    // D119: this computer's rescue copy is no longer kept up to date.
+    if let Ok(conn) = &session_bus {
+        pvault_daemon::rescue_notice::start(conn.clone(), daemon.backend().rescue_notices());
+    }
     let _secret_service = match session_bus {
         Ok(conn) => {
             bridge::start_secret_service(

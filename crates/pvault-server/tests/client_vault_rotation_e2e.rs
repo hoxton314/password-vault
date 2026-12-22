@@ -333,6 +333,8 @@ async fn light_rotation_reaches_the_other_device_and_stale_edits_rebase() {
     assert!(!seen.is_empty());
     assert_eq!(w.laptop.vault(&v).unwrap().key_epoch, 2);
     check_rotated(&before, &revisions(&w.laptop, v), 2);
+    // The device's own rescue copy can be made at once (it is opened by the reader's code there).
+    w.laptop.rescue_snapshot().unwrap();
     assert_eq!(password(&w.laptop, v, mail), "pw-mail");
 
     // A stale writer (still on the old epoch, not synced) gets a conflict, syncs onto the new key

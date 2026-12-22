@@ -1,13 +1,14 @@
-# Gate for every push and pull request (CLAUDE.md: CI is the gate before merging). Runs on a
-# GitHub-hosted Linux runner (`ubuntu-latest`), inside the pinned container. Uses no secrets, so it is
-# safe on pull requests.
+# Gate for every push and pull request (CLAUDE.md: CI is the gate before merging). Runs on
+# GitHub-hosted runners: Linux (`ubuntu-latest`) inside the pinned container, one job on Windows. Uses
+# no secrets, so it is safe on pull requests.
 #
 # The toolchain comes from rust-toolchain.toml (installed by .github/scripts/install-rust.sh, which
 # pins rustup-init by SHA-256). No `latest` anywhere.
 #
 # Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all** (no `actions/cache`, no
 # `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
-# installs its tools from a verified source, every time (slower, accepted). The action and the image
+# installs its tools from a verified source, every time (slower, accepted). The Windows job also uses what
+# GitHub's image brings (Git Bash, tar, the Visual Studio linker), which has no pin. The action and the image
 # are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
 #   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v7*'
 #             (the commit of the exact tag you want, e.g. v7.0.1)
@@ -230,6 +231,65 @@ jobs:
       - name: Disk left
         if: always()
         run: df -h / "${CARGO_HOME:-$HOME/.cargo}" .
+
+  # The Windows programs, with the toolchain that builds the shipped ones (scripts/windows-package.sh:
+  # x86_64-pc-windows-gnullvm and llvm-mingw), on a real Windows. No container: the runner's own Git Bash
+  # and Visual Studio linker (for build scripts) are used as they are.
+  windows:
+    name: clippy and test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: x86_64-pc-windows-gnullvm
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER: x86_64-w64-mingw32-clang
+      CC_x86_64_pc_windows_gnullvm: x86_64-w64-mingw32-clang
+      AR_x86_64_pc_windows_gnullvm: llvm-ar
+      # Pinned 2026-12-22 (both from the project's GitHub release).
+      LLVM_MINGW: 20261215
+      LLVM_MINGW_SHA256: 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797
+      AGE: v1.4.0
+      AGE_SHA256: 127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        run: |
+          .github/scripts/install-rust.sh
+          "$HOME/.cargo/bin/rustup" target add "$TARGET"
+
+      # `age` goes where the daemon looks for it: a folder only administrators write to.
+      - name: Install llvm-mingw and age
+        run: |
+          get() { curl --proto '=https' --tlsv1.2 -sSfL -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
+          # Windows' own tar reads zip files; the runner's Git Bash has no unzip.
+          untar=/c/Windows/System32/tar.exe
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          name=llvm-mingw-$LLVM_MINGW-ucrt-x86_64
+          get mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip" "$LLVM_MINGW_SHA256"
+          "$untar" -xf mingw.zip
+          cygpath -w "$PWD/$name/bin" >> "$GITHUB_PATH"
+          get age.zip "https://github.com/FiloSottile/age/releases/download/$AGE/age-$AGE-windows-amd64.zip" "$AGE_SHA256"
+          "$untar" -xf age.zip -C "/c/Program Files"
+          "/c/Program Files/age/age.exe" --version
+
+      - name: clippy
+        run: |
+          cargo clippy --locked --target "$TARGET" -p pvault-winsvc -p pvault-desktop -p pvault-cli -p pvault-nm-host -- -D warnings
+          cargo clippy --locked --target "$TARGET" -p pvault-win -p pvault-winsvc --all-targets -- -D warnings
+
+      # PVAULT_REQUIRE_AGE: without it the test of the rescue copy skips when `age` is missing, and a skip
+      # looks green.
+      - name: test
+        env:
+          PVAULT_REQUIRE_AGE: "1"
+        run: cargo test --locked --no-fail-fast --target "$TARGET" -p pvault-win -p pvault-winsvc
+
+      - name: Disk left
+        if: always()
+        run: df -h .
 
   deny:
     name: cargo deny

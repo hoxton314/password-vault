@@ -267,8 +267,8 @@ flowchart LR
 |---|---|
 | `crates/pvault-core` | Cryptography, vault model, URL matching, TOTP, importers, form-fill classifier, Paste, rotation and health, API client |
 | `crates/pvault-server` | API server; also serves the web viewer and the ceremony page |
-| `crates/pvault-cli` | The `pvault` command-line client (talks to the daemon; `pvault rescue` reads a backup without it) |
-| `crates/pvault-rescue` | The rescue reader: opens a server backup, read-only and in memory |
+| `crates/pvault-cli` | The `pvault` command-line client (talks to the daemon; `pvault rescue` reads a copy without it) |
+| `crates/pvault-rescue` | The rescue reader: opens a server backup or the PC's own copy, read-only and in memory |
 | `crates/pvault-daemon` | Linux session daemon: Secret Service, SSH agent, tray, fill, native messaging, Paste |
 | `crates/pvault-desktop` | Desktop app window (iced) |
 | `crates/pvault-ui` | Shared iced design system: tokens, fonts, the themes |
@@ -376,8 +376,9 @@ Other setups are described in [docs/self-hosting/](docs/self-hosting/).
   encrypted with [`age`](https://age-encryption.org).
 - **Restore:** the server goes into a "restore pending" state; every session ends, and a native client
   must confirm the restore with the master password and a security key.
-- **When the server is away:** `pvault rescue` opens a backup copy read-only, with the master password or
-  the recovery kit ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) §9).
+- **When the server is away:** `pvault rescue` opens a copy read-only, with the master password or the
+  recovery kit. On Linux and Windows the PC can keep an encrypted copy by itself, opened by a YubiKey
+  ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) §9).
 
 > **The deployment profile.** The clients have the server built in, on purpose: you can't point a
 > client at another server at run time. Its host name, its two Tailscale addresses and the app id come

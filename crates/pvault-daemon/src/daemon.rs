@@ -40,6 +40,8 @@
 //! | `KeyringClaim` (not dry run), `KeyringMove` (D73) | touch (bridge.rs) | refused |
 //! | `FillCommit` | the fill's own D46 touch | the same |
 //! | `SetSettings` that loosens D22/TM-R47 (incl. turning D63's `keyring_until_reboot` on), `EnableQuickUnlock`, `DisableQuickUnlock` | master password again ([`PromptKind::ConfirmMasterPassword`]) | the same (the prompt goes to the requester, who must know the MP) |
+//! | `RescueCopyOn` (D119: who may open this computer's copy) | master password again ([`PromptKind::ConfirmMasterPassword`]) | the same |
+//! | `RescueCopyStatus`, `RescueCopyNow`, `RescueCopyOff` (D119) | allowed | allowed (they give out public keys and a path, or write or delete the owner's own file) |
 //! | `ListRememberedApps`, `ForgetRememberedApp` (D63) | allowed | refused |
 //! | `ListPairedBrowsers`, `RemovePairedBrowser`, `PairingCooldown` (D65) | allowed | refused |
 //! | `NmMessage` (D65, protocol v2 from `pvault-nm-host`) | — | `NativeMessaging` connections only; the paired extension authenticates end to end with its own key (`crate::nm`); values without a touch, D24 re-auth in the prompt overlay / owner window |

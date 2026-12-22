@@ -25,6 +25,11 @@ serde_json.workspace = true
 # parts.rs: SHA-256 of the message for the PCP signer (crypto §8.1).
 sha2.workspace = true
 
+# The rescue copy (D119) through the real `age.exe` (tests/rescue_copy.rs).
+[target.'cfg(windows)'.dev-dependencies]
+pvault-rescue = { path = "../pvault-rescue" }
+tempfile.workspace = true
+
 [features]
 # Accept the development `unix:` server from config.toml in a release build (it can't connect on
 # Windows anyway; kept for parity with pvault-daemon).

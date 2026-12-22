@@ -14,6 +14,7 @@
 //! - `ctap` (feature `ctap`): CTAP2 to YubiKeys through libfido2 (ceremonies, D46 approval touches).
 //! - `clipboard` (feature `clipboard`): `wl-copy --sensitive` from `/usr/bin` or `/bin` and the
 //!   fingerprint-checked clear (CLI, picker, the daemon's tray-panel copies).
+//! - [`rescue_copy`]: the PC's own encrypted copy of the vault (D119): its files and `age` recipients.
 //! - [`desktop`]: the desktop window's app id, its single-instance lock and focusing it (Hyprland).
 
 #![forbid(unsafe_code)]
@@ -28,6 +29,7 @@ pub mod desktop;
 #[path = "desktop_windows.rs"]
 pub mod desktop;
 pub mod paths;
+pub mod rescue_copy;
 
 #[cfg(feature = "ipc")]
 pub mod ipc;

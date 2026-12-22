@@ -1,9 +1,12 @@
-//! From a file on disk to the database's bytes in memory.
+//! From a file on disk to the database's bytes, or a device's own copy, in memory.
 
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Cursor, Read};
 use std::path::{Component, Path};
 use std::process::{Child, Command, Stdio};
+
+use pvault_core::client::{RESCUE_COPY_MAGIC, RESCUE_COPY_MAX_BYTES, RescueCopy};
+use pvault_core::persist::PersistError;
 
 use crate::{RescueError, Result};
 
@@ -21,17 +24,30 @@ const ZSTD_MAGIC: &[u8] = &[0x28, 0xb5, 0x2f, 0xfd];
 const AGE_MAGIC: &[u8] = b"age-encryption.org/";
 const AGE_ARMOR: &[u8] = b"-----BEGIN AGE ENCRYPTED FILE-----";
 
-/// A backup's database in memory, and when the copy says it was made.
+/// What a copy holds.
+pub(crate) enum Source {
+    /// The server's database.
+    Database(Vec<u8>),
+    /// One account, written by a device.
+    Device(Box<RescueCopy>),
+}
+
+/// A backup in memory, and when the copy says it was made.
 pub struct Backup {
-    pub(crate) db: Vec<u8>,
+    pub(crate) source: Source,
     made_ms: Option<i64>,
     unmerged: bool,
 }
 
 impl std::fmt::Debug for Backup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (what, bytes) = match &self.source {
+            Source::Database(db) => ("database", Some(db.len())),
+            Source::Device(_) => ("device copy", None),
+        };
         f.debug_struct("Backup")
-            .field("db_bytes", &self.db.len())
+            .field("source", &what)
+            .field("db_bytes", &bytes)
             .field("made_ms", &self.made_ms)
             .finish()
     }
@@ -40,7 +56,7 @@ impl std::fmt::Debug for Backup {
 impl Backup {
     /// Reads `path`: an age-encrypted archive (`identity` is then needed; the `age` program runs and
     /// may ask for a passphrase, a PIN or a touch on the terminal), a decrypted `.tar.zst`, a snapshot
-    /// directory, or a `pvault.db`.
+    /// directory, a `pvault.db`, or a device's own copy (encrypted or decrypted).
     pub fn read(path: &Path, identity: Option<&Path>) -> Result<Self> {
         if path.is_dir() {
             let db = File::open(path.join(DB_NAME))
@@ -66,6 +82,9 @@ impl Backup {
         if head.starts_with(ZSTD_MAGIC) {
             return Self::from_archive(BufReader::new(File::open(path)?));
         }
+        if head.starts_with(RESCUE_COPY_MAGIC) {
+            return Self::from_device_copy(File::open(path)?);
+        }
         if head.starts_with(AGE_MAGIC) || head.starts_with(AGE_ARMOR) {
             let identity = identity.ok_or(RescueError::IdentityNeeded)?;
             return Self::from_age(path, identity);
@@ -73,7 +92,14 @@ impl Backup {
         Err(RescueError::NotABackup("unknown file format"))
     }
 
-    /// When the copy was made (ms), as the copy says: `backup.json`, else the database file's time.
+    /// Whether this is a device's own copy, not a backup of the server. It is checked without the chains
+    /// (`docs/spec/rescue.md` §4); the file itself decides which of the two it is, so show it.
+    pub fn is_device_copy(&self) -> bool {
+        matches!(self.source, Source::Device(_))
+    }
+
+    /// When the copy was made (ms), as the copy says: `backup.json`, else the database file's time;
+    /// a device's copy says it itself.
     /// Not signed.
     pub fn made_ms(&self) -> Option<i64> {
         self.made_ms
@@ -90,15 +116,47 @@ impl Backup {
             return Err(RescueError::NotABackup("pvault.db is not a database"));
         }
         Ok(Self {
-            db,
+            source: Source::Database(db),
             made_ms,
             unmerged: false,
         })
     }
 
+    /// A device's own copy, to the end of `src`.
+    fn from_device_copy(src: impl Read) -> Result<Self> {
+        let bytes = read_capped(
+            src,
+            u64::try_from(RESCUE_COPY_MAX_BYTES).unwrap_or(u64::MAX),
+        )?;
+        let copy = RescueCopy::decode(&bytes).map_err(|e| match e {
+            PersistError::NewerVersion { .. } => RescueError::NewerVersion,
+            PersistError::Malformed(why) => RescueError::NotABackup(why),
+        })?;
+        Ok(Self {
+            made_ms: i64::try_from(copy.made_at_ms).ok().filter(is_a_time),
+            source: Source::Device(Box::new(copy)),
+            unmerged: false,
+        })
+    }
+
+    /// What `age` decrypted: a device's own copy, or the server's archive.
+    fn from_decrypted(mut src: impl Read) -> Result<Self> {
+        let mut head = Vec::new();
+        src.by_ref()
+            .take(u64::try_from(RESCUE_COPY_MAGIC.len()).unwrap_or(u64::MAX))
+            .read_to_end(&mut head)?;
+        let device = head == RESCUE_COPY_MAGIC;
+        let src = Cursor::new(head).chain(src);
+        if device {
+            Self::from_device_copy(src)
+        } else {
+            Self::from_archive(src)
+        }
+    }
+
     /// Runs `age -d`. The program, not a library: it finds the plugins (`age-plugin-yubikey`) and asks
-    /// for what they need on the terminal. What it prints is the server's database, in which every
-    /// item is still encrypted.
+    /// for what they need on the terminal. What it prints is a database or a device's copy, in which
+    /// every item is still encrypted.
     fn from_age(path: &Path, identity: &Path) -> Result<Self> {
         let mut child = Command::new(age_program())
             .arg("--decrypt")
@@ -106,6 +164,7 @@ impl Backup {
             .arg(identity)
             .arg("--")
             .arg(path)
+            .env("PATH", age_path())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -118,8 +177,14 @@ impl Backup {
             return Err(RescueError::Io("no pipe from age".into()));
         };
         // The pipe closes when the reader is dropped here: an `age` that is still writing ends.
-        let read = Self::from_archive(BufReader::with_capacity(256 * 1024, out));
+        let read = Self::from_decrypted(BufReader::with_capacity(256 * 1024, out));
         match read {
+            // Read to the end: `age` must agree that this was all of it.
+            Ok(b) if matches!(b.source, Source::Device(_)) => match child.wait() {
+                Ok(status) if status.success() => Ok(b),
+                Ok(_) => Err(RescueError::AgeFailed),
+                Err(io) => Err(io.into()),
+            },
             Ok(b) => {
                 stop(&mut child);
                 Ok(b)
@@ -163,7 +228,7 @@ impl Backup {
                 }
                 let fallback = mtime
                     .and_then(|s| i64::try_from(s).ok()?.checked_mul(1000))
-                    .filter(|ts| *ts < 253_402_300_800_000);
+                    .filter(is_a_time);
                 return Self::from_db(db, made.or(fallback));
             }
         }
@@ -171,15 +236,21 @@ impl Backup {
     }
 }
 
-/// `age` where a package manager installs it, before `$PATH`; elsewhere (Windows, Homebrew) `$PATH`.
+/// `age` where only an administrator can install it, before `$PATH` (Homebrew, a user's own copy).
 /// The program is trusted with the identity file, which may be the key of every backup, and with the
 /// archive's content.
 fn age_program() -> std::path::PathBuf {
-    ["/usr/bin/age", "/usr/local/bin/age"]
-        .iter()
-        .map(std::path::PathBuf::from)
+    pvault_native::rescue_copy::age_programs()
+        .into_iter()
         .find(|p| p.is_file())
         .unwrap_or_else(|| "age".into())
+}
+
+/// The `PATH` of `age`, for its plugins: the same folders first, then this process's own.
+fn age_path() -> std::ffi::OsString {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = pvault_native::rescue_copy::age_dirs();
+    std::env::join_paths(dirs.into_iter().chain(std::env::split_paths(&own))).unwrap_or(own)
 }
 
 /// Ends `age` when nothing more is read from it.
@@ -210,7 +281,12 @@ fn made_from_info(json: &[u8]) -> Option<i64> {
         .ok()?
         .get("backup_ts")?
         .as_i64()
-        .filter(|ts| (0..253_402_300_800_000).contains(ts))
+        .filter(is_a_time)
+}
+
+/// In the years 1970 to 9999.
+fn is_a_time(ms: &i64) -> bool {
+    (0..253_402_300_800_000).contains(ms)
 }
 
 /// A non-empty `<path>-wal`.

@@ -243,7 +243,13 @@ pub enum Command {
         #[command(subcommand)]
         action: ApprovalPinCommand,
     },
-    /// Read a server backup while the server is away (read-only; works without the daemon).
+    /// The encrypted copy of the vault this computer keeps by itself, for `rescue`.
+    RescueCopy {
+        /// What to do (default: status).
+        #[command(subcommand)]
+        action: Option<RescueCopyCommand>,
+    },
+    /// Read a copy of the vault while the server is away (read-only; works without the daemon).
     ///
     /// Opens the copy with the master password it was made under, or with the recovery kit, and
     /// starts a small prompt: list, show, copy, one-time codes. Everything stays in memory and
@@ -258,11 +264,36 @@ pub enum Command {
     },
 }
 
+/// `rescue-copy` (D119, docs/spec/rescue.md §7).
+#[derive(Debug, Subcommand)]
+pub enum RescueCopyCommand {
+    /// Whether the copy is kept, when it was made and what opens it.
+    Status,
+    /// Keep a copy, or change what opens it. Asks for the master password.
+    ///
+    /// The daemon then writes a new one after every change, while the vault is unlocked. It needs the
+    /// `age` program. Give a YubiKey, the offline backup key, or both: any one of them opens the copy
+    /// (together with the master password or the recovery kit).
+    On {
+        /// A YubiKey's identity file, from `age-plugin-yubikey --identity` (`-`: standard input).
+        #[arg(long, value_name = "FILE")]
+        yubikey: Option<PathBuf>,
+        /// An age recipient (public key, age1…). Repeat for several.
+        #[arg(long, value_name = "AGE1…")]
+        recipient: Vec<String>,
+    },
+    /// Stop keeping it and delete it.
+    Off,
+    /// Write a new one now.
+    Now,
+}
+
 /// `rescue` (D119, docs/spec/rescue.md).
 #[derive(Debug, Args)]
 pub struct RescueArgs {
-    /// The copy: an archive (.tar.zst.age), the same decrypted, a snapshot directory, or pvault.db.
-    pub path: PathBuf,
+    /// The copy: a server backup (.tar.zst.age, the same decrypted, a snapshot directory, or
+    /// pvault.db), or a computer's own copy. Without it: this computer's own copy.
+    pub path: Option<PathBuf>,
     /// The age identity file that opens an encrypted copy.
     #[arg(long, short = 'i', value_name = "FILE")]
     pub identity: Option<PathBuf>,

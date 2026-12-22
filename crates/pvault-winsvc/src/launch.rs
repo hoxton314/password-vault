@@ -156,8 +156,10 @@ mod tests {
 
     #[test]
     fn program_is_next_to_us() {
-        let p = desktop_program(Path::new("/opt/pv"));
-        assert_eq!(p, Path::new("/opt/pv").join("pvault-desktop.exe"));
+        // Absolute on every system ("/opt/pv" isn't on Windows).
+        let dir = std::env::temp_dir();
+        let p = desktop_program(&dir);
+        assert_eq!(p, dir.join("pvault-desktop.exe"));
         assert!(p.is_absolute());
     }
 }

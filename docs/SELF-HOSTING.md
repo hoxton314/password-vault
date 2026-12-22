@@ -511,7 +511,49 @@ pvault rescue pvault-<stamp>.tar.zst.age --identity pvault-backup.key --kit   # 
 
 It starts a small read-only prompt (`ls`, `show`, `copy`, `code`, `reveal`, `quit`), keeps everything in
 memory and changes nothing. The master password or kit is the one that was valid when the copy was made.
-Keep a recent archive on your own computer, and try this once before you need it.
+
+**A copy your PC keeps by itself (Linux, Windows).** The daemon can keep one encrypted copy of your account, at
+most an hour behind your changes, so there is a fresh one when the server is away. It holds your items as they
+are now, without history or attachments, and doesn't replace the backups above. A YubiKey opens it, or the offline backup key; the master password (or the kit) is needed as
+well. The backup key's file is never needed on the PC to write a copy, only its public key.
+
+Once, on Linux, with the YubiKey plugged in (Arch package names; `age` must be in `/usr/bin` or
+`/usr/local/bin`):
+
+```sh
+sudo pacman -S age age-plugin-yubikey pcsclite
+sudo systemctl enable --now pcscd.socket
+age-plugin-yubikey                                    # makes a key on the YubiKey: choose a PIN and touch policy
+age-plugin-yubikey --identity > yubikey-identity.txt  # which YubiKey and slot; not a secret
+pvault rescue-copy on --yubikey yubikey-identity.txt  # asks for the master password
+pvault rescue                                         # try it now: PIN, touch, master password
+```
+
+On Windows, install [`age`](https://github.com/FiloSottile/age/releases) and
+[`age-plugin-yubikey`](https://github.com/str4d/age-plugin-yubikey/releases) for all users: as administrator, copy
+`age.exe`, `age-keygen.exe` and `age-plugin-yubikey.exe` into `C:\Program Files\age`. Copy, don't move: a moved file
+keeps the permissions of the folder it came from, and then it isn't used. (`age` from
+`winget install --scope machine FiloSottile.age` works too. A copy installed for your user only isn't used, because
+any program of yours could replace it.) Then, in a terminal of your own:
+
+```powershell
+& "$env:ProgramFiles\age\age-plugin-yubikey.exe"
+& "$env:ProgramFiles\age\age-plugin-yubikey.exe" --identity | Out-File -Encoding ascii yubikey-identity.txt
+& "$env:LOCALAPPDATA\Programs\PasswordVault\pvault.exe" rescue-copy on --yubikey yubikey-identity.txt
+& "$env:LOCALAPPDATA\Programs\PasswordVault\pvault.exe" rescue
+```
+
+- Repeat `age-plugin-yubikey` with your second YubiKey and put both identities in the file: either one then
+  opens the copy.
+- Add the offline backup key with `--recipient age1…` (its public key). `age` can't mix post-quantum keys
+  (`age1pq1…`, `age1tagpq1…`) with others (`age1…`, `age1tag1…`, `age1yubikey1…`) in one file. Recent versions of
+  both programs make post-quantum keys by default, older ones don't. `on` tells you if yours don't match; then
+  leave the backup key out, or make a second one of the matching kind.
+- `pvault rescue-copy` shows the state, `now` writes a copy at once, `off` deletes it. Signing the device out
+  deletes it too.
+- After you change the master password on another device, turn it on again; the PC reminds you.
+
+Try `pvault rescue` once before you need it.
 
 ## 10. Restore
 

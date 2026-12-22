@@ -18,6 +18,8 @@
 //! - [`tray`]: the StatusNotifierItem tray icon and menu (docs/linux-tray.md).
 //! - [`nudge`]: opens the window and notifies when an app waits for the locked vault (the
 //!   fallback when the prompt window can't open).
+//! - [`age`]: runs the `age` program for this computer's rescue copy (D119).
+//! - [`rescue_notice`]: says when this computer's rescue copy (D119) is no longer kept up to date.
 //! - [`unlock_prompt`]: D61, the unlock asked in the prompt window when an app waits for the
 //!   locked vault.
 //! - [`session_env`]: the graphical session's variables, read from the user manager at each GUI
@@ -33,6 +35,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod age;
 #[cfg(unix)]
 pub mod app_icons;
 pub mod backend;
@@ -72,6 +75,7 @@ pub mod panel;
 #[cfg(unix)]
 pub mod paste;
 pub mod paste_hook;
+pub mod rescue_notice;
 #[cfg(unix)]
 pub mod secret_service;
 pub mod session;
