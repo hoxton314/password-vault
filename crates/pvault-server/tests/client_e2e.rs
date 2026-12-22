@@ -304,10 +304,15 @@ fn assert_rescue_refuses_changes(app: &TestApp, mp: &str) {
     ] {
         assert_eq!(good.unlock(&f).unwrap_err().code(), "bundle_open_failed");
     }
-    // A server can't make the reader spend less on Argon2id than the policy's floor.
+    // Weaker key-derivation settings than the compiled-in floor are refused before Argon2id runs.
     let mut s = good.clone();
-    flip(&mut s.kdf_params);
-    assert!(s.unlock(&f).is_err());
+    s.kdf_params[1..5].copy_from_slice(&1024u32.to_be_bytes());
+    assert_eq!(s.unlock(&f).unwrap_err().code(), "kdf_below_floor");
+    let b = Backup::read(&path, None).unwrap();
+    assert!(matches!(
+        b.snapshot("nobody"),
+        Err(pvault_rescue::RescueError::NoAccount(_))
+    ));
 }
 
 /// The terminal of a `pvault rescue` session.
@@ -869,6 +874,37 @@ async fn whole_lifecycle_through_the_core_client() {
     l.sync().await.unwrap();
     assert_rescue(&app(), &l, MP2, &kit);
 
+    // A vault made after the restore, with its first manifests pruned: the copy still opens, and so
+    // does the vault on fresh devices below. Its chain starts at its own checkpoint,
+    // not at the restore's, which doesn't list it.
+    let late = l.create_vault("Late").await.unwrap();
+    let mut late_item = None;
+    for i in 0..60 {
+        late_item = Some(add_login(&mut l, late, &format!("Late {i}"), "pw-late").await);
+    }
+    l.sync().await.unwrap();
+    l.refresh_checkpoints().await.unwrap();
+    let t = app().now();
+    let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, t));
+    assert!(pruned.manifests > 0, "{pruned:?}");
+    assert_rescue(&app(), &l, MP2, &kit);
+    // A fresh device enrolled now meets the restore and the pruned chain in its first sync.
+    let fresh = setup(&shared, PHONE, Platform::Ios, "New phone");
+    let pre = fresh.prelogin("owner").await.unwrap();
+    let (ak, kek) = derive(&pre.params, MP2);
+    let e = fresh
+        .enrol_begin("owner", &pre.params, ak, kek)
+        .await
+        .unwrap();
+    let cred = keys[1].assert(
+        &e.ceremony.options,
+        &Knobs::for_platform(server_platform(Platform::Ios)),
+    );
+    let mut n = fresh.enrol_finish(e, &cred).await.unwrap();
+    n.sync().await.unwrap();
+    assert_eq!(title(&n, late, late_item.unwrap()), "Late 59");
+    drop(n);
+
     // 12. Recovery with the 24 h cool-down on a new laptop: the account id from the account name,
     //     start, a claim too early is refused, the claim after `not_before`, a new MP and kit;
     //     every other device is revoked and the keys are gone.
@@ -900,6 +936,7 @@ async fn whole_lifecycle_through_the_core_client() {
         .unwrap();
     r.sync().await.unwrap();
     assert_eq!(title(&r, v, mail), "Mail (laptop)");
+    assert_eq!(title(&r, late, late_item.unwrap()), "Late 59");
     assert_eq!(
         r.account_state(),
         Some(pvault_core::client::AccountState::NeedsSecurityKeys)
@@ -1067,16 +1104,23 @@ async fn whole_lifecycle_through_the_core_client() {
     assert!(s.out.contains("Mail (laptop)") && s.out.contains("A newer copy may exist"));
     // Stdout may be a file: no value ever goes there.
     assert!(!s.out.contains("pw-mail-2") && !s.out.contains("pw-\\x1b"));
-    // With the kit: a question instead of the master password; "no" is no.
+    // With the kit: the kit or the master password again; three wrong answers are a no.
     let s = rescue_session(
         &app(),
         true,
-        &[typed.expose_secret()],
-        &["ls zz", "copy 1", "", "copy 1", "y"],
+        &[
+            typed.expose_secret(),
+            "a",
+            "b",
+            "c",
+            typed.expose_secret(),
+            MP3,
+        ],
+        &["ls zz", "copy 1", "copy 1", "copy 1"],
     )
     .await;
     s.result.unwrap();
-    assert_eq!(s.copied.len(), 1);
+    assert_eq!(s.copied.len(), 2);
     assert!(!s.ui.cleared.load(Ordering::SeqCst));
     let s = rescue_session(&app(), false, &["a", "b", "c", MP3], &[]).await;
     assert_eq!(s.result.unwrap_err().exit_code(), 7);
@@ -1243,6 +1287,7 @@ async fn sync_reanchors_after_the_retention_window() {
     let now = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, now));
     assert!(pruned.manifests > 0, "{pruned:?}");
+    assert_rescue(&app(), &l, MP1, &kit);
 
     // 181 days on, the old device signs in again and syncs.
     app().clock.advance(181 * 24 * 3600 * 1000);

@@ -1,14 +1,18 @@
 //! The rows of one account, from the server's database (data-model §5.2). Read-only, from memory.
 
+use std::io::Read as _;
+
 use pvault_core::client::{Record, RescueSnapshot, RescueVault};
 use pvault_core::encoding::{AccountId, ItemId, VaultId};
 use pvault_core::kdf::normalize_username;
 use rusqlite::config::DbConfig;
+use rusqlite::limits::Limit;
 use rusqlite::{Connection, Row, params};
 
 use crate::{Backup, RescueError, Result};
 
-/// The tables read. Each must be a table: a view could run anything when it is read.
+/// The tables read. Each must be an ordinary table with stored columns: a view, a virtual table or a
+/// generated column runs something when it is read.
 const TABLES: [&str; 6] = [
     "accounts",
     "account_manifests",
@@ -18,30 +22,40 @@ const TABLES: [&str; 6] = [
     "items",
 ];
 
+/// The longest value or row read: far above an item or manifest.
+const MAX_VALUE_BYTES: i32 = 64 << 20;
+
 /// Offsets of the file format's write and read version: 2 = WAL, which SQLite refuses for a database
 /// in memory; 1 is the same content with a rollback journal (sqlite3_deserialize's documentation).
 const JOURNAL_VERSION: [usize; 2] = [18, 19];
 
 impl Backup {
     fn open(&self) -> Result<Connection> {
-        let mut db = self.db.clone();
+        let (start, rest) = self
+            .db
+            .split_first_chunk::<20>()
+            .ok_or(RescueError::NotABackup("pvault.db is too short"))?;
+        let mut start = *start;
         for at in JOURNAL_VERSION {
-            if let Some(b) = db.get_mut(at) {
-                *b = 1;
-            }
+            start[at] = 1;
         }
         let mut c = Connection::open_in_memory()?;
         c.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
         c.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
-        c.deserialize_read_exact("main", db.as_slice(), db.len(), true)?;
+        c.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)?;
+        let db = start.as_slice().chain(rest);
+        c.deserialize_read_exact("main", db, self.db.len(), true)?;
         for t in TABLES {
             let n: i64 = c.query_row(
-                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1 AND rootpage > 0
+                   AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo(?1) WHERE hidden <> 0)",
                 [t],
                 |r| r.get(0),
             )?;
             if n != 1 {
-                return Err(RescueError::NotABackup("a table is missing"));
+                return Err(RescueError::NotABackup(
+                    "a table is missing or not an ordinary one",
+                ));
             }
         }
         Ok(c)
@@ -105,6 +119,10 @@ impl Backup {
                 })
             })?
             .collect::<Result2<_>>()?;
+        // Sorted by id. Each vault's items are read once per row here, so a repeated row is refused.
+        if s.vaults.windows(2).any(|w| w[0].id == w[1].id) {
+            return Err(RescueError::NotABackup("a vault is listed twice"));
+        }
         for v in &mut s.vaults {
             let vid = *v.id.as_bytes();
             v.manifests = blobs(

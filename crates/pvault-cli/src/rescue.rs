@@ -23,6 +23,7 @@ use crate::{Deps, Ui};
 
 /// The session ends after this long at a prompt without input.
 const IDLE: Duration = Duration::from_secs(5 * 60);
+const IDLE_NOTICE: &str = "Nothing typed for 5 minutes.";
 /// Tries for the master password: at the start, and per use of a sensitive item (crypto §10).
 const TRIES: u32 = 3;
 
@@ -42,6 +43,12 @@ pub(crate) fn run(args: RescueArgs, deps: Deps) -> Result<(), CliError> {
     let user = pick_account(&backup, args.user)?;
     let snapshot = backup.snapshot(&user)?;
     let made = backup.made_ms();
+    if backup.has_unmerged_changes() {
+        ui.notice(
+            "This is a database file with changes still in its -wal file, not a finished backup: the \
+             newest changes are not shown.",
+        );
+    }
     drop(backup);
     let rescue = open(&*ui, &snapshot, &user, args.kit)?;
     drop(snapshot);
@@ -51,6 +58,7 @@ pub(crate) fn run(args: RescueArgs, deps: Deps) -> Result<(), CliError> {
         kit: args.kit,
         listed: Vec::new(),
         revealed: false,
+        idle: false,
         deps,
     };
     s.intro(made)?;
@@ -97,7 +105,9 @@ fn open(
     };
     let mut tries = 0;
     loop {
-        let typed = ui.secret(&prompt)?;
+        let typed = ui
+            .secret_within(&prompt, IDLE)?
+            .ok_or(CliError::Cancelled)?;
         ui.notice("Opening and checking the copy…");
         let factor = if kit {
             RescueFactor::Kit(typed.expose_secret())
@@ -134,6 +144,8 @@ struct Session {
     listed: Vec<ItemSummary>,
     /// Something was printed on the terminal that must not stay there.
     revealed: bool,
+    /// A prompt ran into [`IDLE`]: the session is over.
+    idle: bool,
     deps: Deps,
 }
 
@@ -174,7 +186,7 @@ impl Session {
             let line = match ui.line_within("\nrescue> ", IDLE) {
                 Ok(Some(l)) => l,
                 Ok(None) => {
-                    ui.notice("No command for 5 minutes.");
+                    ui.notice(IDLE_NOTICE);
                     return Ok(());
                 }
                 // Ctrl-D.
@@ -184,6 +196,10 @@ impl Session {
             match self.command(line.trim()) {
                 Ok(Next::Go) => {}
                 Ok(Next::Quit) => return Ok(()),
+                Err(_) if self.idle => {
+                    ui.notice(IDLE_NOTICE);
+                    return Ok(());
+                }
                 Err(e @ (CliError::Io(_) | CliError::NoTty(_))) => return Err(e),
                 Err(e) => ui.notice(&e.to_string()),
             }
@@ -346,8 +362,10 @@ impl Session {
         self.check_sensitive(item)?;
         let (code, left) = self.rescue.code(item, now_ms() / 1000).map_err(refused)?;
         // A code is worthless in seconds: it doesn't make the screen clear at the end.
-        self.ui()
-            .show_sensitive(&format!("{}  ({left} s left)", code.expose_secret()))
+        self.ui().show_sensitive(&zeroize::Zeroizing::new(format!(
+            "{}  ({left} s left)",
+            code.expose_secret()
+        )))
     }
 
     fn reveal(&mut self, label: &str, value: &SecretString) -> Result<(), CliError> {
@@ -368,7 +386,10 @@ impl Session {
             zeroize::Zeroize::zeroize(&mut l);
         }
         let ui = self.ui();
-        self.revealed = true;
+        if !self.revealed {
+            clear_on_signal(ui.clone());
+            self.revealed = true;
+        }
         ui.show_sensitive(&text)?;
         if escaped {
             ui.notice(&format!(
@@ -379,31 +400,82 @@ impl Session {
         Ok(())
     }
 
-    /// D24: the master password again for each use. With the kit it may be the thing that is
-    /// lost, so a plain question replaces it.
-    fn check_sensitive(&self, item: &ItemSummary) -> Result<(), CliError> {
+    /// D24: the master password again for each use. A session opened with the kit takes the kit again
+    /// as well: the master password may be what is lost.
+    fn check_sensitive(&mut self, item: &ItemSummary) -> Result<(), CliError> {
         if !item.sensitive {
             return Ok(());
         }
         let ui = self.ui();
-        let title = clean(&item.title);
-        if self.kit {
-            let q = format!("\"{title}\" is marked sensitive. Use it? [y/N] ");
-            return match ui.line_within(&q, IDLE)? {
-                Some(a) if crate::ui::is_yes(&a) => Ok(()),
-                _ => Err(CliError::Cancelled),
-            };
-        }
+        let what = if self.kit {
+            "master password or recovery kit"
+        } else {
+            "master password"
+        };
+        let q = format!(
+            "\"{}\" is marked sensitive. Type the {what} again (no echo): ",
+            clean(&item.title)
+        );
         for _ in 0..TRIES {
-            let q = format!("\"{title}\" is marked sensitive. Master password again (no echo): ");
-            let mp = ui.secret_within(&q, IDLE)?.ok_or(CliError::Cancelled)?;
-            if self.rescue.check_master_password(&mp) {
+            let Some(typed) = ui.secret_within(&q, IDLE)? else {
+                self.idle = true;
+                return Err(CliError::Cancelled);
+            };
+            // The kit first: it costs no Argon2id run.
+            if self.kit
+                && self
+                    .rescue
+                    .check_factor(&RescueFactor::Kit(typed.expose_secret()))
+                || self
+                    .rescue
+                    .check_factor(&RescueFactor::MasterPassword(&typed))
+            {
                 return Ok(());
             }
-            ui.notice("Wrong master password.");
+            ui.notice(&format!("Wrong {what}."));
         }
-        Err(CliError::RescueFactor("master password"))
+        Err(CliError::RescueFactor(what))
     }
+}
+
+/// From the first revealed value on, Ctrl-C, a terminate signal or a closed terminal clears the screen
+/// before the process ends. (At a hidden prompt Ctrl-C isn't a signal; it cancels that prompt.)
+fn clear_on_signal(ui: Arc<dyn Ui>) {
+    let (ready, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        let got = rt.block_on(async {
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{SignalKind, signal};
+                let mut int = signal(SignalKind::interrupt()).ok()?;
+                let mut term = signal(SignalKind::terminate()).ok()?;
+                let mut hup = signal(SignalKind::hangup()).ok()?;
+                let _ = ready.send(());
+                tokio::select! {
+                    r = int.recv() => r,
+                    r = term.recv() => r,
+                    r = hup.recv() => r,
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = ready.send(());
+                tokio::signal::ctrl_c().await.ok()
+            }
+        });
+        if got.is_some() {
+            ui.clear_screen();
+            std::process::exit(crate::error::code::CANCELLED.into());
+        }
+    });
+    // Until the handlers are in place nothing is shown; without them the thread is gone already.
+    let _ = wait.recv();
 }
 
 /// The reader's own refusals, without the daemon hints of [`CliError::Daemon`].

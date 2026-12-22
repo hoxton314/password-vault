@@ -307,7 +307,12 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
                 (Mode::Delta, Some(p)) => (p.seq, if cached { p.seq } else { 0 }),
                 (Mode::Delta, None) => (anchors.get(&id).copied().unwrap_or(0), 0),
                 (Mode::Full, _) => (0, 0),
-                (Mode::AfterRestore(cps), _) => (cps.get(&id).copied().unwrap_or(0), 0),
+                // A vault made after the restore isn't in it: it starts where any vault without an
+                // HWM does, at its newest checkpoint (retention may have pruned below that).
+                (Mode::AfterRestore(cps), _) => {
+                    let at = cps.get(&id).or_else(|| anchors.get(&id));
+                    (at.copied().unwrap_or(0), 0)
+                }
             };
             // A delta cursor the server can't serve (410) means a full fetch; verification decides.
             // api.md §5.2 step 4: a commit landing between the reads moves the head; read the

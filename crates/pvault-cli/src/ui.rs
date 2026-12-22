@@ -121,6 +121,8 @@ impl Ui for TerminalUi {
         let mut src = Timed::new(&tty, limit);
         let result = read_line(&mut src);
         if src.expired {
+            // A half-typed command must not become input of the next program.
+            let _ = termios::tcflush(&tty, termios::QueueSelector::IFlush);
             let _ = tty.write_all(b"\n");
             return Ok(None);
         }

@@ -25,6 +25,7 @@ const AGE_ARMOR: &[u8] = b"-----BEGIN AGE ENCRYPTED FILE-----";
 pub struct Backup {
     pub(crate) db: Vec<u8>,
     made_ms: Option<i64>,
+    unmerged: bool,
 }
 
 impl std::fmt::Debug for Backup {
@@ -48,15 +49,19 @@ impl Backup {
             let info = File::open(path.join(INFO_NAME))
                 .ok()
                 .and_then(|f| read_capped(f, MAX_INFO_BYTES).ok());
-            return Self::from_db(db, info.as_deref().and_then(made_from_info));
+            let mut b = Self::from_db(db, info.as_deref().and_then(made_from_info))?;
+            b.unmerged = has_wal(&path.join(DB_NAME));
+            return Ok(b);
         }
-        let mut file = File::open(path)
-            .map_err(|e| RescueError::Io(format!("{}: {e}", path.display())))?;
+        let mut file =
+            File::open(path).map_err(|e| RescueError::Io(format!("{}: {e}", path.display())))?;
         let mut head = Vec::new();
         file.by_ref().take(64).read_to_end(&mut head)?;
         if head.starts_with(SQLITE_MAGIC) {
             let made = file.metadata().ok().and_then(|m| mtime_ms(&m));
-            return Self::from_db(read_capped(File::open(path)?, MAX_DB_BYTES)?, made);
+            let mut b = Self::from_db(read_capped(File::open(path)?, MAX_DB_BYTES)?, made)?;
+            b.unmerged = has_wal(path);
+            return Ok(b);
         }
         if head.starts_with(ZSTD_MAGIC) {
             return Self::from_archive(BufReader::new(File::open(path)?));
@@ -74,11 +79,21 @@ impl Backup {
         self.made_ms
     }
 
+    /// The database has a write-ahead log next to it (a file taken from a server that stopped, not a
+    /// backup): the newest changes are in that log and aren't read.
+    pub fn has_unmerged_changes(&self) -> bool {
+        self.unmerged
+    }
+
     fn from_db(db: Vec<u8>, made_ms: Option<i64>) -> Result<Self> {
         if !db.starts_with(SQLITE_MAGIC) {
             return Err(RescueError::NotABackup("pvault.db is not a database"));
         }
-        Ok(Self { db, made_ms })
+        Ok(Self {
+            db,
+            made_ms,
+            unmerged: false,
+        })
     }
 
     /// Runs `age -d`. The program, not a library: it finds the plugins (`age-plugin-yubikey`) and asks
@@ -125,7 +140,9 @@ impl Backup {
             .map_err(|_| RescueError::NotABackup("the archive can't be decompressed"))?;
         let mut tar = tar::Archive::new(zst);
         let mut made = None;
-        for entry in tar.entries()? {
+        // Raw: `tar` would read long-name and PAX records whole, whatever size they claim. The two names
+        // read here never need them.
+        for entry in tar.entries()?.raw(true) {
             let mut entry = entry?;
             if !entry.header().entry_type().is_file() {
                 continue;
@@ -144,7 +161,9 @@ impl Backup {
                 if u64::try_from(db.len()).ok() != Some(size) {
                     return Err(RescueError::NotABackup("the archive ends inside pvault.db"));
                 }
-                let fallback = mtime.and_then(|s| i64::try_from(s).ok()?.checked_mul(1000));
+                let fallback = mtime
+                    .and_then(|s| i64::try_from(s).ok()?.checked_mul(1000))
+                    .filter(|ts| *ts < 253_402_300_800_000);
                 return Self::from_db(db, made.or(fallback));
             }
         }
@@ -153,7 +172,8 @@ impl Backup {
 }
 
 /// `age` where a package manager installs it, before `$PATH`; elsewhere (Windows, Homebrew) `$PATH`.
-/// It only ever sees what the archive holds, which is ciphertext, and the identity file.
+/// The program is trusted with the identity file, which may be the key of every backup, and with the
+/// archive's content.
 fn age_program() -> std::path::PathBuf {
     ["/usr/bin/age", "/usr/local/bin/age"]
         .iter()
@@ -184,11 +204,20 @@ fn read_capped(src: impl Read, max: u64) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// `backup_ts`, if it is a time in the years 1970 to 9999 (it isn't signed).
 fn made_from_info(json: &[u8]) -> Option<i64> {
     serde_json::from_slice::<serde_json::Value>(json)
         .ok()?
         .get("backup_ts")?
         .as_i64()
+        .filter(|ts| (0..253_402_300_800_000).contains(ts))
+}
+
+/// A non-empty `<path>-wal`.
+fn has_wal(path: &Path) -> bool {
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    std::fs::metadata(wal).is_ok_and(|m| m.len() > 0)
 }
 
 fn mtime_ms(m: &std::fs::Metadata) -> Option<i64> {

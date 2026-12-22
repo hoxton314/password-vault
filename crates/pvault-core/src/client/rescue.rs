@@ -20,10 +20,7 @@ use super::wire::AccountState;
 use crate::encoding::{AccountId, ItemId, VaultId};
 use crate::kdf::{KdfParams, RecoveryKey, check_prelogin, derive_auth_key_and_kek};
 use crate::keys::{BundleKekAd, BundleRecoveryAd, UserKeyBundle};
-use crate::manifest::{
-    AccountManifest, AccountManifestKind, HeadKeys, VaultManifest, VerifierState,
-    verify_account_chain, verify_sync,
-};
+use crate::manifest::{HeadKeys, VaultManifest, VerifierState, verify_account_chain, verify_sync};
 use crate::model::{Details, Overview, OverviewBody, canonical_vault_settings};
 use crate::secret::SecretString;
 
@@ -203,36 +200,22 @@ impl RescueSnapshot {
         })
     }
 
-    /// Where each vault's chain starts for a device that has seen nothing: after the checkpoint of
-    /// the newest restore (crypto §5.5), else after the newest checkpoint of the verified account
-    /// chain (§5.6), as the client's own sync does. Vaults without one start at seq 1.
+    /// Where each vault's chain starts for a device that has seen nothing, from the verified account
+    /// chain: the checkpoint of the newest restore for the vaults it lists (crypto §5.5; the chain
+    /// check makes it their HWM), else the vault's newest checkpoint (§5.6). Vaults without either
+    /// start at seq 1.
     fn anchors(&self, state: &VerifierState) -> Result<BTreeMap<VaultId, u64>> {
         let refs: Vec<&[u8]> = self.manifests.iter().map(Vec::as_slice).collect();
         let head = *refs
             .last()
             .ok_or(Error::Protocol("account without manifests"))?;
         let verified = verify_account_chain(state, &refs, head)?;
-        let mut restore = None;
-        for m in &refs {
-            let m = AccountManifest::decode(m)?;
-            if m.body().kind == AccountManifestKind::Restore {
-                restore = Some(m);
-            }
-        }
-        Ok(match restore {
-            Some(r) => r
-                .body()
-                .vaults
-                .iter()
-                .filter_map(|v| v.checkpoint.map(|c| (v.vault_id, c.seq)))
-                .collect(),
-            None => verified
-                .state
-                .vaults
-                .iter()
-                .filter_map(|(id, v)| v.checkpoint.map(|c| (*id, c.seq)))
-                .collect(),
-        })
+        Ok(verified
+            .state
+            .vaults
+            .iter()
+            .filter_map(|(id, v)| v.hwm.or(v.checkpoint).map(|c| (*id, c.seq)))
+            .collect())
     }
 }
 

@@ -19,6 +19,8 @@ mod archive;
 mod database;
 mod view;
 
+use pvault_native::ipc::text::clean;
+
 pub use archive::{Backup, MAX_DB_BYTES};
 pub use view::Rescue;
 
@@ -57,14 +59,16 @@ pub enum RescueError {
 /// A result with a [`RescueError`].
 pub type Result<T> = std::result::Result<T, RescueError>;
 
+// The messages of `tar` and SQLite can quote names from the copy, which may hold escape sequences: they
+// are cleaned here, before anything can print them.
 impl From<std::io::Error> for RescueError {
     fn from(e: std::io::Error) -> Self {
-        Self::Io(e.to_string())
+        Self::Io(clean(&e.to_string()))
     }
 }
 
 impl From<rusqlite::Error> for RescueError {
     fn from(e: rusqlite::Error) -> Self {
-        Self::Database(e.to_string())
+        Self::Database(clean(&e.to_string()))
     }
 }

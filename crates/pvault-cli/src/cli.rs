@@ -261,7 +261,7 @@ pub enum Command {
 /// `rescue` (D119, docs/spec/rescue.md).
 #[derive(Debug, Args)]
 pub struct RescueArgs {
-    /// The copy: pvault-<stamp>.tar.zst.age, the same decrypted, a snapshot directory, or pvault.db.
+    /// The copy: an archive (.tar.zst.age), the same decrypted, a snapshot directory, or pvault.db.
     pub path: PathBuf,
     /// The age identity file that opens an encrypted copy.
     #[arg(long, short = 'i', value_name = "FILE")]

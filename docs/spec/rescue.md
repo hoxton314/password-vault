@@ -37,7 +37,9 @@ directory, or `pvault.db`.
    The database is capped at 1 GiB, `backup.json` at 64 KiB. An archive that ends inside the database is
    refused.
 3. **Database**: opened by SQLite from memory, read-only, with the defensive flag on and the schema
-   untrusted. Each table that is read must be a table, not a view.
+   untrusted. Each table that is read must be an ordinary table with stored columns: no view, virtual table or
+   generated column. A `pvault.db` with a `-wal` file next to it (taken from a server that stopped, not a
+   backup) opens with a warning: the changes in that file are not read.
 
 **Nothing in a copy is trusted.** `age` encrypts to a public recipient, so it says nothing about who made the
 archive.
@@ -65,10 +67,11 @@ be asked for from a script.
 - The `MP` or kit is typed without echo, three tries.
 - `copy` uses the clipboard rules of `pvault copy` (marked sensitive, cleared after 30 s).
 - `reveal` and `code` write to the controlling terminal, never to stdout; control, bidi and format characters
-  are escaped. If something was revealed, the screen and its scrollback are cleared at the end.
+  are escaped. If `reveal` was used, the screen and its scrollback are cleared at the end, also on Ctrl-C, a
+  terminate signal or a closed terminal.
 - **Sensitive items (D24)** ask for the `MP` again on every use, three tries, as crypto §10. In a session opened
-  with the kit the `MP` may be what is lost, so a yes/no question replaces it.
-- The session ends after five minutes at a prompt without input (Unix; on Windows it doesn't end by itself).
+  with the kit the `MP` may be what is lost, so the kit typed again counts too.
+- The session ends after five minutes without input at any prompt (Unix; on Windows it doesn't end by itself).
 - No core dumps, and on Linux the process is not dumpable (no ptrace by other programs of the user).
 
 ## 6. Risks accepted

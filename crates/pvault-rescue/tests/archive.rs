@@ -81,10 +81,15 @@ fn every_plain_form_opens() {
         write(d, "backup.json", &info());
         let b = Backup::read(d, None).unwrap();
         assert_eq!(b.made_ms(), Some(TS));
-        assert!(matches!(
-            Backup::read(d, None).unwrap().snapshot("nobody"),
-            Err(RescueError::Database(_) | RescueError::NoAccount(_))
-        ));
+        assert!(!b.has_unmerged_changes());
+        write(d, "pvault.db-wal", b"x");
+        assert!(Backup::read(d, None).unwrap().has_unmerged_changes());
+        let p = d.join("pvault.db");
+        assert!(Backup::read(&p, None).unwrap().has_unmerged_changes());
+        std::fs::remove_file(d.join("pvault.db-wal")).unwrap();
+        // Not a time: ignored, not shown and no overflow.
+        write(d, "backup.json", br#"{"backup_ts":9223372036854775807}"#);
+        assert_eq!(Backup::read(d, None).unwrap().made_ms(), None);
     }
 }
 
@@ -128,23 +133,62 @@ fn damaged_and_hostile_copies_are_refused() {
         Err(RescueError::TooLarge)
     ));
 
-    // A view in place of a table.
-    let p = d.join("view.db");
+    // A long-name record that claims gigabytes isn't read.
+    let mut long = tar(&[("././@LongLink", &[b'a'; 600]), ("pvault.db", &db)]);
+    long[156] = b'L';
+    let sum: u32 = long[..512]
+        .iter()
+        .enumerate()
+        .map(|(i, b)| u32::from(if (148..156).contains(&i) { b' ' } else { *b }))
+        .sum();
+    long[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let long = write(d, "long.tar.zst", &zstd(&long));
+    assert!(Backup::read(&long, None).is_ok());
+
+    // Something that runs when it is read, in place of a table.
+    for accounts in [
+        "CREATE VIEW accounts AS SELECT 'owner' AS username;",
+        "CREATE VIRTUAL TABLE accounts USING fts5(username);",
+        "CREATE TABLE accounts (n INTEGER, username TEXT AS (hex(zeroblob(n))));",
+    ] {
+        let p = d.join("odd.db");
+        let c = rusqlite::Connection::open(&p).unwrap();
+        c.execute_batch(accounts).unwrap();
+        c.execute_batch(
+            "CREATE TABLE account_manifests (seq INTEGER);
+             CREATE TABLE vaults (vault_id BLOB);
+             CREATE TABLE vault_grants (vault_id BLOB);
+             CREATE TABLE vault_manifests (seq INTEGER);
+             CREATE TABLE items (item_id BLOB);",
+        )
+        .unwrap();
+        drop(c);
+        assert!(
+            matches!(
+                Backup::read(&p, None).unwrap().accounts(),
+                Err(RescueError::NotABackup(
+                    "a table is missing or not an ordinary one"
+                ))
+            ),
+            "{accounts}"
+        );
+        std::fs::remove_file(&p).unwrap();
+    }
+    // A name with an escape sequence, in a schema SQLite rejects: the message is safe to print.
+    let p = d.join("esc.db");
     let c = rusqlite::Connection::open(&p).unwrap();
     c.execute_batch(
-        "CREATE VIEW accounts AS SELECT 'owner' AS username;
-         CREATE TABLE account_manifests (seq INTEGER);
-         CREATE TABLE vaults (vault_id BLOB);
-         CREATE TABLE vault_grants (vault_id BLOB);
-         CREATE TABLE vault_manifests (seq INTEGER);
-         CREATE TABLE items (item_id BLOB);",
+        "CREATE TABLE zz (a);
+         PRAGMA writable_schema = ON;
+         UPDATE sqlite_schema SET name = char(27) || ']0;INJECT' || char(7), sql = 'CREATE TABLE (';",
     )
     .unwrap();
     drop(c);
-    assert!(matches!(
-        Backup::read(&p, None).unwrap().accounts(),
-        Err(RescueError::NotABackup(_))
-    ));
+    let e = Backup::read(&p, None).unwrap().accounts().unwrap_err();
+    let text = e.to_string();
+    assert!(text.contains("INJECT"), "{text}");
+    assert!(!text.chars().any(char::is_control), "{text:?}");
+
     // Damaged pages: an error, not a panic.
     let mut bad = db.clone();
     for b in bad.iter_mut().skip(100).take(3000) {

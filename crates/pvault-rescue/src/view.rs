@@ -9,7 +9,7 @@ use pvault_native::ipc::{ErrorCode, IpcError, ItemFilter, ItemSummary, ItemView}
 /// An opened copy.
 pub struct Rescue {
     account: RescuedAccount,
-    /// The account's key material without its data, to check the `MP` again (D24).
+    /// The account's key material without its data, to check the `MP` or kit again (D24).
     probe: RescueSnapshot,
 }
 
@@ -53,9 +53,10 @@ impl Rescue {
         &self.account
     }
 
-    /// Whether `mp` is the copy's master password (a sensitive item asks again, D24). Runs Argon2id.
-    pub fn check_master_password(&self, mp: &SecretString) -> bool {
-        self.probe.unlock(&RescueFactor::MasterPassword(mp)).is_ok()
+    /// Whether `factor` opens this copy too (a sensitive item asks again, D24). Runs Argon2id for the
+    /// `MP`.
+    pub fn check_factor(&self, factor: &RescueFactor<'_>) -> bool {
+        self.probe.unlock(factor).is_ok()
     }
 
     /// The items `filter` lets through, by title.

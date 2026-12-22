@@ -11,7 +11,7 @@ rust-version.workspace = true
 pvault-core.workspace = true
 pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
 # The backup's database, opened from memory (`serialize`: sqlite3_deserialize), never from a file.
-rusqlite = { workspace = true, features = ["serialize"] }
+rusqlite = { workspace = true, features = ["serialize", "limits"] }
 ruzstd.workspace = true
 tar.workspace = true
 serde_json.workspace = true
