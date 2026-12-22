@@ -128,6 +128,7 @@ impl App {
             Command::Approvals { action } => self.approvals(action).await,
             Command::Actions { all, action } => self.actions(all, action).await,
             Command::ApprovalPin { action } => self.approval_pin(action).await,
+            Command::Rescue(_) => Err(CliError::Usage("rescue runs without the daemon".into())),
             Command::ClearClipboard { .. } => Err(CliError::Usage(
                 "__clear-clipboard is internal and runs without the daemon".into(),
             )),
@@ -1454,7 +1455,10 @@ fn is_builtin(f: &FieldView, name: &str) -> bool {
 
 /// The field to reveal or copy: by id, label (case-insensitive) or kind; by default the password,
 /// else a note's body, else the only concealed field. Never the built-in `otp` (D112).
-fn pick_field<'a>(view: &'a ItemView, wanted: Option<&str>) -> Result<&'a FieldView, CliError> {
+pub(crate) fn pick_field<'a>(
+    view: &'a ItemView,
+    wanted: Option<&str>,
+) -> Result<&'a FieldView, CliError> {
     let fields = &view.fields;
     let found = match wanted {
         Some(w) => fields

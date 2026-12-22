@@ -15,7 +15,7 @@ Exit codes:
   4  the vault is locked (pvault unlock)
   5  no such item / field / vault / device / key, or the name matches several
   6  cancelled, denied, or a prompt timed out
-  7  wrong master password, PIN or recovery kit
+  7  wrong master password, PIN or recovery kit (rescue: or a damaged copy)
   8  the item changed on another device; nothing was saved (or keyring import left conflicts)
   9  the server can't be reached or refused
  10  not supported by this daemon yet
@@ -243,12 +243,35 @@ pub enum Command {
         #[command(subcommand)]
         action: ApprovalPinCommand,
     },
+    /// Read a server backup while the server is away (read-only; works without the daemon).
+    ///
+    /// Opens the copy with the master password it was made under, or with the recovery kit, and
+    /// starts a small prompt: list, show, copy, one-time codes. Everything stays in memory and
+    /// nothing in the vault changes. An encrypted copy (.age) also needs --identity: the file with
+    /// the offline age key, or a YubiKey's identity file.
+    Rescue(RescueArgs),
     /// Internal: clears the clipboard later (see `copy`).
     #[command(name = "__clear-clipboard", hide = true)]
     ClearClipboard {
         /// Seconds to wait.
         seconds: u32,
     },
+}
+
+/// `rescue` (D119, docs/spec/rescue.md).
+#[derive(Debug, Args)]
+pub struct RescueArgs {
+    /// The copy: pvault-<stamp>.tar.zst.age, the same decrypted, a snapshot directory, or pvault.db.
+    pub path: PathBuf,
+    /// The age identity file that opens an encrypted copy.
+    #[arg(long, short = 'i', value_name = "FILE")]
+    pub identity: Option<PathBuf>,
+    /// Open it with the recovery kit instead of the master password.
+    #[arg(long)]
+    pub kit: bool,
+    /// The account, if the copy has several.
+    #[arg(long, value_name = "NAME")]
+    pub user: Option<String>,
 }
 
 /// `rotate` (crypto §9, api.md §4.15).
@@ -1125,6 +1148,13 @@ mod tests {
             parse(&["__clear-clipboard", "30"]).unwrap().command,
             Command::ClearClipboard { seconds: 30 }
         ));
+        let Command::Rescue(r) = parse(&["rescue", "copy.age", "-i", "key.txt", "--kit"])
+            .unwrap()
+            .command
+        else {
+            panic!("rescue")
+        };
+        assert!(r.kit && r.user.is_none() && r.identity.is_some());
     }
 
     #[test]

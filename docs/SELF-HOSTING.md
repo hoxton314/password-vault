@@ -501,6 +501,18 @@ makes the snapshot but **refuses** every encrypted copy (exit 3), and the health
 `age -d -i pvault-backup.key pvault-<stamp>.tar.zst.age | zstd -d | tar -x`, then
 `pvault-admin db check pvault.db`.
 
+**Reading a copy while the server is away.** On any computer with the `pvault` program and `age`, without
+the daemon or the server:
+
+```sh
+pvault rescue pvault-<stamp>.tar.zst.age --identity pvault-backup.key         # master password
+pvault rescue pvault-<stamp>.tar.zst.age --identity pvault-backup.key --kit   # recovery kit
+```
+
+It starts a small read-only prompt (`ls`, `show`, `copy`, `code`, `reveal`, `quit`), keeps everything in
+memory and changes nothing. The master password or kit is the one that was valid when the copy was made.
+Keep a recent archive on your own computer, and try this once before you need it.
+
 ## 10. Restore
 
 ```sh

@@ -59,6 +59,7 @@
 mod authenticator;
 mod client;
 mod frame;
+pub mod item_view;
 mod keyless;
 mod paste;
 pub mod prompt_ui;

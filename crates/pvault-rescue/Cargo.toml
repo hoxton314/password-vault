@@ -1,0 +1,24 @@
+[package]
+name = "pvault-rescue"
+description = "Reads a server backup without the server (D119): the archive, its database, a read-only view."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pvault-core.workspace = true
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
+# The backup's database, opened from memory (`serialize`: sqlite3_deserialize), never from a file.
+rusqlite = { workspace = true, features = ["serialize"] }
+ruzstd.workspace = true
+tar.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.cargo]
+unused_dependencies = "warn"

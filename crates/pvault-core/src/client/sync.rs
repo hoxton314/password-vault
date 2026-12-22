@@ -11,7 +11,7 @@ use super::http::Call;
 use super::state::{AccountView, HeadSummary, Record, SyncReport, VaultView};
 use super::transport::Transport;
 use super::wire::{ItemsWire, ManifestsWire, RecoveryBanner, SyncWire};
-use crate::encoding::{ItemId, VaultId, encode_b64url};
+use crate::encoding::{AccountId, ItemId, VaultId, encode_b64url};
 use crate::envelope::{Part, open_part, unwrap_item_key};
 use crate::kdf::{KdfParams, check_prelogin, confirm_after_unlock};
 use crate::keys::{BundleKekAd, GrantContext, UserKeyBundle, open_vault_key_grant};
@@ -155,6 +155,53 @@ pub(crate) fn open_details(v: &VaultView, r: &Record) -> Result<Details> {
         ItemType::from_u16(r.item_type),
         pt.expose_secret(),
     )?)
+}
+
+/// Opens each vault read, only through the verified head's entry for it, and decrypts every overview.
+pub(crate) fn open_vaults(
+    account_id: AccountId,
+    bundle: &UserKeyBundle,
+    fetched: Vec<Fetched1>,
+    out: &SyncOutcome,
+) -> Result<BTreeMap<VaultId, VaultView>> {
+    let mut vaults = BTreeMap::new();
+    for v in fetched {
+        let verified = out
+            .grant(&v.id)
+            .ok_or(Error::Protocol("vault not in head"))?;
+        let key = open_vault_key_grant(
+            &v.grant,
+            &verified,
+            bundle.user_kp(),
+            &GrantContext {
+                vault_id: v.id,
+                recipient_account_id: account_id,
+                vault_key_epoch: verified.vault_key_epoch(),
+            },
+        )?;
+        let head: VaultManifest = out
+            .vault_heads
+            .get(&v.id)
+            .cloned()
+            .ok_or(Error::Protocol("vault head missing"))?;
+        // §5.7: the vault head and the account entry name the same vault key epoch (a torn
+        // read was already read again by `sync`).
+        if head.body().vault_key_epoch != verified.vault_key_epoch() {
+            return Err(crate::manifest::ManifestError::VaultEpochMismatch.into());
+        }
+        let view = VaultView {
+            key,
+            key_epoch: verified.vault_key_epoch(),
+            role: v.role,
+            head,
+            records: v.records,
+        };
+        for r in view.records.values() {
+            open_overview(&view, r)?;
+        }
+        vaults.insert(v.id, view);
+    }
+    Ok(vaults)
 }
 
 impl<T: Transport, S: DeviceSigner> Client<T, S> {
@@ -411,43 +458,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         let kdf_changed = remembered
             .as_ref()
             .is_some_and(|r| r.params != new_remembered.params);
-        let mut vaults = BTreeMap::new();
-        for v in f.vaults {
-            let verified = out
-                .grant(&v.id)
-                .ok_or(Error::Protocol("vault not in head"))?;
-            let key = open_vault_key_grant(
-                &v.grant,
-                &verified,
-                bundle.user_kp(),
-                &GrantContext {
-                    vault_id: v.id,
-                    recipient_account_id: account_id,
-                    vault_key_epoch: verified.vault_key_epoch(),
-                },
-            )?;
-            let head: VaultManifest = out
-                .vault_heads
-                .get(&v.id)
-                .cloned()
-                .ok_or(Error::Protocol("vault head missing"))?;
-            // §5.7: the vault head and the account entry name the same vault key epoch (a torn
-            // read was already read again by `sync`).
-            if head.body().vault_key_epoch != verified.vault_key_epoch() {
-                return Err(crate::manifest::ManifestError::VaultEpochMismatch.into());
-            }
-            let view = VaultView {
-                key,
-                key_epoch: verified.vault_key_epoch(),
-                role: v.role,
-                head,
-                records: v.records,
-            };
-            for r in view.records.values() {
-                open_overview(&view, r)?;
-            }
-            vaults.insert(v.id, view);
-        }
+        let vaults = open_vaults(account_id, &bundle, f.vaults, &out)?;
         let report = SyncReport {
             account_seq: out.account_head.body().seq,
             chain_events: out.events.clone(),
