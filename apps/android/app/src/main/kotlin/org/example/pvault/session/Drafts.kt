@@ -40,7 +40,7 @@ object Drafts {
     /** Field ids that appear in a view but never in a draft (reveal-only or derived). */
     private fun draftable(id: String): Boolean =
         id != "notes" && !id.startsWith("history:") && !id.startsWith("attachment:") &&
-            id !in setOf("public_key", "fingerprint", "key_type")
+            id !in setOf("public_key", "fingerprint", "key_type", "site")
 
     /** Rows for editing an existing item: every stored field kept. */
     fun rowsFor(detail: ItemDetail): List<Row> = detail.fields.filter { draftable(it.fieldId) }.map {

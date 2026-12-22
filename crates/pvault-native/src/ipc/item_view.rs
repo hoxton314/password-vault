@@ -122,7 +122,11 @@ pub fn summary(
             OverviewBody::Card(c) if !c.last4.is_empty() => {
                 Some(format!("{} •••• {}", c.brand, c.last4).trim().to_owned())
             }
-            OverviewBody::Identity(i) => i.display_name.clone().or_else(|| i.email.clone()),
+            OverviewBody::Identity(i) => i
+                .display_name
+                .clone()
+                .or_else(|| i.email.clone())
+                .or_else(|| i.site.clone()),
             OverviewBody::SshKey(s) => Some(s.fingerprint.clone()),
             OverviewBody::FormRecipe(r) => r.site.clone(),
             _ => None,
@@ -321,6 +325,14 @@ pub fn field_views(ov: &Overview, det: &Details) -> Vec<FieldView> {
             }
         }
         (OverviewBody::Identity(io), DetailsBody::Identity(id)) => {
+            if let Some(s) = &io.site {
+                out.push(shown(
+                    kinds::RECIPE_SITE,
+                    "Works on",
+                    "text",
+                    Some(s.clone()),
+                ));
+            }
             if let Some(n) = &io.display_name {
                 out.push(shown(
                     kinds::ID_DISPLAY_NAME,
@@ -613,6 +625,7 @@ pub fn reveal_field(ov: &Overview, det: &Details, field: &str) -> Result<SecretS
             let a = id.address.as_ref();
             match field {
                 kinds::ID_DISPLAY_NAME => pl(&io.display_name),
+                kinds::RECIPE_SITE => pl(&io.site),
                 kinds::ID_HONORIFIC => cl(&id.honorific),
                 kinds::ID_GIVEN_NAME => cl(&id.given_name),
                 kinds::ID_MIDDLE_NAME => cl(&id.middle_name),

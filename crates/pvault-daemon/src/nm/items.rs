@@ -70,6 +70,9 @@ pub(crate) const PAIRED: &[&str] = &[
     "recipe_values",
     "recipe_links",
     "save_recipe",
+    // D122 form fill templates: identities and saved forms as one list (`super::template`).
+    "templates",
+    "template_values",
     // F4 cards (`super::card`; the two writes are dispatched in `super` for the rate limit).
     "cards",
     "card_values",
@@ -341,6 +344,8 @@ pub(crate) async fn handle<T: DaemonTransport>(
         "recipes" => super::recipe::recipes(vault, m).await,
         "recipe_values" => super::recipe::recipe_values(d, vault, paired, m).await,
         "recipe_links" => super::recipe::recipe_links(vault, m).await,
+        "templates" => super::template::templates(vault, m).await,
+        "template_values" => super::template::template_values(d, vault, paired, m).await,
         "cards" => super::card::cards(vault, m).await,
         "card_values" => super::card::card_values(d, vault, paired, m).await,
         "card_save_offer" => super::card::card_save_offer_nm(vault, m).await,

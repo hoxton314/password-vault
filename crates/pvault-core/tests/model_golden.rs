@@ -437,6 +437,7 @@ fn typed_other_types() {
             OverviewBody::Identity(IdentityOverview {
                 display_name: Some("Synthetic Person".into()),
                 email: Some("person@example.test".into()),
+                site: None,
             }),
         ),
     );

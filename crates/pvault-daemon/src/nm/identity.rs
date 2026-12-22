@@ -126,9 +126,10 @@ fn plain(id: &Value, result: Value) -> Out {
 /// `identities {url, top_url}` → the identity rows (no secret values).
 pub(super) async fn identities<T: DaemonTransport>(vault: &Vault<T>, m: &In) -> Result<Out, NmErr> {
     https(m)?;
+    let url = m.need(&m.url, "url")?;
     let c = vault.client().await;
     live(vault)?;
-    let rows = c.identity_rows().map_err(|e| client_err(&e))?;
+    let rows = c.identity_rows(url).map_err(|e| client_err(&e))?;
     Ok(plain(
         &m.id,
         serde_json::to_value(rows).unwrap_or(Value::Null),
@@ -143,18 +144,20 @@ pub(super) async fn identity_values<T: DaemonTransport>(
     m: &In,
 ) -> Result<Out, NmErr> {
     https(m)?;
+    let url = m.need(&m.url, "url")?;
     let (v, i) = ids(m)?;
     let sensitive = {
         let c = vault.client().await;
         live(vault)?;
-        c.identity_sensitive(&v, &i).map_err(|e| client_err(&e))?
+        c.identity_sensitive(&v, &i, url)
+            .map_err(|e| client_err(&e))?
     };
     if sensitive {
         confirm_mp(d, vault, paired, "fill an identity").await?;
     }
     let c = vault.client().await;
     live(vault)?;
-    let values = c.identity_values(&v, &i).map_err(|e| client_err(&e))?;
+    let values = c.identity_values(&v, &i, url).map_err(|e| client_err(&e))?;
     let len = serde_json::to_vec(&values).map_or(0, |b| zeroize::Zeroizing::new(b).len());
     Ok(secret_out(&m.id, &values, len))
 }
@@ -167,13 +170,15 @@ pub(super) async fn identity_id_value<T: DaemonTransport>(
     m: &In,
 ) -> Result<Out, NmErr> {
     https(m)?;
+    let url = m.need(&m.url, "url")?;
     let (v, i) = ids(m)?;
     let which = IdNumber::parse(m.need(&m.field, "field")?)
         .ok_or_else(|| NmErr::new("bad_field", "not an ID number field"))?;
     let sensitive = {
         let c = vault.client().await;
         live(vault)?;
-        c.identity_sensitive(&v, &i).map_err(|e| client_err(&e))?
+        c.identity_sensitive(&v, &i, url)
+            .map_err(|e| client_err(&e))?
     };
     if sensitive {
         confirm_mp(d, vault, paired, "fill an ID number").await?;
@@ -183,7 +188,7 @@ pub(super) async fn identity_id_value<T: DaemonTransport>(
     let c = vault.client().await;
     live(vault)?;
     let value = c
-        .identity_id_value(&v, &i, which)
+        .identity_id_value(&v, &i, which, url)
         .map_err(|e| client_err(&e))?;
     #[derive(serde::Serialize)]
     struct R<'a> {
@@ -200,10 +205,11 @@ pub(super) async fn identity_save_offer<T: DaemonTransport>(
     m: &In,
 ) -> Result<Out, NmErr> {
     https(m)?;
+    let url = m.need(&m.url, "url")?;
     let cap = captured(m)?;
     let c = vault.client().await;
     live(vault)?;
-    let cands = c.identity_candidates().map_err(|e| client_err(&e))?;
+    let cands = c.identity_candidates(url).map_err(|e| client_err(&e))?;
     let mut offer = save_offer(&cap, &cands);
     if let Some(u) = &mut offer.update
         && u.sensitive
@@ -259,12 +265,14 @@ pub(super) async fn update_identity<T: DaemonTransport>(
     limiter: &std::sync::Mutex<CorrectionRateLimiter>,
 ) -> Result<Out, NmErr> {
     https(m)?;
+    let url = m.need(&m.url, "url")?;
     let (v, i) = ids(m)?;
     let cap = captured(m)?;
     let sensitive = {
         let c = vault.client().await;
         live(vault)?;
-        c.identity_sensitive(&v, &i).map_err(|e| client_err(&e))?
+        c.identity_sensitive(&v, &i, url)
+            .map_err(|e| client_err(&e))?
     };
     if sensitive {
         confirm_mp(d, vault, paired, "update an identity").await?;

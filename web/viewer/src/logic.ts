@@ -513,10 +513,10 @@ export const TYPE_LABELS: Readonly<Record<ItemType, string>> = {
   login: "Login",
   secure_note: "Secure note",
   card: "Card",
-  identity: "Identity",
+  identity: "Form fill",
   ssh_key: "SSH key",
   keyring_secret: "Keyring secret",
-  form_recipe: "Form recipe",
+  form_recipe: "Form fill",
   unknown: "Item",
 };
 

@@ -134,7 +134,7 @@ pub const NEW_MENU: [(Option<&str>, Icon, &str); 6] = [
     (Some(edit::CREATABLE[0]), Icon::Login, "L"),
     (Some(edit::CREATABLE[1]), Icon::Note, "N"),
     (Some(edit::CREATABLE[2]), Icon::Card, "C"),
-    (Some(edit::CREATABLE[3]), Icon::Identity, "I"),
+    (Some(edit::CREATABLE[3]), Icon::Fill, "F"),
     (Some(edit::CREATABLE[4]), Icon::SshKey, "S"),
     (None, Icon::Import, ""),
 ];
@@ -1006,7 +1006,7 @@ fn new_menu<'a>(sel: usize) -> Element<'a, Msg> {
                 Some(k) => list::type_label(k),
                 None => "Import from another app…",
             },
-            // Import has no letter (I is Identity); it shows its own chord.
+            // Import has no letter; it shows its own chord.
             key: Some(if letter.is_empty() {
                 IMPORT_KEY
             } else {
@@ -2120,12 +2120,14 @@ mod tests {
         update(&mut s, Msg::Detail(detail::Msg::AskDeleteForever), &ctx);
         assert!(on_key(&mut s, &i, Modifiers::CTRL, false, &ctx).is_none());
         assert!(matches!(s.panel, Panel::Detail));
-        // Plain I in the open New… menu is still Identity, not import.
+        // Plain letters pick in the open New… menu: I is nothing there (not import), F is Form fill.
         let mut s = loaded(&ctx);
         update(&mut s, Msg::ToggleNewMenu, &ctx);
         assert!(s.new_menu_open);
         let _ = key(&mut s, i.clone(), Modifiers::empty(), &ctx);
-        assert!(matches!(s.panel, Panel::Edit(_)));
+        assert!(!matches!(s.panel, Panel::Edit(_) | Panel::Import(_)));
+        let _ = key(&mut s, Key::Character("f".into()), Modifiers::empty(), &ctx);
+        assert!(matches!(&s.panel, Panel::Edit(e) if e.kind == kinds::IDENTITY));
     }
 
     #[test]

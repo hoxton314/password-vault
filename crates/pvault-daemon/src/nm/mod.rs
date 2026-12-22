@@ -115,6 +115,7 @@ mod private;
 mod recipe;
 mod rotation;
 pub mod store;
+mod template;
 use pvault_core::matcher::view;
 
 use std::collections::HashMap;

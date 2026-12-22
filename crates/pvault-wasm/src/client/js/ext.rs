@@ -695,9 +695,10 @@ impl VaultSession {
     #[wasm_bindgen(js_name = identitySaveOffer)]
     pub fn identity_save_offer(
         &self,
+        url: String,
         #[wasm_bindgen(js_name = capturedJson)] captured_json: String,
     ) -> Result<String, JsError> {
-        self.read(|s| s.identity_save_offer(&captured_json))
+        self.read(|s| s.identity_save_offer(&url, &captured_json))
     }
 
     /// "Save address": a new identity from the capture, in `vaultId` or, when it is `null`, the only

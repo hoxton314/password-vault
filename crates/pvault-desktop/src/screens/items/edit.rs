@@ -13,10 +13,12 @@ use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, pick_list, row, text_editor, text_input};
 use iced::{Alignment, Element, Length, Padding, Task};
+use pvault_core::formfill::template::{own_field_fills, parse_site};
 use pvault_core::matcher::{
     Lint, Matcher, MatcherConfig, Outcome as MatchOutcome, UrlEntry, WebMode, lint_regex,
     normalise, registrable_domain, validate_entry,
 };
+use pvault_core::model::FieldKind;
 use pvault_native::ipc::{
     AttachmentView, ErrorCode, FieldDraft, ItemDraft, ItemView, Reply, Request, SecretField,
     UrlEntryView, kinds,
@@ -27,7 +29,7 @@ use pvault_ui::{ButtonKind as UiKind, Field};
 use zeroize::Zeroizing;
 
 use super::generator;
-use super::list::type_label;
+use super::list::{type_icon, type_label};
 use super::mode_label;
 use crate::ipc::{Effect, Outcome};
 use crate::secret_input::SecretInput;
@@ -246,7 +248,7 @@ pub fn template(kind: &str) -> Vec<(&'static str, &'static str, &'static str)> {
             ("Brand", kinds::CARD_BRAND, ""),
         ],
         kinds::IDENTITY => vec![
-            ("Title", kinds::ID_HONORIFIC, ""),
+            ("Title (Mr, Ms, Dr)", kinds::ID_HONORIFIC, ""),
             ("Given name", kinds::ID_GIVEN_NAME, ""),
             ("Middle name", kinds::ID_MIDDLE_NAME, ""),
             ("Family name", kinds::ID_FAMILY_NAME, ""),
@@ -327,6 +329,8 @@ pub struct State {
     pub attachments: Vec<AttachmentView>,
     /// The login's stored website icon (edit only): "Remove icon" removes it at once.
     pub icon: IconEdit,
+    /// Form fill (D122): the one site it works on, as typed; `None` = every site.
+    pub site: Option<String>,
 }
 
 /// The stored website icon in the editor (remove only: there is no upload).
@@ -400,6 +404,10 @@ pub enum Msg {
     KeepEditing,
     /// Cancel (the parent closes the form).
     Cancel,
+    /// Form fill: "Works on" every site (`false`) or only on one.
+    SiteOnly(bool),
+    /// That site.
+    Site(String),
     /// "Remove icon": removes the login's stored website icon at once (its own edit).
     RemoveIcon,
     /// Its answer.
@@ -555,6 +563,7 @@ impl State {
             confirm_discard: false,
             attachments: Vec::new(),
             icon: IconEdit::None,
+            site: None,
         }
     }
 
@@ -563,8 +572,13 @@ impl State {
         let it = &view.summary;
         let mut notes = Notes::Edit(text_editor::Content::new());
         let mut fields = Vec::new();
+        let mut site = None;
         for f in &view.fields {
             let role = super::detail::role(f);
+            if it.kind == kinds::IDENTITY && role == kinds::RECIPE_SITE {
+                site.clone_from(&f.value);
+                continue;
+            }
             if role == kinds::NOTES {
                 notes = match (&f.value, f.concealed) {
                     (Some(v), false) => Notes::Edit(text_editor::Content::with_text(v)),
@@ -635,6 +649,7 @@ impl State {
             } else {
                 IconEdit::None
             },
+            site,
         }
     }
 
@@ -688,6 +703,18 @@ impl State {
                 .any(|f| f.id.as_deref().is_some_and(|i| i.starts_with("row:")))
         {
             return Err("A recipe needs a row. Move it to the trash to remove it.".into());
+        }
+        if let Some(typed) = &self.site {
+            if !matches!(parse_site(typed), Ok(Some(_))) {
+                return Err(NEED_SITE.into());
+            }
+            fields.push(FieldDraft {
+                id: Some(kinds::RECIPE_SITE.into()),
+                label: String::new(),
+                kind: kinds::RECIPE_SITE.into(),
+                value: SecretField::from_str_copy(typed.trim()),
+                keep: false,
+            });
         }
         let entries: Vec<UrlEntryView> = self
             .urls
@@ -775,6 +802,8 @@ fn changes(msg: &Msg) -> bool {
         | Msg::RemoveUrl(_)
         | Msg::AlsoBareHost(_)
         | Msg::ReplaceNotes
+        | Msg::SiteOnly(_)
+        | Msg::Site(_)
         | Msg::Gen(generator::Msg::Use) => true,
         Msg::FieldEditor(_, a) | Msg::Notes(a) => a.is_edit(),
         _ => false,
@@ -964,6 +993,11 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
         }
         Msg::KeepEditing => s.confirm_discard = false,
         Msg::Cancel => {}
+        Msg::SiteOnly(true) => {
+            s.site.get_or_insert_default();
+        }
+        Msg::SiteOnly(false) => s.site = None,
+        Msg::Site(v) => s.site = Some(v),
         Msg::RemoveIcon => {
             if let (IconEdit::Stored, Some(item)) = (s.icon, s.item_id()) {
                 let item = item.to_owned();
@@ -995,6 +1029,7 @@ enum Slot {
     Title,
     CustomLabel,
     PrivateKey,
+    Site,
     Banner,
 }
 
@@ -1005,9 +1040,27 @@ fn slot(e: &str) -> Slot {
         Slot::CustomLabel
     } else if e.starts_with("Paste the private key") {
         Slot::PrivateKey
+    } else if e == NEED_SITE {
+        Slot::Site
     } else {
         Slot::Banner
     }
+}
+
+/// What a form fill tied to one site needs.
+const NEED_SITE: &str = "Type the site's address, for example shop.example.com.";
+
+/// Why an own field of a form fill never gets into a form (form-fill §16.2), if so.
+fn never_filled(f: &FieldEdit) -> Option<&'static str> {
+    let kind = FieldKind::parse(f.kind.strip_prefix("custom_")?.to_owned());
+    if f.label.trim().is_empty() || own_field_fills(&f.label, &kind) {
+        return None;
+    }
+    Some(if kind.masked_by_default() {
+        "Kept here only: hidden fields are never filled."
+    } else {
+        "Kept here only: a field named like a password, code, card or ID number is never filled."
+    })
 }
 
 /// The match rules' names on the segmented control (`L-Items`).
@@ -1022,24 +1075,12 @@ pub(super) fn rule_label(wire: &str) -> &'static str {
     }
 }
 
-fn type_icon(kind: &str) -> Icon {
-    match kind {
-        kinds::SECURE_NOTE => Icon::Note,
-        kinds::CARD => Icon::Card,
-        kinds::IDENTITY => Icon::Identity,
-        kinds::SSH_KEY => Icon::SshKey,
-        kinds::KEYRING_SECRET => Icon::Keyring,
-        kinds::FORM_RECIPE => Icon::Fill,
-        _ => Icon::Login,
-    }
-}
-
 fn fields_section_label(kind: &str) -> &'static str {
     match kind {
         kinds::LOGIN => "Sign-in",
         kinds::SECURE_NOTE => "Note",
         kinds::CARD => "Card",
-        kinds::IDENTITY => "Identity",
+        kinds::IDENTITY => "Ordinary fields",
         kinds::SSH_KEY => "Key",
         kinds::FORM_RECIPE => "Fields",
         _ => "Details",
@@ -1343,6 +1384,78 @@ fn discard_context(s: &State) -> String {
     format!("edit · {}", ui::ellipsize(&what, 40))
 }
 
+/// The custom fields of an item, and the picker that adds one of a kind.
+fn custom_fields(fields: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
+    ui::card(
+        column(fields).spacing(space::M).push(
+            pick_list(CUSTOM_KINDS, None::<CustomKind>, |k: CustomKind| {
+                Msg::AddField(k.0)
+            })
+            .placeholder("Add custom field…")
+            .text_size(size::BODY)
+            .font(pvault_ui::fonts::ui())
+            .padding(Padding::from([7.0, 10.0]))
+            .style(pvault_ui::style::pick_list),
+        ),
+    )
+}
+
+/// The own fields of a form fill (form-fill §16.2): the page's name of the field and what goes in it.
+fn own_fields<'a>(s: &'a State, invalid: Option<(Slot, &'a str)>) -> Element<'a, Msg> {
+    let mut c = column![ui::muted(
+        "For anything the fields above don't have. Name it as the page does, for example \
+         “Customer number”: the browser fills the field with that name."
+    )]
+    .spacing(space::M);
+    for (i, f) in s
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| is_custom(&f.kind))
+    {
+        c = c.push(field_view(i, f, invalid));
+        if let Some(why) = never_filled(f) {
+            c = c.push(ui::hint(why));
+        }
+    }
+    ui::card(c.push(ui::button(
+        "Add your own field",
+        UiKind::Secondary,
+        ButtonSize::Regular,
+        None,
+        Some(Msg::AddField(kinds::CUSTOM_TEXT)),
+    )))
+}
+
+/// Where a form fill works (form-fill §16.1): every site, or only one.
+fn works_on<'a>(s: &'a State, invalid: Option<(Slot, &'a str)>) -> Element<'a, Msg> {
+    let one = s.site.is_some();
+    let mut c = column![ui::segmented([
+        ("Every site", !one, Some(Msg::SiteOnly(false))),
+        ("Only one site", one, Some(Msg::SiteOnly(true))),
+    ])]
+    .spacing(space::M);
+    if let Some(site) = &s.site {
+        let error = invalid.filter(|(k, _)| *k == Slot::Site).map(|(_, e)| e);
+        c = c.push(ui::field(
+            "Site",
+            ui::mono_input(
+                "shop.example.com",
+                site,
+                if error.is_some() {
+                    Field::Error
+                } else {
+                    Field::Normal
+                },
+            )
+            .on_input(Msg::Site)
+            .on_submit(Msg::Save),
+            error,
+        ));
+    }
+    ui::card(c)
+}
+
 /// View.
 pub fn view(s: &State) -> Element<'_, Msg> {
     let tlabel = type_label(&s.kind);
@@ -1560,18 +1673,21 @@ pub fn view(s: &State) -> Element<'_, Msg> {
         ));
     }
 
-    let mut custom = column(pick(|f| is_custom(&f.kind))).spacing(space::M);
-    custom = custom.push(
-        pick_list(CUSTOM_KINDS, None::<CustomKind>, |k: CustomKind| {
-            Msg::AddField(k.0)
-        })
-        .placeholder("Add custom field…")
-        .text_size(size::BODY)
-        .font(pvault_ui::fonts::ui())
-        .padding(Padding::from([7.0, 10.0]))
-        .style(pvault_ui::style::pick_list),
-    );
-    form = form.push(blocks::section("Custom fields", None, ui::card(custom)));
+    if s.kind == kinds::IDENTITY {
+        form = form
+            .push(blocks::section(
+                "Your own fields",
+                None,
+                own_fields(s, invalid),
+            ))
+            .push(blocks::section("Works on", None, works_on(s, invalid)));
+    } else {
+        form = form.push(blocks::section(
+            "Custom fields",
+            None,
+            custom_fields(pick(|f| is_custom(&f.kind))),
+        ));
+    }
 
     form = form.push(blocks::section(
         "Notes",
@@ -1762,6 +1878,61 @@ mod tests {
         let _: Element<'_, Msg> = view(&s);
         // A new item has none.
         assert_eq!(State::new(kinds::LOGIN, "v1".into()).icon, IconEdit::None);
+    }
+
+    /// D122: a form fill has own fields and works everywhere or on one site.
+    #[test]
+    fn form_fill() {
+        let mut s = State::new(kinds::IDENTITY, "v1".into());
+        update(&mut s, Msg::Title("Work".into()));
+        update(&mut s, Msg::AddField(kinds::CUSTOM_TEXT));
+        let i = s.fields.len() - 1;
+        update(&mut s, Msg::FieldLabel(i, "Customer number".into()));
+        assert_eq!(never_filled(&s.fields[i]), None);
+        update(&mut s, Msg::FieldText(i, SecretInput::new("K-77".into())));
+        let d = s.draft().unwrap();
+        assert_eq!(d.fields.len(), 1, "every site: no site is sent");
+        assert_eq!(d.fields[0].kind, kinds::CUSTOM_TEXT);
+
+        update(&mut s, Msg::SiteOnly(true));
+        let _: Element<'_, Msg> = view(&s);
+        for bad in ["", "  ", "two words"] {
+            update(&mut s, Msg::Site(bad.into()));
+            let e = s.draft().unwrap_err();
+            assert_eq!(slot(&e), Slot::Site, "{bad:?}");
+        }
+        update(&mut s, Msg::Site(" https://shop.example.com/x ".into()));
+        let d = s.draft().unwrap();
+        assert_eq!(d.fields[1].id.as_deref(), Some("site"));
+        assert_eq!(
+            d.fields[1].value.expose_str(),
+            Some("https://shop.example.com/x")
+        );
+
+        // Names and kinds that never reach a form say so.
+        for (label, kind) in [
+            ("PIN hasło", kinds::CUSTOM_TEXT),
+            ("Note", kinds::CUSTOM_HIDDEN),
+        ] {
+            assert!(never_filled(&field(label, kind, "x")).is_some(), "{label}");
+        }
+
+        // An edit shows the stored site and can clear it.
+        let v = ItemView {
+            summary: item("i1", "v1", kinds::IDENTITY, "Work"),
+            fields: vec![
+                fv("site", "Works on", "text", false, Some("shop.test")),
+                fv("cf:a", "Customer number", "text", true, None),
+            ],
+            attachments: vec![],
+            field_corrections: Vec::new(),
+        };
+        let mut s = State::edit(&v);
+        assert_eq!((s.site.as_deref(), s.fields.len()), (Some("shop.test"), 1));
+        assert_eq!(s.draft().unwrap().fields.len(), 2);
+        update(&mut s, Msg::SiteOnly(false));
+        assert!(s.dirty);
+        assert_eq!(s.draft().unwrap().fields.len(), 1);
     }
 
     /// F5: a recipe's site is only shown, a linked row kept or removed, a literal one concealed; the

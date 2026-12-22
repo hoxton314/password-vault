@@ -259,7 +259,7 @@ struct ItemEditorView: View {
             urls = d.summary.urlRules
             hadNotes = d.fields.contains { $0.fieldId == "notes" }
             keepNotes = hadNotes
-            fields = d.fields.filter { $0.fieldId != "notes" && !["public_key", "fingerprint", "key_type"].contains($0.fieldId) }.map { f in
+            fields = d.fields.filter { $0.fieldId != "notes" && !["public_key", "fingerprint", "key_type", "site"].contains($0.fieldId) }.map { f in
                 let custom = f.fieldId.hasPrefix("cf:")
                 // A built-in keeps its id as its kind; a custom field keeps its display kind.
                 let k = custom ? f.kind : f.fieldId

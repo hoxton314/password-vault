@@ -5,6 +5,7 @@ use ciborium::Value;
 use super::cbor::{self, Extra, Fields, MapW, RawElement, ZVal};
 use super::common::nfc;
 use super::enums::ConfirmMode;
+use super::login::MAX_CORRECTION_HOST;
 use super::{
     Ctx, DEFAULT_TRASH_RETENTION_DAYS, KEYRING_DEFAULT_CONTENT_TYPE,
     MAX_KEYRING_ATTRIBUTE_NAME_CHARS, MAX_KEYRING_ATTRIBUTE_VALUE_CHARS, MAX_KEYRING_ATTRIBUTES,
@@ -132,26 +133,42 @@ impl CardDetails {
 
 // --- identity (§2.7) -------------------------------------------------------------------------------
 
-/// `identity` overview.
+fn site_ok(site: Option<&str>) -> bool {
+    site.is_none_or(|s| !s.is_empty() && s.len() <= MAX_CORRECTION_HOST)
+}
+
+/// `identity` overview: the user's form fill template (D122).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IdentityOverview {
     /// Display name.
     pub display_name: Option<String>,
     /// Primary email.
     pub email: Option<String>,
+    /// The url-matching §4 host it fills on (D122); `None` = everywhere.
+    pub site: Option<String>,
 }
 
 impl IdentityOverview {
-    pub(crate) fn read(f: &mut Fields) -> Result<Self> {
-        Ok(Self {
+    pub(crate) fn read(f: &mut Fields, ctx: Ctx) -> Result<Self> {
+        let out = Self {
             display_name: f.opt("display_name", ZVal::text)?,
             email: f.opt("email", ZVal::text)?,
-        })
+            site: f.opt("site", ZVal::text)?,
+        };
+        if ctx.strict && !site_ok(out.site.as_deref()) {
+            return Err(invalid("site", "not a host"));
+        }
+        Ok(out)
     }
 
-    pub(crate) fn write(&self, w: &mut MapW) {
+    pub(crate) fn write(&self, w: &mut MapW) -> Result<()> {
+        if !site_ok(self.site.as_deref()) {
+            return Err(invalid("site", "not a host"));
+        }
         w.put_opt("display_name", self.display_name.as_deref().map(cbor::text));
         w.put_opt("email", self.email.as_deref().map(cbor::text));
+        w.put_opt("site", self.site.as_deref().map(cbor::text));
+        Ok(())
     }
 }
 

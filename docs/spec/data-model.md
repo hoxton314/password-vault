@@ -106,7 +106,7 @@ Rules (normative, enforced in `pvault-core`):
 | `0x0004` | `identity` | |
 | `0x0005` | `ssh_key` | Served by the Linux ssh-agent (TM-R22) |
 | `0x0006` | `keyring_secret` | One Secret Service item, served by the Linux daemon from the "Keyring" vault (D8, §2.10). Added in Phase 3 |
-| `0x0007` | `form_recipe` | Custom form recipe, tied to a host or reusable (D71, D118, §22.2) |
+| `0x0007` | `form_recipe` | A form saved from a page, tied to a host or reusable (D71, D118, D122, §22.2) |
 | `0x0100` | `folder` | Folder names are metadata, so folders are encrypted items (§4.2) |
 | `0x0101` | `vault_settings` | One per vault: vault name, trash retention, rotation-queue settings (§4.1) |
 | `0x0102` | `rotation_log` | One per agent session: the encrypted M9 audit log (rotation-agent §4.5 M9). Reserved until an agent is built (D50) |
@@ -337,7 +337,11 @@ line. Cards are filled and saved per form-fill.md §12 (F4; D69, D70): never the
 
 | Overview | Details |
 |---|---|
-| `? display_name: tstr`, `? email: tstr` | `? honorific`, `? given_name`, `? middle_name`, `? family_name`, `? birth_date: tstr` (ISO 8601), `? emails: [* tstr]`, `? phones: [* tstr]`, `? address: {line1, ? line2, city, ? region, postal_code, country (ISO 3166-1 alpha-2)}`, `? company`, `? national_id`, `? passport_no`, `? licence_no`, common details |
+| `? display_name: tstr`, `? email: tstr`, `? site: tstr` (D122: exact host, url-matching §4; absent = fills everywhere) | `? honorific`, `? given_name`, `? middle_name`, `? family_name`, `? birth_date: tstr` (ISO 8601), `? emails: [* tstr]`, `? phones: [* tstr]`, `? address: {line1, ? line2, city, ? region, postal_code, country (ISO 3166-1 alpha-2)}`, `? company`, `? national_id`, `? passport_no`, `? licence_no`, common details |
+
+An identity is the user's **form fill template** (D122, form-fill §16): its `custom_fields` (§2.3) are the
+template's own fields, matched to a page by their label. `site` is additive: a client that doesn't know it keeps it
+(§1.2) and offers the identity everywhere.
 
 ### 2.8 `ssh_key` (0x0005)
 
@@ -1787,6 +1791,9 @@ url-matching §4 normalises them, each at most once, sorted, ≤ 500 entries, �
   item and not in the browser's storage.
 
 ### 22.2 `form_recipe` (0x0007)
+
+Since D122 this is only how a form saved from a page is stored; the user sees it on the "Form fill" list with the
+identities (form-fill §16).
 
 | Overview | Details |
 |---|---|

@@ -44,16 +44,25 @@ impl View {
     }
 }
 
-/// The item types a user can filter by (and create, except the keyring and form recipes).
-pub const TYPES: [&str; 7] = [
+/// The item types a user can filter by (and create, except the keyring). "Form fill" is two stored
+/// types on one list (D122): `identity` stands for both here.
+pub const TYPES: [&str; 6] = [
     kinds::LOGIN,
     kinds::SECURE_NOTE,
     kinds::CARD,
     kinds::IDENTITY,
     kinds::SSH_KEY,
     kinds::KEYRING_SECRET,
-    kinds::FORM_RECIPE,
 ];
+
+/// The type a stored item is listed under: a form saved in the browser is a form fill template like
+/// the ones made here (D122).
+fn listed_as(kind: &str) -> &str {
+    match kind {
+        kinds::FORM_RECIPE => kinds::IDENTITY,
+        k => k,
+    }
+}
 
 /// People's name for an item type.
 pub fn type_label(kind: &str) -> &str {
@@ -61,10 +70,9 @@ pub fn type_label(kind: &str) -> &str {
         kinds::LOGIN => "Login",
         kinds::SECURE_NOTE => "Secure note",
         kinds::CARD => "Card",
-        kinds::IDENTITY => "Identity",
+        kinds::IDENTITY | kinds::FORM_RECIPE => "Form fill",
         kinds::SSH_KEY => "SSH key",
         kinds::KEYRING_SECRET => "Keyring secret",
-        kinds::FORM_RECIPE => "Form recipe",
         other => other,
     }
 }
@@ -87,7 +95,11 @@ impl Filter {
         if self.vault.as_ref().is_some_and(|v| *v != it.vault) {
             return false;
         }
-        if self.kind.as_ref().is_some_and(|k| *k != it.kind) {
+        if self
+            .kind
+            .as_ref()
+            .is_some_and(|k| listed_as(k) != listed_as(&it.kind))
+        {
             return false;
         }
         let live = !it.trashed && !it.archived;
@@ -242,10 +254,9 @@ pub fn type_plural(kind: &str) -> &str {
         kinds::LOGIN => "Logins",
         kinds::SECURE_NOTE => "Secure notes",
         kinds::CARD => "Cards",
-        kinds::IDENTITY => "Identities",
+        kinds::IDENTITY | kinds::FORM_RECIPE => "Form fill",
         kinds::SSH_KEY => "SSH keys",
         kinds::KEYRING_SECRET => "Keyring secrets",
-        kinds::FORM_RECIPE => "Form recipes",
         other => other,
     }
 }
@@ -255,10 +266,9 @@ pub fn type_icon(kind: &str) -> Icon {
     match kind {
         kinds::SECURE_NOTE => Icon::Note,
         kinds::CARD => Icon::Card,
-        kinds::IDENTITY => Icon::Identity,
+        kinds::IDENTITY | kinds::FORM_RECIPE => Icon::Fill,
         kinds::SSH_KEY => Icon::SshKey,
         kinds::KEYRING_SECRET => Icon::Keyring,
-        kinds::FORM_RECIPE => Icon::Fill,
         _ => Icon::Login,
     }
 }
@@ -390,6 +400,12 @@ pub fn empty_text(f: &Filter, total_live: usize) -> (String, String) {
             "Nothing in this vault".into(),
             "Pick All vaults in the sidebar to see every item.".into(),
         ),
+        (View::All, Some(k)) if listed_as(k) == kinds::IDENTITY => (
+            "No form fill yet".into(),
+            "New, then Form fill, makes one: your address and any fields of your own. The browser \
+             fills them in a form."
+                .into(),
+        ),
         (View::All, Some(k)) => (
             format!("No items of type {}", type_label(k)),
             "Ctrl+N makes a new login; the New menu has the other types.".into(),
@@ -506,6 +522,27 @@ pub(crate) mod tests {
         assert_eq!(ids(&visible(&items, &f)), ["b"], "tags are searched");
         f.query = "owner@".into();
         assert_eq!(ids(&visible(&items, &f)), ["a"], "usernames are searched");
+    }
+
+    /// D122: what was made here and what the browser saved are one list with one name.
+    #[test]
+    fn form_fill_is_one_list() {
+        let items = [
+            item("a", "v1", kinds::IDENTITY, "Home"),
+            item("b", "v1", kinds::FORM_RECIPE, "Parcel form"),
+            item("c", "v1", kinds::LOGIN, "GitHub"),
+        ];
+        let f = Filter {
+            kind: Some(kinds::IDENTITY.into()),
+            ..Filter::default()
+        };
+        assert_eq!(ids(&visible(&items, &f)), ["a", "b"]);
+        assert_eq!(count(&items, &f, View::All), 2);
+        assert!(!TYPES.contains(&kinds::FORM_RECIPE));
+        for it in &items[..2] {
+            assert_eq!(subtitle_of(it), "Form fill");
+        }
+        assert_eq!(empty_text(&f, 1).0, "No form fill yet");
     }
 
     #[test]

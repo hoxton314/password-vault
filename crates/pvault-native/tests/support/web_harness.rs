@@ -187,6 +187,7 @@ fn seeds(now: u64) -> Result<Vec<Seed>, String> {
             OverviewBody::Identity(IdentityOverview {
                 display_name: Some("Alice Example".into()),
                 email: Some("alice@example.test".into()),
+                site: None,
             }),
         ),
         det: Details::new(

@@ -56,6 +56,7 @@ mod rotation_generate;
 mod setup;
 mod state;
 mod sync;
+mod template;
 mod theme;
 mod transport;
 mod trusted_keys;
@@ -118,6 +119,7 @@ pub use setup::{
 pub use state::{
     DEVICE_STATE_VERSION, DeviceState, HeadSummary, Record, SessionSummary, SyncReport, VaultView,
 };
+pub use template::TemplateRow;
 pub use transport::{MaybeSend, MaybeSync, Method, Request, Response, Transport, TransportError};
 pub use trusted_keys::{
     MemoryTrustedKeyStore, RemovalProofs, TRUSTED_KEYS, TaggedTrustedKeyStore, TrustedKeyStore,

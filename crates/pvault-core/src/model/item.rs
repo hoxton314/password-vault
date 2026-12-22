@@ -283,7 +283,7 @@ pub fn decode_overview(item_type: ItemType, payload: &[u8]) -> Result<Overview> 
         ItemType::Login => OverviewBody::Login(LoginOverview::read(&mut f)?),
         ItemType::SecureNote => OverviewBody::SecureNote,
         ItemType::Card => OverviewBody::Card(CardOverview::read(&mut f)?),
-        ItemType::Identity => OverviewBody::Identity(IdentityOverview::read(&mut f)?),
+        ItemType::Identity => OverviewBody::Identity(IdentityOverview::read(&mut f, ctx)?),
         ItemType::SshKey => OverviewBody::SshKey(SshKeyOverview::read(&mut f)?),
         ItemType::KeyringSecret => {
             OverviewBody::KeyringSecret(KeyringSecretOverview::read(&mut f, ctx)?)
@@ -346,7 +346,7 @@ pub fn encode_overview(ov: &Overview) -> Result<Vec<u8>> {
         OverviewBody::Login(b) => b.write(&mut w)?,
         OverviewBody::SecureNote => {}
         OverviewBody::Card(b) => b.write(&mut w)?,
-        OverviewBody::Identity(b) => b.write(&mut w),
+        OverviewBody::Identity(b) => b.write(&mut w)?,
         OverviewBody::SshKey(b) => b.write(&mut w),
         OverviewBody::KeyringSecret(b) => b.write(&mut w)?,
         OverviewBody::FormRecipe(b) => b.write(&mut w)?,

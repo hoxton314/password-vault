@@ -4919,6 +4919,132 @@ async fn f5_recipe_kinds() {
     assert_eq!(r["result"][1]["skip"], "link_gone", "{r}");
 }
 
+// --- D122 form fill templates (form-fill.md §16.5) ------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d122_templates() {
+    use pvault_native::ipc::kinds as k;
+    let p = signed_up_and_paired_with(Arc::new(FakeTpm)).await;
+    let (a, owner, ui, vault) = (&p.peer, &p.owner, &p.ui, p.vault.clone());
+    let mut work = identity("Work", false);
+    work.fields.extend([
+        field("Customer number", k::CUSTOM_TEXT, "K-77"),
+        field("Hasło", k::CUSTOM_TEXT, "DUMMY-own-password"),
+        field("Note", k::CUSTOM_HIDDEN, "DUMMY-own-hidden"),
+        field("", k::RECIPE_SITE, "https://WWW.shop.test/checkout"),
+    ]);
+    let work = create(owner, &vault, work).await;
+    let home = create(owner, &vault, identity("Home", false)).await;
+    let hidden = create(owner, &vault, identity("Hidden", true)).await;
+    let anchor = json!({"label":"kod paczkomatu","ordinal":0,"count":2,"input_type":"text","intent":"unknown","name":"","id":""});
+    let r = nm(
+        a,
+        json!({"type":"save_recipe","id":1,"url":"https://shop.test/send","top_url":null,
+            "recipe":{"title":"Parcel","site_only":true,"fields":[{"field":anchor,"value":{"text":"WAW01A"}}]}}),
+    )
+    .await;
+    let saved = r["result"]["item_id"].as_str().unwrap().to_owned();
+
+    // One list, this site's first; labels and anchors, no values.
+    let list = |id: u32, url: &str| json!({"type":"templates","id":id,"url":url,"top_url":null});
+    let r = nm(a, list(2, "https://shop.test/x")).await;
+    let rows = r["result"].as_array().unwrap();
+    let titles: Vec<&str> = rows.iter().filter_map(|x| x["title"].as_str()).collect();
+    assert_eq!(titles, ["Parcel", "Work", "Hidden", "Home"], "{r}");
+    assert_eq!(rows[0]["saved"], true);
+    assert_eq!(rows[0]["anchors"][0]["label"], "kod paczkomatu");
+    assert_eq!(rows[1]["site"], "www.shop.test");
+    assert_eq!(rows[1]["labels"], json!(["Customer number"]));
+    assert_eq!(rows[1]["city"], "Warszawa");
+    assert_eq!(
+        (&rows[2]["labels"], &rows[2]["kinds"]),
+        (&json!([]), &json!([]))
+    );
+    for secret in ["K-77", "DUMMY", "WAW01A", "Marszałkowska", "90010112345"] {
+        assert!(!r.to_string().contains(secret), "{secret}");
+    }
+    // Another site: only what works everywhere, also in the older message.
+    let r = nm(a, list(3, "https://other.test/")).await;
+    assert_eq!(r["result"].as_array().unwrap().len(), 2, "{r}");
+    let r = nm(
+        a,
+        json!({"type":"identities","id":4,"url":"https://other.test/","top_url":null}),
+    )
+    .await;
+    assert_eq!(r["result"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(
+        code_of(&nm(a, list(5, "http://shop.test/")).await),
+        "not_https"
+    );
+
+    // Values: both kinds of fields, never an ID number, a password or a hidden field.
+    let get = |id: u32, kind: &str, item: &str, url: &str| json!({"type":kind,"id":id,"vault_id":vault,"item_id":item,"url":url,"top_url":null});
+    let v = nm(a, get(6, "template_values", &work, "https://shop.test/")).await;
+    assert_eq!(v["result"]["values"]["city"], "Warszawa", "{v}");
+    let own = v["result"]["own"].as_array().unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(
+        (&own[0]["label"], &own[0]["text"]),
+        (&json!("Customer number"), &json!("K-77"))
+    );
+    assert!(!v.to_string().contains("DUMMY") && !v.to_string().contains("90010112345"));
+    let v = nm(a, get(7, "template_values", &saved, "https://shop.test/")).await;
+    assert_eq!(v["result"]["rows"][0]["text"], "WAW01A", "{v}");
+    // The site holds for every message that gives values out.
+    for (item, kind) in [
+        (&work, "template_values"),
+        (&saved, "template_values"),
+        (&work, "identity_values"),
+    ] {
+        let r = nm(a, get(8, kind, item, "https://other.test/")).await;
+        assert_eq!(code_of(&r), "origin_mismatch", "{kind}");
+    }
+    let mut id = get(9, "identity_id_value", &work, "https://other.test/");
+    id["field"] = json!("national_id");
+    assert_eq!(code_of(&nm(a, id).await), "origin_mismatch");
+
+    // D24: a sensitive template only after the master password.
+    ui.reauth.store(false, Ordering::SeqCst);
+    let sv = get(10, "template_values", &hidden, "https://shop.test/");
+    assert_eq!(code_of(&nm(a, sv.clone()).await), "reauth_required");
+    ui.reauth.store(true, Ordering::SeqCst);
+    assert_eq!(nm(a, sv).await["result"]["values"]["city"], "Warszawa");
+
+    // An edit without the site makes it work everywhere.
+    let Reply::Item(v) = owner
+        .call(Request::GetItem { item: work.clone() })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    let site = v.fields.iter().find(|f| f.id == "site").unwrap();
+    assert_eq!(site.value.as_deref(), Some("www.shop.test"));
+    let draft = |fields: Vec<FieldDraft>| ItemDraft {
+        fields,
+        ..identity("Work", false)
+    };
+    let bad = owner
+        .call(Request::UpdateItem {
+            item: work.clone(),
+            base_revision: v.summary.revision,
+            draft: draft(vec![field("", k::RECIPE_SITE, "two words")]),
+        })
+        .await;
+    assert!(bad.is_err());
+    owner
+        .call(Request::UpdateItem {
+            item: work.clone(),
+            base_revision: v.summary.revision,
+            draft: draft(vec![field("City", k::ID_COMPANY, "ACME")]),
+        })
+        .await
+        .unwrap();
+    let r = nm(a, get(11, "template_values", &work, "https://other.test/")).await;
+    assert_eq!(r["result"]["values"]["company"], "ACME", "{r}");
+    let _ = home;
+}
+
 // --- F4 cards (form-fill.md §12.8) ----------------------------------------------------------------
 
 fn card(title: &str, number: &str, sensitive: bool) -> ItemDraft {

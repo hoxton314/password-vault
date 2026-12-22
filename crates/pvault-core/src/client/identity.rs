@@ -14,6 +14,9 @@ use crate::encoding::{ItemId, VaultId};
 use crate::formfill::identity::{
     Candidate, Captured, IdentitySaveError, IdentityValues, changes, country_by_code,
 };
+use crate::formfill::recipe::RecipeError;
+use crate::formfill::teach::never_save_host;
+use crate::formfill::template::site_matches;
 use crate::model::{
     Address, CommonDetails, CommonOverview, Details, DetailsBody, IdentityDetails,
     IdentityOverview, Ms, Overview, OverviewBody,
@@ -34,6 +37,8 @@ pub struct IdentityRow {
     pub email: Option<String>,
     /// The city (non-sensitive identities only).
     pub city: Option<String>,
+    /// The host it is tied to (D122); `None` = everywhere.
+    pub site: Option<String>,
     /// D24 sensitive: values only after the re-auth.
     pub sensitive: bool,
     /// The value kinds it has (non-sensitive only; [`IdentityValues::kinds`]).
@@ -144,6 +149,7 @@ pub fn new_identity(c: &Captured, title: &str, now: Ms) -> Result<(Overview, Det
     let ov = IdentityOverview {
         display_name: (!name.is_empty()).then_some(name),
         email: (!c.email.trim().is_empty()).then(|| c.email.trim().to_owned()),
+        site: None,
     };
     let title = if title.trim().is_empty() {
         format!("Address, {}", c.city.trim())
@@ -240,21 +246,27 @@ impl core::fmt::Debug for IdentityWrite {
     }
 }
 
+/// Whether an identity fills on the page (§16.1). A URL without a web host is nobody's.
+fn fills_on(io: &IdentityOverview, url: &str) -> bool {
+    io.site.is_none() || never_save_host(url).is_some_and(|h| site_matches(io.site.as_deref(), &h))
+}
+
 impl<T: Transport, S: DeviceSigner> Client<T, S> {
     fn identity_writable(&self, vault_id: &VaultId) -> bool {
         self.vault(vault_id)
             .is_ok_and(|v| matches!(v.role.as_str(), "owner" | "write"))
     }
 
-    /// The identities a page may be filled from (§11.6): not trashed or archived, readable here.
-    pub fn identity_rows(&self) -> Result<Vec<IdentityRow>> {
+    /// The identities the page `url` may be filled from (§11.6, §16.1): not trashed or archived,
+    /// readable here, not tied to another site.
+    pub fn identity_rows(&self, url: &str) -> Result<Vec<IdentityRow>> {
         let mut out = Vec::new();
         for vid in self.vault_ids() {
             for (iid, ov) in self.overviews(&vid)? {
                 let OverviewBody::Identity(io) = &ov.body else {
                     continue;
                 };
-                if ov.common.hidden_from_fill() || !ov.editable() {
+                if ov.common.hidden_from_fill() || !ov.editable() || !fills_on(io, url) {
                     continue;
                 }
                 let sensitive = ov.common.details_need_reauth();
@@ -278,6 +290,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
                     title: ov.common.title.clone(),
                     email: io.email.clone(),
                     city,
+                    site: io.site.clone(),
                     sensitive,
                     kinds,
                 });
@@ -309,14 +322,51 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         }
     }
 
-    /// Whether the identity is D24 sensitive (the caller's re-auth gate).
-    pub fn identity_sensitive(&self, vault_id: &VaultId, item_id: &ItemId) -> Result<bool> {
-        let (ov, _) = self.identity_parts(vault_id, item_id)?;
+    /// [`Self::identity_parts`] of an identity that fills on the page `url` (§16.1).
+    fn identity_on(
+        &self,
+        vault_id: &VaultId,
+        item_id: &ItemId,
+        url: &str,
+    ) -> Result<(Overview, IdentityDetails)> {
+        let (ov, d) = self.identity_parts(vault_id, item_id)?;
+        match &ov.body {
+            OverviewBody::Identity(io) if fills_on(io, url) => Ok((ov, d)),
+            _ => Err(RecipeError::OriginMismatch.into()),
+        }
+    }
+
+    /// Whether the identity is D24 sensitive (the caller's re-auth gate). It must be one that fills on
+    /// the page `url`.
+    pub fn identity_sensitive(
+        &self,
+        vault_id: &VaultId,
+        item_id: &ItemId,
+        url: &str,
+    ) -> Result<bool> {
+        let (ov, _) = self.identity_on(vault_id, item_id, url)?;
         Ok(ov.common.details_need_reauth())
     }
 
-    /// The fillable values of one identity (never the ID numbers). The caller applies D24 first.
-    pub fn identity_values(&self, vault_id: &VaultId, item_id: &ItemId) -> Result<IdentityValues> {
+    /// The fillable values of one identity for the page `url` (never the ID numbers). The caller
+    /// applies D24 first.
+    pub fn identity_values(
+        &self,
+        vault_id: &VaultId,
+        item_id: &ItemId,
+        url: &str,
+    ) -> Result<IdentityValues> {
+        let (_, d) = self.identity_on(vault_id, item_id, url)?;
+        Ok(values_of(&d))
+    }
+
+    /// The values a saved form's link takes its part from (§14.3): the link names the identity, on
+    /// whatever site it is used.
+    pub(super) fn linked_identity(
+        &self,
+        vault_id: &VaultId,
+        item_id: &ItemId,
+    ) -> Result<IdentityValues> {
         let (_, d) = self.identity_parts(vault_id, item_id)?;
         Ok(values_of(&d))
     }
@@ -328,8 +378,9 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         vault_id: &VaultId,
         item_id: &ItemId,
         which: IdNumber,
+        url: &str,
     ) -> Result<Option<SecretString>> {
-        let (_, d) = self.identity_parts(vault_id, item_id)?;
+        let (_, d) = self.identity_on(vault_id, item_id, url)?;
         Ok(match which {
             IdNumber::NationalId => d.national_id,
             IdNumber::Passport => d.passport_no,
@@ -337,18 +388,19 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         })
     }
 
-    /// The identities an update may target (writable vaults, not trashed or archived), with their
+    /// The identities an update from the page `url` may target (writable vaults, not trashed, archived
+    /// or tied to another site), with their
     /// values for the dedup of [`save_offer`](crate::formfill::identity::save_offer). A sensitive
     /// identity takes part in the comparison, but its stored values never leave the core: the offer
     /// shows no "old" value for it (the caller strips them).
-    pub fn identity_candidates(&self) -> Result<Vec<Candidate>> {
+    pub fn identity_candidates(&self, url: &str) -> Result<Vec<Candidate>> {
         let mut out = Vec::new();
         for vid in self.vault_ids() {
             if !self.identity_writable(&vid) {
                 continue;
             }
             for (iid, ov) in self.overviews(&vid)? {
-                if !matches!(ov.body, OverviewBody::Identity(_))
+                if !matches!(&ov.body, OverviewBody::Identity(io) if fills_on(io, url))
                     || ov.common.hidden_from_fill()
                     || !ov.editable()
                 {

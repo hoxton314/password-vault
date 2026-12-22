@@ -48,7 +48,7 @@ impl<T: Transport> Session<T> {
     /// `identities`: the identities a page may be filled from (§11.6). No secret values.
     pub(crate) fn identities(&self, url: &str, top_url: Option<&str>) -> Result<String, Code> {
         https_page(url, top_url)?;
-        let rows = self.client.identity_rows().map_err(ce)?;
+        let rows = self.client.identity_rows(url).map_err(ce)?;
         Ok(super::view::to_json(&rows))
     }
 
@@ -64,7 +64,7 @@ impl<T: Transport> Session<T> {
         let (ov, _) = self.parts(&vault_id, &item_id)?;
         let v = self
             .client
-            .identity_values(&vault_id, &item_id)
+            .identity_values(&vault_id, &item_id, url)
             .map_err(ce)?;
         self.gate(&vault_id, &item_id, &ov)?;
         let len = serde_json::to_string(&v).map_or(0, |s| Zeroizing::new(s).len());
@@ -84,12 +84,12 @@ impl<T: Transport> Session<T> {
         https_page(url, top_url)?;
         let which = IdNumber::parse(field).ok_or("bad_field")?;
         self.client
-            .identity_sensitive(&vault_id, &item_id)
+            .identity_sensitive(&vault_id, &item_id, url)
             .map_err(ce)?;
         self.gate_always(&vault_id, &item_id)?;
         let v = self
             .client
-            .identity_id_value(&vault_id, &item_id, which)
+            .identity_id_value(&vault_id, &item_id, which, url)
             .map_err(ce)?;
         Ok(secret_str(
             v.as_ref().map_or("", SecretString::expose_secret),
@@ -97,9 +97,13 @@ impl<T: Transport> Session<T> {
     }
 
     /// `identitySaveOffer`: what to offer for a captured identity form (§11.7).
-    pub(crate) fn identity_save_offer(&self, captured_json: &str) -> Result<String, Code> {
+    pub(crate) fn identity_save_offer(
+        &self,
+        url: &str,
+        captured_json: &str,
+    ) -> Result<String, Code> {
         let c = captured(captured_json)?;
-        let cands = self.client.identity_candidates().map_err(ce)?;
+        let cands = self.client.identity_candidates(url).map_err(ce)?;
         Ok(super::view::to_json(&strip_sensitive(save_offer(
             &c, &cands,
         ))))
