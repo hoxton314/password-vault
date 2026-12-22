@@ -263,13 +263,15 @@ jobs:
       - name: Install llvm-mingw and age
         run: |
           get() { curl --proto '=https' --tlsv1.2 -sSfL -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; }
+          # Windows' own tar reads zip files; the runner's Git Bash has no unzip.
+          untar=/c/Windows/System32/tar.exe
           cd "$(cygpath -u "$RUNNER_TEMP")"
           name=llvm-mingw-$LLVM_MINGW-ucrt-x86_64
           get mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip" "$LLVM_MINGW_SHA256"
-          unzip -q mingw.zip
+          "$untar" -xf mingw.zip
           cygpath -w "$PWD/$name/bin" >> "$GITHUB_PATH"
           get age.zip "https://github.com/FiloSottile/age/releases/download/$AGE/age-$AGE-windows-amd64.zip" "$AGE_SHA256"
-          unzip -q age.zip -d "/c/Program Files"
+          "$untar" -xf age.zip -C "/c/Program Files"
           "/c/Program Files/age/age.exe" --version
 
       - name: clippy
