@@ -35,10 +35,15 @@ pub fn windows() -> Option<PathBuf> {
 ///
 /// A process that runs elevated itself could change everything, so there only the place counts.
 pub fn admin_only(dir: &Path, prefix: &str) -> bool {
+    let elevated = crate::token::own_facts().is_ok_and(|f| f.integrity_rid >= HIGH_RID);
+    in_place(dir, prefix, elevated)
+}
+
+/// [`admin_only`]; `elevated`: only the place counts.
+fn in_place(dir: &Path, prefix: &str, elevated: bool) -> bool {
     let Some(root) = program_files().and_then(|p| std::fs::canonicalize(p).ok()) else {
         return false;
     };
-    let elevated = crate::token::own_facts().is_ok_and(|f| f.integrity_rid >= HIGH_RID);
     let good = |p: &Path| {
         std::fs::canonicalize(p).is_ok_and(|real| {
             real.starts_with(&root)
@@ -126,9 +131,69 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"synthetic");
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!admin_only(&dir, "age"), "a missing folder");
-        // Even an elevated process can't change the system's own files.
-        assert!(!can_change(
-            &windows().unwrap().join("System32").join("kernel32.dll")
-        ));
+    }
+
+    /// Runs `f` on this thread as the same user without administrator rights and privileges.
+    fn without_admin<R>(f: impl FnOnce() -> R) -> R {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::Security::{
+            CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, ImpersonateLoggedOnUser, LUA_TOKEN,
+            RevertToSelf, TOKEN_DUPLICATE, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let (mut own, mut limited): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: both out pointers are valid; the empty lists may be null with a count of 0; each handle
+        // is used while open and closed once.
+        unsafe {
+            assert!(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut own) != 0
+            );
+            assert!(
+                CreateRestrictedToken(
+                    own,
+                    DISABLE_MAX_PRIVILEGE | LUA_TOKEN,
+                    0,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    &mut limited,
+                ) != 0
+            );
+            assert!(ImpersonateLoggedOnUser(limited) != 0);
+            CloseHandle(limited);
+            CloseHandle(own);
+        }
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        // SAFETY: no arguments; ends the impersonation of this thread.
+        assert!(unsafe { RevertToSelf() } != 0);
+        r.unwrap_or_else(|e| std::panic::resume_unwind(e))
+    }
+
+    /// A program copied into `Program Files` is accepted, one moved there from the user's folders isn't.
+    #[test]
+    fn a_moved_program_is_not_admin_only() {
+        let system = windows().unwrap().join("System32").join("kernel32.dll");
+        assert!(!without_admin(|| can_change(&system)));
+
+        let name = format!("pvault-kf-moved-{}", std::process::id());
+        let dir = program_files().unwrap().join(&name);
+        if std::fs::create_dir(&dir).is_err() {
+            eprintln!("the rest is skipped: it needs an administrator");
+            return;
+        }
+        let (own, there) = (std::env::temp_dir().join(&name), dir.join("age.exe"));
+        std::fs::write(&own, b"synthetic").unwrap();
+        std::fs::copy(&own, &there).unwrap();
+        let copied = without_admin(|| in_place(&dir, "age", false));
+        std::fs::remove_file(&there).unwrap();
+        std::fs::rename(&own, &there).unwrap();
+        let moved = without_admin(|| in_place(&dir, "age", false));
+        let place = in_place(&dir, "age", true);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(copied, "a copied program");
+        assert!(!moved, "a moved program");
+        assert!(place, "an elevated process");
     }
 }
