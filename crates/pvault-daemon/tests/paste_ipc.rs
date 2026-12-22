@@ -1469,11 +1469,13 @@ async fn audit2_non_owner_send_gets_no_vault_match() {
             s.auto_secret,
             s.paste.secret,
             s.paste.one_time,
-            // The lifetime, in minutes (the auto-Secret rule shortens it to 10).
+            // The lifetime, to the nearest minute (the auto-Secret rule shortens it to 10). Not
+            // rounded down: the client sets the expiry before the server stamps the creation, so
+            // the difference may be a few ms short of the full lifetime.
             s.paste
                 .expires_at
                 .zip(s.paste.created_at)
-                .map(|(e, c)| e.saturating_sub(c) / 60_000),
+                .map(|(e, c)| (e.saturating_sub(c) + 30_000) / 60_000),
         )
     };
     let other = a.other().await;
@@ -1552,7 +1554,7 @@ async fn audit2_untrusted_caller_sees_no_own_copy_or_sync_marking() {
             p.one_time,
             p.expires_at
                 .zip(p.created_at)
-                .map(|(e, c)| e.saturating_sub(c) / 60_000),
+                .map(|(e, c)| (e.saturating_sub(c) + 30_000) / 60_000),
         )
     };
 
