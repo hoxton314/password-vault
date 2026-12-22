@@ -59,14 +59,6 @@ function systemOf(ua: string): (typeof PAIR_LABEL_SYSTEMS)[number] {
 }
 
 /**
- * Whether the desktop app on this system serves the `passkey_*` requests (D66: Linux only; on Windows
- * it answers `unsupported`, D103). Says nothing about the vault, so a page may notice it.
- */
-export function desktopServesPasskeys(ua: string): boolean {
-  return systemOf(ua) !== "Windows";
-}
-
-/**
  * This browser's pairing label from its user agent (and, where the browser has them, its
  * `navigator.userAgentData` brands and Brave's `navigator.brave`). An unknown system says "Linux":
  * the desktop app that pairs runs there (or on Windows, D103).

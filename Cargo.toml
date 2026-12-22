@@ -102,6 +102,11 @@ tower-http = { version = "0.7.1", default-features = false }
 # SQLite with the bundled library: one known SQLite version (STRICT tables, secure_delete) whatever the
 # container image ships.
 rusqlite = { version = "0.42.0", features = ["bundled"] }
+# The rescue reader (D119, pvault-rescue): backup archives are `.tar.zst` inside age. Pure Rust, no
+# further dependencies (default features off: no xattr, no xxhash check; age authenticates every
+# chunk). MIT / MIT OR Apache-2.0. Checked on crates.io 2026-12-22.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+tar = { version = "0.4.47", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "env-filter"] }
 toml = { version = "1.2.1", default-features = false, features = ["parse", "serde"] }

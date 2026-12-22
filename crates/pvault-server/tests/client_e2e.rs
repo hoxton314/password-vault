@@ -15,21 +15,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::*;
+use pvault_cli::cli::{Command, RescueArgs};
+use pvault_cli::ui::Ui;
+use pvault_cli::{Cli, CliError, Deps};
 use pvault_core::attachment::CHUNK_SIZE;
 use pvault_core::client::{
     Client, ClientConfig, CommitNote, Error, ItemEdit, MaybeSend, Method, Platform, Request,
-    Response, SessionKind, Setup, SoftwareSigner, Transport, TransportError,
+    RescueFactor, RescueSnapshot, Response, SessionKind, Setup, SoftwareSigner, Transport,
+    TransportError,
 };
 use pvault_core::device::StepUpPurpose;
 use pvault_core::encoding::{AccountId, DeviceId, ItemId, VaultId};
 use pvault_core::import::{TextEncoding, VaultLogin, build_plan, parse_csv};
-use pvault_core::kdf::{AuthKey, CheckedKdfParams, KdfNotice, Kek, derive_auth_key_and_kek};
+use pvault_core::kdf::{
+    AuthKey, CheckedKdfParams, KdfNotice, Kek, RecoveryKey, derive_auth_key_and_kek,
+};
 use pvault_core::model::{
-    CommonDetails, CommonOverview, Details, DetailsBody, LoginDetails, LoginOverview, Overview,
-    OverviewBody, UrlEntry,
+    CommonDetails, CommonOverview, Details, DetailsBody, LoginDetails, LoginOverview, Otp, OtpAlg,
+    OtpKind, Overview, OverviewBody, UrlEntry, encode_details, encode_overview,
 };
 use pvault_core::rng::OsRng;
 use pvault_core::secret::{SecretBytes, SecretString};
+use pvault_native::clipboard::{ClearScheduler, ClipboardBackend, ClipboardError, Fingerprint};
+use pvault_rescue::Backup;
 use signup_webauthn_support as wa;
 use signup_webauthn_support::{Key, Knobs};
 
@@ -187,6 +195,256 @@ async fn add_login(c: &mut C, v: VaultId, t: &str, pw: &str) -> ItemId {
     id
 }
 
+// --- the rescue reader (D119) ---------------------------------------------------------------------
+
+/// The server's database as `pvault-admin db backup` copies it.
+fn copy_db(app: &TestApp) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pvault.db");
+    let p = path.to_str().unwrap().to_owned();
+    app.state
+        .db
+        .blocking(|c| c.execute("VACUUM INTO ?1", [&p]))
+        .unwrap();
+    (dir, path)
+}
+
+fn snapshot(path: &std::path::Path) -> RescueSnapshot {
+    let b = Backup::read(path, None).unwrap();
+    assert_eq!(b.accounts().unwrap(), ["owner"]);
+    b.snapshot("Owner").unwrap()
+}
+
+/// Without the server, a copy of its database shows what the synced client `c` shows, with the `MP`
+/// and with the kit of that moment.
+fn assert_rescue(app: &TestApp, c: &C, mp: &str, kit: &SecretString) {
+    let (_dir, path) = copy_db(app);
+    let snap = snapshot(&path);
+    let t = u64::try_from(app.now()).unwrap();
+    let mp = SecretString::from_str_copy(mp);
+    for f in [
+        RescueFactor::MasterPassword(&mp),
+        RescueFactor::Kit(kit.expose_secret()),
+    ] {
+        let key = snap.unlock(&f).unwrap();
+        let r = snap.clone().open(key, t).unwrap();
+        assert!(r.last_change_ms() > 0 && r.last_change_ms() <= t);
+        assert_eq!(r.vault_ids().collect::<Vec<_>>(), c.vault_ids());
+        for v in c.vault_ids() {
+            let theirs = c.overviews(&v).unwrap();
+            let ours = r.overviews(&v).unwrap();
+            assert_eq!(ours.len(), theirs.len());
+            for ((id, _, ov), (cid, cov)) in ours.iter().zip(&theirs) {
+                assert_eq!(id, cid);
+                assert_eq!(encode_overview(ov).unwrap(), encode_overview(cov).unwrap());
+                let (d, cd) = (r.item(&v, id).unwrap().1, c.item(&v, id).unwrap().1);
+                assert_eq!(
+                    encode_details(&d).unwrap().expose_secret(),
+                    encode_details(&cd).unwrap().expose_secret()
+                );
+            }
+        }
+    }
+}
+
+/// Copies somebody changed: each is refused, whatever was changed.
+fn assert_rescue_refuses_changes(app: &TestApp, mp: &str) {
+    let (_dir, path) = copy_db(app);
+    let good = snapshot(&path);
+    let t = u64::try_from(app.now()).unwrap();
+    let mp = SecretString::from_str_copy(mp);
+    let f = RescueFactor::MasterPassword(&mp);
+    let refused = |what: &str, change: &dyn Fn(&mut RescueSnapshot)| {
+        let mut s = good.clone();
+        change(&mut s);
+        let key = good.unlock(&f).unwrap();
+        assert!(s.open(key, t).is_err(), "{what}");
+    };
+    let flip = |b: &mut Vec<u8>| {
+        let i = b.len() / 2;
+        b[i] ^= 1;
+    };
+    refused("overview", &|s| flip(&mut s.vaults[0].records[0].overview));
+    refused("details", &|s| flip(&mut s.vaults[0].records[0].details));
+    refused("item missing", &|s| {
+        s.vaults[0].records.pop();
+    });
+    refused("item twice", &|s| {
+        let r = s.vaults[0].records[0].clone();
+        s.vaults[0].records.push(r);
+    });
+    refused("older revision", &|s| {
+        s.vaults[0].records[0].revision += 1;
+    });
+    refused("vault head", &|s| {
+        flip(s.vaults[0].manifests.last_mut().unwrap());
+    });
+    refused("vault rolled back", &|s| {
+        s.vaults[0].manifests.pop();
+    });
+    refused("vault missing", &|s| {
+        s.vaults.pop();
+    });
+    refused("grant", &|s| flip(&mut s.vaults[0].grant));
+    refused("account rolled back", &|s| {
+        s.manifests.pop();
+    });
+    refused("account chain", &|s| flip(&mut s.manifests[0]));
+    refused("no manifests", &|s| s.manifests.clear());
+
+    let wrong = SecretString::from_str_copy("test-only not the password");
+    for f in [
+        RescueFactor::MasterPassword(&wrong),
+        RescueFactor::Kit(
+            RecoveryKey::generate(&mut OsRng)
+                .unwrap()
+                .to_printed()
+                .expose_secret(),
+        ),
+    ] {
+        assert_eq!(good.unlock(&f).unwrap_err().code(), "bundle_open_failed");
+    }
+    // Weaker key-derivation settings than the compiled-in floor are refused before Argon2id runs.
+    let mut s = good.clone();
+    s.kdf_params[1..5].copy_from_slice(&1024u32.to_be_bytes());
+    assert_eq!(s.unlock(&f).unwrap_err().code(), "kdf_below_floor");
+    let b = Backup::read(&path, None).unwrap();
+    assert!(matches!(
+        b.snapshot("nobody"),
+        Err(pvault_rescue::RescueError::NoAccount(_))
+    ));
+}
+
+/// The terminal of a `pvault rescue` session.
+#[derive(Default)]
+struct Script {
+    secrets: Mutex<std::collections::VecDeque<String>>,
+    lines: Mutex<std::collections::VecDeque<String>>,
+    /// Notices and prompts.
+    said: Mutex<String>,
+    /// What went to the terminal only.
+    shown: Mutex<String>,
+    cleared: AtomicBool,
+}
+
+impl Ui for Script {
+    fn stdout_is_tty(&self) -> bool {
+        false
+    }
+    fn stdin_is_tty(&self) -> bool {
+        false
+    }
+    fn secret(&self, prompt: &str) -> Result<SecretString, CliError> {
+        self.notice(prompt);
+        let s = self.secrets.lock().unwrap().pop_front();
+        s.map(SecretString::from_string).ok_or(CliError::Cancelled)
+    }
+    fn line(&self, prompt: &str) -> Result<String, CliError> {
+        self.notice(prompt);
+        let l = self.lines.lock().unwrap().pop_front();
+        l.ok_or(CliError::Cancelled)
+    }
+    fn confirm(&self, _: &str) -> Result<bool, CliError> {
+        Err(CliError::Cancelled)
+    }
+    fn notice(&self, msg: &str) {
+        *self.said.lock().unwrap() += &format!("{msg}\n");
+    }
+    fn show_sensitive(&self, text: &str) -> Result<(), CliError> {
+        *self.shown.lock().unwrap() += &format!("{text}\n");
+        Ok(())
+    }
+    fn clear_screen(&self) {
+        self.cleared.store(true, Ordering::SeqCst);
+    }
+    fn stdin_secret(&self) -> Result<SecretString, CliError> {
+        Err(CliError::Cancelled)
+    }
+}
+
+#[derive(Default)]
+struct Clip(Mutex<Vec<String>>);
+
+impl ClipboardBackend for Clip {
+    fn copy(&self, value: &[u8]) -> Result<(), ClipboardError> {
+        let v = String::from_utf8(value.to_vec()).unwrap();
+        self.0.lock().unwrap().push(v);
+        Ok(())
+    }
+    fn paste(&self) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, ClipboardError> {
+        Ok(None)
+    }
+    fn clear(&self) -> Result<(), ClipboardError> {
+        Ok(())
+    }
+}
+
+impl ClearScheduler for Clip {
+    fn schedule(&self, _: &Fingerprint, _: std::time::Duration) -> Result<(), ClipboardError> {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default)]
+struct Out(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Out {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Ran {
+    result: Result<(), CliError>,
+    ui: Arc<Script>,
+    copied: Vec<String>,
+    out: String,
+}
+
+/// Runs `pvault rescue` on a copy of `app`'s database. No daemon is listening anywhere.
+async fn rescue_session(app: &TestApp, kit: bool, secrets: &[&str], lines: &[&str]) -> Ran {
+    let (_dir, path) = copy_db(app);
+    let own = |s: &[&str]| Mutex::new(s.iter().map(|s| (*s).to_owned()).collect());
+    let ui = Arc::new(Script {
+        secrets: own(secrets),
+        lines: own(lines),
+        ..Script::default()
+    });
+    let clip = Arc::new(Clip::default());
+    let out = Out::default();
+    let result = pvault_cli::run(
+        Cli {
+            json: false,
+            socket: None,
+            command: Command::Rescue(RescueArgs {
+                path,
+                identity: None,
+                kit,
+                user: None,
+            }),
+        },
+        Deps {
+            ui: ui.clone(),
+            clipboard: clip.clone(),
+            scheduler: clip.clone(),
+            out: Box::new(out.clone()),
+        },
+    )
+    .await;
+    let copied = std::mem::take(&mut *clip.0.lock().unwrap());
+    let out = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+    Ran {
+        result,
+        ui,
+        copied,
+        out,
+    }
+}
+
 /// A step-up with `key` (the CTAP part is the synthetic authenticator).
 async fn stepup(
     c: &mut C,
@@ -275,6 +533,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
     let keys_now = l.security_keys().await.unwrap();
     assert_eq!(keys_now.len(), 2);
+    assert_rescue(&app(), &l, MP1, &kit);
 
     // 2. A phone enrols (MP + YubiKey, iOS = web origin), signs in with the MP (boot marker), then
     //    quick-unlocks.
@@ -481,6 +740,9 @@ async fn whole_lifecycle_through_the_core_client() {
     let rep = p.sync().await.unwrap();
     assert!(rep.kdf_changed);
 
+    l.sync().await.unwrap();
+    assert_rescue(&app(), &l, MP2, &kit);
+
     // 6. Kit regeneration (step-up kit_regen, device-op 0x06): a wrong typed kit is refused locally.
     stepup(
         &mut l,
@@ -500,6 +762,9 @@ async fn whole_lifecycle_through_the_core_client() {
     recovery_gen = pk.recovery_gen();
     l.commit_kit_regen(pk, kit.expose_secret()).await.unwrap();
     p.sync().await.unwrap();
+
+    l.sync().await.unwrap();
+    assert_rescue(&app(), &l, MP2, &kit);
 
     // 7. User-key rotation (step-up rotate_keys, device-op 0x09): new bundle and kit, every grant
     //    and vault manifest re-signed, the transition signed by both keys.
@@ -521,6 +786,10 @@ async fn whole_lifecycle_through_the_core_client() {
         l.head_fingerprints().unwrap(),
         p.head_fingerprints().unwrap()
     );
+
+    l.sync().await.unwrap();
+    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue_refuses_changes(&app(), MP2);
 
     // 8. The laptop revokes the phone: refused without a step-up, then step-up `revoke` bound to the
     //    phone's id.
@@ -602,6 +871,40 @@ async fn whole_lifecycle_through_the_core_client() {
     assert!(l.item(&v, &lost).is_err(), "the lost item is gone");
     assert_eq!(title(&l, v, doc_id), "Passport scan");
 
+    l.sync().await.unwrap();
+    assert_rescue(&app(), &l, MP2, &kit);
+
+    // A vault made after the restore, with its first manifests pruned: the copy still opens, and so
+    // does the vault on fresh devices below. Its chain starts at its own checkpoint,
+    // not at the restore's, which doesn't list it.
+    let late = l.create_vault("Late").await.unwrap();
+    let mut late_item = None;
+    for i in 0..60 {
+        late_item = Some(add_login(&mut l, late, &format!("Late {i}"), "pw-late").await);
+    }
+    l.sync().await.unwrap();
+    l.refresh_checkpoints().await.unwrap();
+    let t = app().now();
+    let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, t));
+    assert!(pruned.manifests > 0, "{pruned:?}");
+    assert_rescue(&app(), &l, MP2, &kit);
+    // A fresh device enrolled now meets the restore and the pruned chain in its first sync.
+    let fresh = setup(&shared, PHONE, Platform::Ios, "New phone");
+    let pre = fresh.prelogin("owner").await.unwrap();
+    let (ak, kek) = derive(&pre.params, MP2);
+    let e = fresh
+        .enrol_begin("owner", &pre.params, ak, kek)
+        .await
+        .unwrap();
+    let cred = keys[1].assert(
+        &e.ceremony.options,
+        &Knobs::for_platform(server_platform(Platform::Ios)),
+    );
+    let mut n = fresh.enrol_finish(e, &cred).await.unwrap();
+    n.sync().await.unwrap();
+    assert_eq!(title(&n, late, late_item.unwrap()), "Late 59");
+    drop(n);
+
     // 12. Recovery with the 24 h cool-down on a new laptop: the account id from the account name,
     //     start, a claim too early is refused, the claim after `not_before`, a new MP and kit;
     //     every other device is revoked and the keys are gone.
@@ -633,6 +936,7 @@ async fn whole_lifecycle_through_the_core_client() {
         .unwrap();
     r.sync().await.unwrap();
     assert_eq!(title(&r, v, mail), "Mail (laptop)");
+    assert_eq!(title(&r, late, late_item.unwrap()), "Late 59");
     assert_eq!(
         r.account_state(),
         Some(pvault_core::client::AccountState::NeedsSecurityKeys)
@@ -742,6 +1046,84 @@ async fn whole_lifecycle_through_the_core_client() {
                 && matches!(o.body, OverviewBody::VaultSettings(_)))
     );
     r.refresh_checkpoints().await.unwrap();
+    r.sync().await.unwrap();
+    assert_rescue(&app(), &r, MP3, &typed);
+
+    // `pvault rescue`, the whole session. A sensitive login with a code, and a value that tries to
+    // drive the terminal.
+    let (mut ov, mut det) = login_item("Zz sensitive", "alex", "pw-\x1b]52;c;QQ==\x07", now(&r));
+    ov.common.sensitive = true;
+    if let DetailsBody::Login(d) = &mut det.body {
+        d.otp = Some(Otp {
+            kind: OtpKind::Totp,
+            secret: SecretBytes::from_slice(b"12345678901234567890"),
+            alg: OtpAlg::Sha1,
+            digits: 6,
+            period: Some(30),
+            counter: None,
+            issuer: None,
+            label: None,
+            extra: Default::default(),
+        });
+    }
+    let e = ItemEdit::new_item(v, &ov, &det).unwrap();
+    r.commit(v, vec![e], vec![]).await.unwrap();
+    let s = rescue_session(
+        &app(),
+        false,
+        &["wrong", MP3, "wrong", MP3, MP3],
+        &[
+            "copy 1",
+            "ls mail (laptop)",
+            "show 1",
+            "copy 1",
+            "ls zz",
+            "copy 1 otp",
+            "reveal 1",
+            "code 1",
+            "dance",
+            "quit",
+        ],
+    )
+    .await;
+    s.result.unwrap();
+    assert_eq!(s.copied, ["pw-mail-2"]);
+    let shown = s.ui.shown.lock().unwrap().clone();
+    assert!(shown.starts_with("pw-\\x1b]52;c;QQ==\\x07\n"), "{shown}");
+    let code = shown.lines().nth(1).unwrap();
+    assert!(
+        code.as_bytes()[..6].iter().all(u8::is_ascii_digit),
+        "{code}"
+    );
+    assert!(s.ui.cleared.load(Ordering::SeqCst), "a value was shown");
+    let said = s.ui.said.lock().unwrap().clone();
+    assert!(said.contains("the seed of a one-time code is never shown"));
+    assert!(said.contains("number of an item"), "copy before ls");
+    assert!(said.contains("no command \"dance\""));
+    assert_eq!(said.matches("rong master password").count(), 2);
+    assert!(s.out.contains("Mail (laptop)") && s.out.contains("A newer copy may exist"));
+    // Stdout may be a file: no value ever goes there.
+    assert!(!s.out.contains("pw-mail-2") && !s.out.contains("pw-\\x1b"));
+    // With the kit: the kit or the master password again; three wrong answers are a no.
+    let s = rescue_session(
+        &app(),
+        true,
+        &[
+            typed.expose_secret(),
+            "a",
+            "b",
+            "c",
+            typed.expose_secret(),
+            MP3,
+        ],
+        &["ls zz", "copy 1", "copy 1", "copy 1"],
+    )
+    .await;
+    s.result.unwrap();
+    assert_eq!(s.copied.len(), 2);
+    assert!(!s.ui.cleared.load(Ordering::SeqCst));
+    let s = rescue_session(&app(), false, &["a", "b", "c", MP3], &[]).await;
+    assert_eq!(s.result.unwrap_err().exit_code(), 7);
     r.lock().await;
     assert!(!r.is_unlocked());
 }
@@ -905,6 +1287,7 @@ async fn sync_reanchors_after_the_retention_window() {
     let now = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, now));
     assert!(pruned.manifests > 0, "{pruned:?}");
+    assert_rescue(&app(), &l, MP1, &kit);
 
     // 181 days on, the old device signs in again and syncs.
     app().clock.advance(181 * 24 * 3600 * 1000);

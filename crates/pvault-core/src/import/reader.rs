@@ -40,6 +40,10 @@ pub(super) struct Row {
     pub tags: Zeroizing<String>,
     /// 1Password `Archived`.
     pub archived: Zeroizing<String>,
+    /// KeePassXC `Last Modified`, Firefox `timePasswordChanged`.
+    pub changed: Zeroizing<String>,
+    /// Firefox `httpRealm`.
+    pub realm: Zeroizing<String>,
 }
 
 /// A parsed export: its format, its rows and the unknown columns it had (§1.4: reported and ignored).
@@ -393,6 +397,8 @@ pub(super) fn parse(file: SecretBytes, encoding: TextEncoding) -> Result<ParsedC
             group: take(Role::Group),
             tags: take(Role::Tags),
             archived: take(Role::Archived),
+            changed: take(Role::Changed),
+            realm: take(Role::Realm),
         });
     }
     if !bad.is_empty() {

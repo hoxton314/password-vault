@@ -1029,7 +1029,8 @@ The page learns nothing: the menu is our iframe and its size doesn't change.
 
 ## 14. Custom form recipes (phase F5, D71, D118)
 
-Status: **built** (D71, D118); the item type and the lines marked *choice* are this section's, to confirm.
+Status: **built** (D71, D118); the item type and the lines marked *choice* are this section's, confirmed by the
+owner (2026-12-22).
 
 A recipe fills a form that isn't a login, an identity or a card: a parcel locker number, a customer number, a
 "reason for visit". Record: data-model §22.2.

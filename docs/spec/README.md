@@ -1,7 +1,7 @@
 # docs/spec
 
 Threat model, crypto, protocol and data-model specs. Written in Phase 0, before any product code.
-Background and decisions D1–D118: [docs/PLAN.md](../PLAN.md).
+Background and decisions D1–D121: [docs/PLAN.md](../PLAN.md).
 
 ## Phase 0 work breakdown
 
@@ -16,6 +16,7 @@ The orchestrating session (see PLAN §6) splits Phase 0 into the documents below
 | `rotation-agent.md` ✅ | Import → rotation queue (no agent, D50); agent mode kept as a deferred design (D28, D48) | 1 | — |
 | `form-fill.md` (F1) | The form-field classifier (D68): feature record, field types and form intents, scoring, training corpus | F1 | `research/form-fill.md` |
 | `fingerprint.md` (D114) | Fingerprint approvals and passkey verification through fprintd on Linux | — | threat-model TM-R40, install-policy option 11 |
+| `rescue.md` (D119) | The rescue reader: opening the account from a server backup without the server | — | crypto, data-model |
 | `paste.md` (D72) | Paste: client behaviour; crypto §23, api §18, data-model §18, TM-R55 | P-0 | `research/lan-paste.md` |
 | `research/tailscale-gate.md` ✅ | The access gate (D16, D23, D26, D27, D47): whois shim, unix sockets, explicit vault-client list, Caddy forwarding | 1 | — |
 | `research/client-platforms.md` ✅ | Argon2id parameters on the slowest targets; native WebAuthn for a tailnet-only RP | 1 | — |

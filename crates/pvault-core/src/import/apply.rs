@@ -94,6 +94,30 @@ fn hidden_field<R: SecureRng + ?Sized>(
     })
 }
 
+fn imported_history(password: &SecretString, now: Ms) -> HistoryEntry {
+    HistoryEntry {
+        password: password.clone_secret(),
+        retired_at: now,
+        reason: HistoryReason::ImportedConflict,
+        via: Some(HistoryVia::Import),
+        extra: Extra::default(),
+    }
+}
+
+/// Puts a password of the file into the history, unless the item has it already.
+fn keep_in_history(det: &mut LoginDetails, password: &SecretString, now: Ms) -> bool {
+    let known = det
+        .password
+        .iter()
+        .chain(det.history.iter().map(|h| &h.password))
+        .any(|p| bool::from(p.ct_eq(password)));
+    if !known {
+        det.history.insert(0, imported_history(password, now));
+        det.history.truncate(MAX_HISTORY);
+    }
+    !known
+}
+
 fn subtasks(p: &PlannedLogin) -> Option<RotationSubtasks> {
     (p.totp_seed_exposed() || p.notes_review()).then(|| RotationSubtasks {
         totp_seed_exposed: p.totp_seed_exposed(),
@@ -107,7 +131,7 @@ impl PlannedLogin {
     ///
     /// - title, `host`-mode URLs, username, password, notes, OTP and tags as planned; hidden custom
     ///   fields for unparsed or extra OTP values and the export's own custom fields (ids drawn from
-    ///   `rng`, in order);
+    ///   `rng`, in order); older passwords of the same login in the history;
     /// - archived (`archived_at` = `imported_at`) when it was in the source;
     /// - `rotation`: queued, reason `imported`, state `pending` (D12: every imported item, no
     ///   exception), with the §2.7 sub-tasks `totp_seed_exposed` / `notes_review` when an OTP or
@@ -152,6 +176,11 @@ impl PlannedLogin {
         let login_det = LoginDetails {
             password: Some(self.password.clone_secret()),
             otp: self.otp.as_ref().map(model_otp),
+            history: self
+                .older_passwords
+                .iter()
+                .map(|p| imported_history(p, imported_at))
+                .collect(),
             ..LoginDetails::default()
         };
         let mut common_ov = CommonOverview::new(self.title.clone(), imported_at);
@@ -364,6 +393,8 @@ impl PlanEntry {
     ///   and the imported one becomes the password; then everything as for a duplicate.
     /// - **Conflict, keep both**: only the queueing; the row becomes its own item ([`new_item`]).
     ///
+    /// But for "keep both", older passwords the file had for this login go to `history` too.
+    ///
     /// `updated_at` is set to `now` when something changed. `rng` draws custom field ids.
     ///
     /// [`new_item`]: Self::new_item
@@ -389,6 +420,12 @@ impl PlanEntry {
             return Err(ApplyError::NotALogin);
         };
         let mut changed = queue(lov, subtasks(incoming));
+        if resolution != Some(ConflictResolution::KeepBoth) {
+            // The file's older passwords of this login, the newest of them on top.
+            for p in incoming.older_passwords.iter().rev() {
+                changed |= keep_in_history(ldet, p, now);
+            }
+        }
         match resolution {
             Some(ConflictResolution::KeepBoth) => {
                 // The vault item is queued but otherwise left alone.
@@ -407,28 +444,7 @@ impl PlanEntry {
                 );
             }
             Some(ConflictResolution::KeepVault) => {
-                let is_current = ldet
-                    .password
-                    .as_ref()
-                    .is_some_and(|p| bool::from(p.ct_eq(&incoming.password)));
-                let in_history = ldet
-                    .history
-                    .iter()
-                    .any(|h| bool::from(h.password.ct_eq(&incoming.password)));
-                if !is_current && !in_history {
-                    ldet.history.insert(
-                        0,
-                        HistoryEntry {
-                            password: incoming.password.clone_secret(),
-                            retired_at: now,
-                            reason: HistoryReason::ImportedConflict,
-                            via: Some(HistoryVia::Import),
-                            extra: Extra::default(),
-                        },
-                    );
-                    ldet.history.truncate(MAX_HISTORY);
-                    changed = true;
-                }
+                changed |= keep_in_history(ldet, &incoming.password, now);
             }
             None => {}
         }

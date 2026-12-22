@@ -267,7 +267,8 @@ flowchart LR
 |---|---|
 | `crates/pvault-core` | Cryptography, vault model, URL matching, TOTP, importers, form-fill classifier, Paste, rotation and health, API client |
 | `crates/pvault-server` | API server; also serves the web viewer and the ceremony page |
-| `crates/pvault-cli` | The `pvault` command-line client (talks to the daemon) |
+| `crates/pvault-cli` | The `pvault` command-line client (talks to the daemon; `pvault rescue` reads a backup without it) |
+| `crates/pvault-rescue` | The rescue reader: opens a server backup, read-only and in memory |
 | `crates/pvault-daemon` | Linux session daemon: Secret Service, SSH agent, tray, fill, native messaging, Paste |
 | `crates/pvault-desktop` | Desktop app window (iced) |
 | `crates/pvault-ui` | Shared iced design system: tokens, fonts, the themes |
@@ -375,6 +376,8 @@ Other setups are described in [docs/self-hosting/](docs/self-hosting/).
   encrypted with [`age`](https://age-encryption.org).
 - **Restore:** the server goes into a "restore pending" state; every session ends, and a native client
   must confirm the restore with the master password and a security key.
+- **When the server is away:** `pvault rescue` opens a backup copy read-only, with the master password or
+  the recovery kit ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) §9).
 
 > **The deployment profile.** The clients have the server built in, on purpose: you can't point a
 > client at another server at run time. Its host name, its two Tailscale addresses and the app id come
@@ -405,7 +408,7 @@ self-hosters build the server and the clients from source (see [Building from so
 
 | Surface | State |
 |---|---|
-| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows; the paired extension has no Paste, rotation or passkeys there |
+| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows; the paired extension has no Paste or rotation there, and passkeys ask for the master password |
 | iOS/iPadOS app | **Experimental.** Built and tested in the simulator before the second security audit; its changes after that audit (recovery head view, confirmed forget dialogs, key-gone screen) were written without access to a Mac and have not been compiled or run. Not installable yet: AutoFill and associated domains need a paid Apple Developer team |
 | Android app | **Experimental.** Built, with unit tests. Not yet run on a real phone. Missing so far: sign-up, recovery, CSV import and the autofill save flow. Browser autofill and passkeys stay off until a trusted-browser list is set up. Paste is not built |
 

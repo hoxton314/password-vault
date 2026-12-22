@@ -37,7 +37,6 @@ import {
   parsePageRequest,
   wipeBytes,
 } from "../shared/messages.js";
-import { desktopServesPasskeys } from "../shared/nm-protocol.js";
 import { CodeError, PortRpc, errorCode } from "../shared/port-rpc.js";
 import { hasExactly, isObj, isStr } from "../shared/validate.js";
 import { parseFirstHead } from "../shared/first-head.js";
@@ -1228,7 +1227,6 @@ const passkey = new PasskeyFlow({
     await platform.sendToDocument(tabId, documentId, { type: "passkey.bubbleClose" });
   },
   paired: () => paired.paired,
-  noPasskeys: () => paired.paired && !desktopServesPasskeys(navigator.userAgent),
 });
 windows.onWindowRemoved((id) => passkey.onWindowRemoved(id));
 

@@ -50,6 +50,7 @@ mod passkeys;
 mod pastes;
 mod personal_vault;
 mod recipe;
+mod rescue;
 mod rotation;
 mod rotation_generate;
 mod setup;
@@ -104,6 +105,7 @@ pub use pastes::{
 };
 pub use personal_vault::{KEYRING_VAULT_NAME, PersonalVaultError};
 pub use recipe::{RecipeRow, RecipeWrite};
+pub use rescue::{RescueFactor, RescueKey, RescueSnapshot, RescueVault, RescuedAccount};
 pub use rotation::MAX_DAILY_GOAL;
 pub use rotation_generate::{GenerateError, GeneratedCandidate, MAX_REGENERATIONS, TypedCandidate};
 pub use setup::{

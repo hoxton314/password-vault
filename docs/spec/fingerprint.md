@@ -1,8 +1,8 @@
 # Fingerprint on Linux (fprintd)
 
 Status: **agreed** (D114, owner 2026-12-22). Implements the fprintd half of D46 / TM-R40 and option 11
-of `install-policy.md`; changes D66 for paired passkeys. Linux only. Lines marked *choice* are open
-points of the decision settled here, to confirm by the owner.
+of `install-policy.md`; changes D66 for paired passkeys. Linux only. Lines marked *choice* are points
+the decision left open, settled here and confirmed by the owner (2026-12-22).
 
 ## 1. When a fingerprint counts
 
