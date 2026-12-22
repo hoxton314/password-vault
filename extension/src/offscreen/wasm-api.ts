@@ -165,7 +165,7 @@ export interface VaultSession {
   /** **Secret** one ID number, or ""; needs `reauthenticate` right before, every time. */
   identityIdValue(vaultId: string, itemId: string, field: "national_id" | "passport_no" | "licence_no", url: string, topUrl: string | null | undefined): string;
   /** The save offer JSON for a capture. */
-  identitySaveOffer(capturedJson: string): string;
+  identitySaveOffer(url: string, capturedJson: string): string;
   /** `{vault_id, item_id}` JSON. */
   saveIdentity(capturedJson: string, title: string | null | undefined, vaultId: string | null | undefined): Promise<string>;
   updateIdentity(vaultId: string, itemId: string, capturedJson: string, acceptedJson: string): Promise<void>;

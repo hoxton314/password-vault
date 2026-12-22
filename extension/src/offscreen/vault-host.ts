@@ -783,10 +783,10 @@ export class VaultHost {
     },
 
     identitySaveOffer: async (p) => {
-      // `url` / `topUrl` go along for the paired daemon; the WASM compares against the whole vault.
+      // The identities that work on this page (D122); `topUrl` goes along for the paired daemon.
       const o = params(p, ["captured", "url", "topUrl"]);
       if (!isObj(o["captured"])) throw new CodeError("bad_request");
-      return JSON.parse(this.need().identitySaveOffer(JSON.stringify(o["captured"]))) as unknown;
+      return JSON.parse(this.need().identitySaveOffer(str(o["url"], 8192, 1), JSON.stringify(o["captured"]))) as unknown;
     },
 
     saveIdentity: async (p) => {

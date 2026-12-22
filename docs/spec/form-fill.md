@@ -1029,6 +1029,9 @@ The page learns nothing: the menu is our iframe and its size doesn't change.
 
 ## 14. Custom form recipes (phase F5, D71, D118)
 
+Since D122 a recipe is a form fill template saved from a page: §16 says how it is listed and filled together with the
+identities. §14.1 (what it never holds) and §14.2 (what may be saved) hold unchanged.
+
 Status: **built** (D71, D118); the item type and the lines marked *choice* are this section's, confirmed by the
 owner (2026-12-22).
 
@@ -1110,3 +1113,69 @@ expiry, "expires soon" or "expired". A card is valid to the last day of its mont
 the card's overview, shown in the desktop app's health screen, and doesn't change the health score's password
 counts. Trashed and archived cards are left out. No notification. Status: **built** (`health/cards.rs`; the report's
 `cards`, PHASE6-IPC §6.4).
+
+## 16. One "Form fill" (D122)
+
+For the user there is one thing: a **form fill template**. It replaces "Identities" and "Form recipes" on every list,
+menu and panel. Two item types stay underneath, because they are made in two ways:
+
+| Stored as | Made | Names a field by |
+|---|---|---|
+| `identity` (data-model §2.7) | by hand: ordinary fields + own fields | the kind of field (§11.2); an own field by its label (16.2) |
+| `form_recipe` (data-model §22.2) | "Save this form" on a page | its anchor (§10.1) |
+
+Nothing is converted. Cards (§12) are not templates: they keep their own list and the PIN every time.
+
+### 16.1 Where a template works
+
+- `site` absent: any https page. `site` set: only pages of that host. For an identity a leading `www.` is ignored on
+  both sides (*choice:* the owner types this one by hand); a recipe keeps the exact host (§14.1).
+- The core checks it when it lists templates and again when it gives values out (`origin_mismatch`), also for the older
+  `identities` and `identity_values` messages, for the ID numbers of §11.3 and for "Update <identity>" (§11.7).
+- What the owner types is an address or a host; the core stores the host.
+
+### 16.2 Own fields
+
+- An own field is a custom field of the identity: label + value.
+- It goes into the field of **the chosen form** whose visible label (or placeholder) is the same after the normalisation
+  of §6.1; without one, into the field that shares at least half of the words, all words of the shorter label included.
+  Two equally good fields: neither, and the preview says there is no such field.
+- One own field per form field, the best match first. With the same label, an own field goes before the ordinary value
+  for that field; with a partly equal label only where there is no ordinary value.
+- **Never** filled, and never given to a browser: a custom field of kind `hidden` (*choice*), and one whose label names
+  a password, a one-time code, a card value or an ID number (§14.1, `anchor_blocked`). On the page such fields are
+  refused by the core whatever the own field is called (`blocked`).
+
+### 16.3 Filling
+
+- The owner picks a template, sees one preview (ordinary fields, own fields, skipped rows with the reason) and fills
+  everything at once. ID numbers stay one at a time behind the PIN (§11.3).
+- A template picked by hand fills the ordinary fields it recognises also in a form with fewer than three identity types
+  (the rule of §11.5 decides only what is offered by itself), but never in a login, change-password or code form.
+- The order of the offer: templates of this site first, then the ones that fill the most fields, then by title.
+- **When it is offered** at a field (*choice*): the field of an identity group as in §11.5; or a field into which one of
+  the templates would put an own field or a saved row. A sensitive template shows no labels, so one tied to the site is
+  offered at any text field of a form with two or more fields. Never at a password, code, card or login field.
+- The write is §14.3's: the same elements, visible and uncovered, the same origin, else nothing. Country first (§11.6).
+
+### 16.4 "Save this form"
+
+As §14.2, from the browser's panel; the entry is a `form_recipe` and appears on the "Form fill" list.
+
+### 16.5 Paired mode (additive, protocol stays 2)
+
+- `templates {url, top_url}` → `[{vault_id, item_id, title, email, city, site, sensitive, kinds, labels, anchors,
+  saved}]`: both types; `labels` are the labels of the own fields and `anchors` the rows of a saved form, both empty for
+  a sensitive one; `saved` = a `form_recipe`. No values.
+- `template_values {vault_id, item_id, url, top_url}` → `{values, own: [{id, label, text}], rows}`: `values` as
+  `identity_values`, `rows` as `recipe_values`. A sensitive one: the master password in the desktop prompt first.
+- Saving: `recipe_links` and `save_recipe` (§14.4). The plan, the order of the offer and the writes are the core's
+  (`formfill::template`), run by the client.
+- An older daemon answers `unsupported`: the client falls back to `identities` / `identity_values`.
+
+### 16.6 Clients
+
+- **Desktop app:** one "Form fill" type in the sidebar and in New. The editor shows the ordinary fields, then the own
+  fields, then "Works on" (every site, or one). A saved form is edited as §14.5.
+- **Our extension** (*not built*): keeps §11 and §14 as they are; it honours `site`.
+- **Android, iOS, web viewer:** "Form fill" as the type's name; `site` is shown read only and kept.

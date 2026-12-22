@@ -171,7 +171,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             OverviewBody::Identity(_) => {
                 let t = link_type(&l.field).ok_or(RecipeSkip::LinkEmpty)?;
                 let v = self
-                    .identity_values(&l.vault_id, &l.item_id)
+                    .linked_identity(&l.vault_id, &l.item_id)
                     .map_err(|_| RecipeSkip::LinkGone)?;
                 Ok(Linked::Identity(IdentityPart::new(t, &v)))
             }
@@ -234,14 +234,18 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     ) -> Result<Vec<Option<LinkOffer>>> {
         page_host(url, top_url)?;
         let mut sources = Vec::new();
-        for r in self.identity_rows()?.into_iter().filter(|r| !r.sensitive) {
+        for r in self
+            .identity_rows(url)?
+            .into_iter()
+            .filter(|r| !r.sensitive)
+        {
             let (Ok(v), Ok(i)) = (
                 VaultId::from_b64url(&r.vault_id),
                 ItemId::from_b64url(&r.item_id),
             ) else {
                 continue;
             };
-            let Ok(vals) = self.identity_values(&v, &i) else {
+            let Ok(vals) = self.identity_values(&v, &i, url) else {
                 continue;
             };
             sources.push(LinkSource {

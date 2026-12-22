@@ -214,6 +214,7 @@ pub fn seed_identity(s: &SeedIdentity, now: u64) -> (Overview, Details) {
         OverviewBody::Identity(IdentityOverview {
             display_name: (!name.is_empty()).then_some(name),
             email: s.emails.first().cloned(),
+            site: None,
         }),
     );
     let det = Details::new(

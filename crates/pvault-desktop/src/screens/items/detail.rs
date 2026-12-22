@@ -1414,8 +1414,8 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
 
     if it.kind == kinds::FORM_RECIPE {
         c = c.push(ui::caption(
-            "A form recipe fills these fields from the browser extension's popup. Edit it to rename \
-             it, change a value or remove a row; a new one is made in the popup, on the page.",
+            "Saved from a form in the browser, which fills all these fields at once. Edit it to \
+             rename it, change a value or remove a row.",
         ));
     }
 

@@ -20,6 +20,7 @@ mod prior;
 pub mod recipe;
 mod record;
 pub mod teach;
+pub mod template;
 mod text;
 mod vocab;
 mod weights;

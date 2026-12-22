@@ -3561,7 +3561,9 @@ pub mod kinds {
     /// Item type `form_recipe` (data-model §22.2). Made in the browser only (form-fill §14.5): a draft
     /// may rename it, change a literal and leave rows out (not all of them).
     pub const FORM_RECIPE: &str = "form_recipe";
-    /// Form recipe: the host it fills on; absent for a profile. Ignored in drafts.
+    /// The host a form fill template works on (D122). Form recipe: absent for a profile, ignored in
+    /// drafts. Identity: absent = every site; a draft may give an address, and one without the field
+    /// clears it.
     pub const RECIPE_SITE: &str = "site";
     /// Form recipe row holding a literal (concealed). Field ids are `row:<id>`.
     pub const RECIPE_TEXT: &str = "recipe_text";

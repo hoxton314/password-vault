@@ -288,6 +288,7 @@ fn identity_item(now: u64) -> (Overview, Details) {
             OverviewBody::Identity(IdentityOverview {
                 display_name: Some("Alex Synthetic".into()),
                 email: Some("alex@example.test".into()),
+                site: None,
             }),
         ),
         Details::new(

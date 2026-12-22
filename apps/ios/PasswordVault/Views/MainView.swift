@@ -75,7 +75,8 @@ enum ItemsFilter: Hashable {
     func matches(_ s: ItemSummary) -> Bool {
         switch self {
         case .all: return true
-        case let .kind(k): return s.kind == k
+        // D122: a saved form is a form fill template too, on the same list.
+        case let .kind(k): return s.kind == k || (k == "identity" && s.kind == "form_recipe")
         case .rotation: return s.needsRotation
         }
     }
@@ -282,7 +283,7 @@ enum ItemKinds {
         case "login": return .login
         case "secure_note": return .note
         case "card": return .card
-        case "identity": return .identity
+        case "identity", "form_recipe": return .identity
         case "ssh_key": return .sshKey
         case "keyring_secret": return .keyring
         default: return .more
@@ -294,10 +295,9 @@ enum ItemKinds {
         case "login": return "Login"
         case "secure_note": return "Secure note"
         case "card": return "Card"
-        case "identity": return "Identity"
+        case "identity", "form_recipe": return "Form fill"
         case "ssh_key": return "SSH key"
         case "keyring_secret": return "Keyring secret"
-        case "form_recipe": return "Form recipe"
         default: return kind
         }
     }
@@ -307,10 +307,9 @@ enum ItemKinds {
         case "login": return "Logins"
         case "secure_note": return "Secure notes"
         case "card": return "Cards"
-        case "identity": return "Identities"
+        case "identity", "form_recipe": return "Form fill"
         case "ssh_key": return "SSH keys"
         case "keyring_secret": return "Keyring secrets"
-        case "form_recipe": return "Form recipes"
         default: return kind
         }
     }

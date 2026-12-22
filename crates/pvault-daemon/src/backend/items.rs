@@ -28,6 +28,7 @@
 
 use std::collections::BTreeMap;
 
+use pvault_core::formfill::template::parse_site;
 use pvault_core::model::{
     Address, AgentPolicy, AllowedFrameOrigin, AndroidAppEntry, CardDetails, CardOverview,
     CommonDetails, CommonOverview, ConfirmMode, CustomField, CustomFieldId, Details, DetailsBody,
@@ -191,6 +192,7 @@ const IDENTITY_FIELDS: &[&str] = &[
     kinds::ID_NATIONAL_ID,
     kinds::ID_PASSPORT_NO,
     kinds::ID_LICENCE_NO,
+    kinds::RECIPE_SITE,
 ];
 const SSH_FIELDS: &[&str] = &[
     kinds::SSH_PRIVATE_KEY,
@@ -771,6 +773,9 @@ pub(crate) fn apply_draft(
                 .plain(kinds::ID_DISPLAY_NAME)?
                 .or_else(|| (!derived.is_empty()).then_some(derived));
             io.email = id.emails.first().map(|e| e.expose_secret().to_owned());
+            // D122: the one site the template fills on; left out = every site.
+            io.site = parse_site(b.plain(kinds::RECIPE_SITE)?.as_deref().unwrap_or(""))
+                .map_err(|_| bad("site: a website's address, e.g. shop.example.com"))?;
         }
         (OverviewBody::SshKey(so), DetailsBody::SshKey(sd)) => {
             // A new key's own comment is used when the draft has no comment field.

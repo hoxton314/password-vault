@@ -80,8 +80,8 @@ export class RecipeFeature {
     return { record: scan.record };
   }
 
-  /** `recipe.values`. */
-  async values(): Promise<{ record: PageRecord; values: RecipeFieldValue[] } | null> {
+  /** `recipe.values`. `from`: the field whose form it is, when the caller knows it. */
+  async values(from: Control | null = this.lastField()): Promise<{ record: PageRecord; values: RecipeFieldValue[] } | null> {
     const scan = buildScan(document);
     if (scan.record.groups.length === 0 || JSON.stringify(scan.record).length > MAX_RECORD_JSON) return null;
     await this.refresh(scan);
@@ -96,8 +96,7 @@ export class RecipeFeature {
       });
       return out;
     });
-    const last = this.lastField();
-    const used = last ? scan.inputs.findIndex((g) => g.includes(last)) : -1;
+    const used = from ? scan.inputs.findIndex((g) => g.includes(from)) : -1;
     let pick = used >= 0 && byGroup[used]!.length > 0 ? used : 0;
     if (pick !== used) byGroup.forEach((v, g) => (pick = v.length > byGroup[pick]!.length ? g : pick));
     return { record: scan.record, values: byGroup[pick]! };
