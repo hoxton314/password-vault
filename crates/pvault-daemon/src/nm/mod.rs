@@ -5,8 +5,9 @@
 //! The prompts show in the owner's vault window (there is no prompt overlay; with no window open
 //! the request fails and the window opens). The approval touch is Windows' own dialog, PIN + touch.
 //! The two files are in the app's data directory with a DACL for the user only (`private`).
-//! `paste_*`, `rotation_*` and `passkey_*` requests answer `unsupported` (`served_on`). Card fills
-//! and identity numbers ask for the master password, not the quick-unlock PIN (D66 is Linux only).
+//! `paste_*` and `rotation_*` requests answer `unsupported` (`served_on`). Card fills, identity
+//! numbers and passkeys (D120) ask for the master password, not the quick-unlock PIN (D66's PIN is
+//! Linux only).
 //!
 //! `pvault-nm-host` relays the extension's native-messaging protocol v2 messages as
 //! [`Request::NmMessage`]; this module parses them, pairs, authenticates and serves. The protocol is
@@ -154,9 +155,8 @@ pub const MAX_LABEL: usize = 64;
 pub const NM_PROTOCOL: u64 = 2;
 /// `open_app`: at most one launch per connection in this long (more answer `busy`).
 pub const OPEN_APP_INTERVAL: Duration = Duration::from_secs(2);
-/// What a paired browser can't ask on Windows, by the prefix of the request type: Paste and rotation
-/// (D103), and passkeys (D66, their user verification, is Linux only; D103 doesn't name it).
-const NOT_ON_WINDOWS: [&str; 3] = ["paste_", "rotation_", "passkey_"];
+/// What a paired browser can't ask on Windows, by the prefix of the request type (D103).
+const NOT_ON_WINDOWS: [&str; 2] = ["paste_", "rotation_"];
 
 /// Whether the daemon serves paired requests of type `kind` on this platform.
 fn served_on(windows: bool, kind: &str) -> bool {
@@ -2009,7 +2009,7 @@ impl<T: DaemonTransport> PairFlow<T> {
 mod tests {
     use super::{items, origin_of, served_on};
 
-    /// D103: Windows serves every paired request but Paste, rotation and passkeys; Linux all.
+    /// D103, D120: Windows serves every paired request but Paste and rotation; Linux all.
     #[test]
     fn served_per_platform() {
         let refused: Vec<&str> = items::PAIRED
@@ -2027,13 +2027,10 @@ mod tests {
                 .count(),
             super::rotation::KINDS.len()
         );
-        assert_eq!(
-            refused.iter().filter(|k| k.starts_with("passkey_")).count(),
-            6
-        );
+        assert!(!refused.iter().any(|k| k.starts_with("passkey_")));
         assert_eq!(
             refused.len(),
-            super::pastes::KINDS.len() + super::rotation::KINDS.len() + 6
+            super::pastes::KINDS.len() + super::rotation::KINDS.len()
         );
         assert!(items::PAIRED.iter().all(|k| served_on(false, k)));
     }

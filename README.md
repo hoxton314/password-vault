@@ -405,7 +405,7 @@ self-hosters build the server and the clients from source (see [Building from so
 
 | Surface | State |
 |---|---|
-| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows; the paired extension has no Paste, rotation or passkeys there |
+| Windows desktop app | **Experimental.** Built by cross-compiling. Not yet run on Windows. No Secret Service, SSH agent or hotkey fill on Windows; the paired extension has no Paste or rotation there, and passkeys ask for the master password |
 | iOS/iPadOS app | **Experimental.** Built and tested in the simulator before the second security audit; its changes after that audit (recovery head view, confirmed forget dialogs, key-gone screen) were written without access to a Mac and have not been compiled or run. Not installable yet: AutoFill and associated domains need a paid Apple Developer team |
 | Android app | **Experimental.** Built, with unit tests. Not yet run on a real phone. Missing so far: sign-up, recovery, CSV import and the autofill save flow. Browser autofill and passkeys stay off until a trusted-browser list is set up. Paste is not built |
 

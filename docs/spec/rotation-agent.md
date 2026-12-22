@@ -144,15 +144,16 @@ The rules that differ:
   quote: its files are read with those escapes. The file has no group column and holds the recycle bin's
   entries unmarked, so they can't be recognised; the import screen says so.
 - **Not imported, reported as ignored columns:** Bitwarden's `folder`, `favorite`, `reprompt`, `archivedDate`
-  and `collections`; 1Password's `Favorite`; KeePassXC's `Icon`, `Last Modified`, `Created`; Firefox's
-  `httpRealm`, `formActionOrigin`, `guid` and times.
+  and `collections`; 1Password's `Favorite`; KeePassXC's `Icon`, `Created`; Firefox's `formActionOrigin`,
+  `guid` and the other times. Firefox's `httpRealm` and `timePasswordChanged` and KeePassXC's
+  `Last Modified` are read only for the dates rule of §1.5.
 - A row without a password is listed, not imported (§1.3).
 
 Header sets that fit two formats: the more specific one wins (a 1Password file also has Apple's six
 columns; the extra column decides). If neither is more specific, the file is refused as an unknown format. Everything else (§1.4–§1.6: encodings, dedup, the rotation queue,
 deleting the file) is the same for every format.
 
-*Choices, to confirm:* logins only (cards, notes and identities of these programs are listed as
+*Choices:* logins only (cards, notes and identities of these programs are listed as
 skipped, not lost silently); JSON, `.1pux` and `.kdbx` files are not read. From the implementation: the
 ignored columns above; the client picks the program only for its export instructions and the header decides
 the format (`pvault import` also takes a fixed format, and then refuses another one); at most 64 URLs and 32
@@ -160,10 +161,12 @@ tags of 64 characters per login, anything beyond is flagged on the row; custom f
 for the extra rotation sub-task (§1.5); tags and custom fields are added to a vault item that a row matches,
 but an archived row never archives that item, and merged rows are archived only if all of them are.
 
-**Open:** §1.5 keeps the newer of two passwords for one key "only if the source has dates". Firefox
-(`timePasswordChanged`) and KeePassXC (`Last Modified`) have them. Not built: both rows are imported and
-flagged, as for the formats without dates. KeePassXC writes the recycle bin's name in the program's
-language, so a bin with another name than `Recycle Bin` isn't recognised.
+**Dates (D121).** Firefox (`timePasswordChanged`) and KeePassXC (`Last Modified`) say when a login
+changed, so §1.5's "keep the newer one" applies to them. KeePassXC's date is the entry's, not the
+password's: an edit of the notes moves it too, which is why the older password is kept in the history.
+
+KeePassXC writes the recycle bin's name in the program's language, so a bin with another name than
+`Recycle Bin` isn't recognised.
 
 Headers checked 2026-12-22 against the programs' sources: Bitwarden `bitwarden-csv-export-type.ts` and
 `base-vault-export.service.ts` (bitwarden/clients), KeePassXC `src/format/CsvExporter.cpp`, KeePass 2.62
@@ -209,7 +212,7 @@ otherwise. Passwords compare with a constant-time equality in the core.
 | Same key, same password, in the file | Merge into one item. Union the notes (separated, deduplicated). |
 | Same username + password, different hosts with the **same registrable domain** | Merge into one item with several URLs, each exact-host (this is what Apple's multi-site entries look like). |
 | Same username + password, different registrable domains | Separate items. Mark them as a reuse group (shared with the health report). |
-| Same key, different password, in the file | Keep the newer one only if the source has dates (neither format does), else import both and flag "conflict in export". |
+| Same key, different password, in the file | If the source has dates (Firefox, KeePassXC): keep the newest password; the older ones go to the item's history (`imported_conflict`), their rows are flagged, notes and OTP are merged. Not when a login of the key has no date, two are equally new, or the older one also has a site or Firefox realm the newest lacks. Those, and every source without dates: import both and flag "conflict in export". |
 | Same key exists in the vault, same password | Skip as duplicate. Still set `needs_rotation` on the existing item. |
 | Same key exists in the vault, different password | Conflict. User picks per row or in bulk: **keep vault, add imported to history** (default), replace (vault value goes to history), or keep both as separate items. With *keep vault* the file's URLs are **not** added to the vault item unless the user also ticks "add this row's URLs" (per row or in bulk): they came with a different password, and adding them would let the vault's password be offered on sites it may never have been used on. *Replace* adds them (the file's credential becomes the item's); *keep both* leaves the vault item alone. Notes and OTP are merged as for a duplicate. |
 | Edge and Apple both imported | Same rules. Order of imports doesn't matter. |
