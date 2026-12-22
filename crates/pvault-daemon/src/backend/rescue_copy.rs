@@ -281,8 +281,9 @@ fn age_program() -> Result<PathBuf, IpcError> {
             IpcError::new(
                 ErrorCode::NotFound,
                 if cfg!(windows) {
-                    "the age program isn't installed for all users (as administrator: \
-                 winget install --scope machine FiloSottile.age)"
+                    "there is no age program that only an administrator can change (as \
+                     administrator: winget install --scope machine FiloSottile.age, or copy \
+                     age.exe, not move it, into Program Files\\age)"
                 } else {
                     "the age program isn't installed in /usr/bin (install the package `age`)"
                 },

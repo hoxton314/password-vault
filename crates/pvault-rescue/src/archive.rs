@@ -92,6 +92,12 @@ impl Backup {
         Err(RescueError::NotABackup("unknown file format"))
     }
 
+    /// Whether this is a device's own copy, not a backup of the server. It is checked without the chains
+    /// (`docs/spec/rescue.md` §4); the file itself decides which of the two it is, so show it.
+    pub fn is_device_copy(&self) -> bool {
+        matches!(self.source, Source::Device(_))
+    }
+
     /// When the copy was made (ms), as the copy says: `backup.json`, else the database file's time;
     /// a device's copy says it itself.
     /// Not signed.

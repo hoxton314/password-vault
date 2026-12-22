@@ -530,8 +530,9 @@ pvault rescue                                         # try it now: PIN, touch, 
 ```
 
 On Windows, install [`age`](https://github.com/FiloSottile/age/releases) and
-[`age-plugin-yubikey`](https://github.com/str4d/age-plugin-yubikey/releases) for all users: as administrator, put
-`age.exe`, `age-keygen.exe` and `age-plugin-yubikey.exe` into `C:\Program Files\age`. (`age` from
+[`age-plugin-yubikey`](https://github.com/str4d/age-plugin-yubikey/releases) for all users: as administrator, copy
+`age.exe`, `age-keygen.exe` and `age-plugin-yubikey.exe` into `C:\Program Files\age`. Copy, don't move: a moved file
+keeps the permissions of the folder it came from, and then it isn't used. (`age` from
 `winget install --scope machine FiloSottile.age` works too. A copy installed for your user only isn't used, because
 any program of yours could replace it.) Then, in a terminal of your own:
 

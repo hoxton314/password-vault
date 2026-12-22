@@ -59,8 +59,11 @@ In the core (`pvault_core::client::rescue`), with the same functions as a client
 A PC's own copy (§7) has only the newest manifest of the account and of each vault. For it `verify_heads` takes the
 place of `verify_sync` in step 3: the same checks of the account head, the bundle, the grants and the items; every
 manifest signed by the key in the bundle and of the current epoch; no vault head older than the checkpoint in the
-account head. Not shown by such a copy: that a head descends from that checkpoint, and which keys came before. Which
-of the two applies is decided by the kind of the file, so a server backup without its chains is refused.
+account head. Not shown by such a copy: that a head descends from that checkpoint, which keys and epochs came
+before, and what earlier manifests pinned (after a server restore, a vault head from before it could pass if the
+file were put together by somebody who has the old one). Which of the two applies is decided by the format of the
+file. A server backup without its chains is refused, but somebody who can replace the file can also choose its
+format, so the reader says which kind it opened.
 
 **What this can't show:** a device remembers the newest state it has seen; the reader has no such memory.
 An old copy, or an old copy passed off as the newest, verifies. The reader therefore always shows when the
@@ -120,7 +123,9 @@ is trusted (§4).
 3. The installed `age` program encrypts it, through pipes. Plaintext CBOR never reaches a disk. `age` is
    started by its full path and only from folders that an administrator writes to: `/usr/bin` or
    `/usr/local/bin`; on Windows `Program Files\age` or `Program Files\WinGet\Links`, as the system names them, not
-   the environment. Its environment holds just those folders as `PATH` (and `SystemRoot` on Windows). It must exit
+   the environment. There a moved file keeps its old permissions and a link can lead out, so the `age` programs in
+   the folder must be in `Program Files` after links are followed, and must refuse this user's writes; otherwise
+   the folder isn't used. Its environment holds just those folders as `PATH` (and `SystemRoot` on Windows). It must exit
    with success within 60 s.
 4. The new file replaces the old one atomically. There is never a second one.
 
@@ -128,7 +133,7 @@ is trusted (§4).
 daemon's timer, if a head changed and the last copy is at least an hour old, or if the copy is 24 hours old. The
 hour counts across unlocks. If the file is missing or isn't the one written last (its content is compared once
 per unlock), a new one is made at once. `now` doesn't wait. After a failure five minutes pass, doubled each time up
-to four hours. A lock stops a copy that is being made; the next unlock makes it.
+to four hours; the next unlock tries at once. A lock stops a copy that is being made; the next unlock makes it.
 
 A new `MP` or kit counts as a change like any other: until the next copy, the old one opens with the old `MP` or
 kit.

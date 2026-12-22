@@ -46,8 +46,8 @@ When the server is away
   YubiKey opens together with your master password:
     pvault.exe rescue-copy on --yubikey yubikey-identity.txt     turn it on
     pvault.exe rescue                                            open it, read-only
-  It needs age.exe and age-plugin-yubikey.exe in C:\Program Files\age (installed as
-  administrator). The steps are in docs/SELF-HOSTING.md, section 9.
+  It needs age.exe and age-plugin-yubikey.exe in C:\Program Files\age (copied there as
+  administrator, not moved). The steps are in docs/SELF-HOSTING.md, section 9.
 
 Things that differ from Linux
   - Copied passwords are marked so Windows keeps them out of clipboard history (Win+V) and

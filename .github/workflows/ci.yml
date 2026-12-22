@@ -7,7 +7,8 @@
 #
 # Supply chain (threat-model.md TM-R30, DC-24): **no Actions cache at all** (no `actions/cache`, no
 # `setup-*` caching), so a poisoned cache entry can't plant a compiler, a tool or an rlib; every job
-# installs its tools from a verified source, every time (slower, accepted). The action and the image
+# installs its tools from a verified source, every time (slower, accepted). The Windows job also uses what
+# GitHub's image brings (Git Bash, tar, the Visual Studio linker), which has no pin. The action and the image
 # are pinned by commit SHA and image digest, with the tag in a comment. To refresh a pin:
 #   checkout: git ls-remote https://github.com/actions/checkout 'refs/tags/v7*'
 #             (the commit of the exact tag you want, e.g. v7.0.1)

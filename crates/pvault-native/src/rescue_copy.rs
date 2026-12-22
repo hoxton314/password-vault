@@ -43,12 +43,16 @@ pub fn age_dirs() -> Vec<PathBuf> {
 
 /// The folders where the `age` program and its plugins may be: only an administrator writes to them.
 /// Never `%PATH%`, which any program of the user can lead elsewhere: `age` unpacked under
-/// `Program Files`, or installed there by `winget --scope machine`.
+/// `Program Files`, or installed there by `winget --scope machine`. A folder whose `age` programs the user
+/// could change after all is left out ([`pvault_win::known_folder::admin_only`]).
 #[cfg(windows)]
 pub fn age_dirs() -> Vec<PathBuf> {
     pvault_win::known_folder::program_files()
-        .map(|p| vec![p.join("age"), p.join("WinGet").join("Links")])
-        .unwrap_or_default()
+        .map(|p| [p.join("age"), p.join("WinGet").join("Links")])
+        .into_iter()
+        .flatten()
+        .filter(|d| pvault_win::known_folder::admin_only(d, "age"))
+        .collect()
 }
 
 /// Where `age` is looked for in [`age_dirs`].
