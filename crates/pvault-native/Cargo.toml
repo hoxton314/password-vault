@@ -10,7 +10,7 @@ rust-version.workspace = true
 [features]
 default = ["ipc", "transport"]
 # The daemon protocol and its async client. Light: the desktop app needs only this.
-ipc = ["dep:tokio", "dep:ciborium", "tokio/net", "tokio/io-util", "tokio/sync", "tokio/rt", "tokio/time", "tokio/macros"]
+ipc = ["dep:tokio", "dep:ciborium", "dep:hex", "tokio/net", "tokio/io-util", "tokio/sync", "tokio/rt", "tokio/time", "tokio/macros"]
 # HTTPS to the server (hyper + rustls) and the unix-socket dev transport.
 transport = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:http", "dep:tower-service", "tokio/net", "tokio/time", "tokio/rt"]
 # The paste socket (`GET /v1/ws`, D72) over the transports above: tokio-tungstenite's handshake only.
@@ -34,6 +34,7 @@ thiserror.workspace = true
 tracing.workspace = true
 toml.workspace = true
 serde.workspace = true
+hex = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 ciborium = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true, features = ["http1", "client"] }

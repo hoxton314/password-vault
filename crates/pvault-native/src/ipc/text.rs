@@ -32,7 +32,9 @@ pub fn clean(s: &str) -> String {
 /// format characters, and invalid UTF-8, become `\xNN` / `\u{…}`; a backslash becomes `\\`. Returns
 /// the text and whether anything was escaped.
 pub fn escape_for_terminal(bytes: &[u8]) -> (String, bool) {
-    let mut out = String::with_capacity(bytes.len());
+    // Room for the worst case (one byte becomes `\\xNN`): a secret isn't left behind by a growing
+    // buffer.
+    let mut out = String::with_capacity(bytes.len().saturating_mul(4));
     let mut escaped = false;
     for chunk in bytes.utf8_chunks() {
         for c in chunk.valid().chars() {

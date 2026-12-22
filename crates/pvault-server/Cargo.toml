@@ -62,6 +62,10 @@ data-encoding.workspace = true
 flate2 = "=1.1.9"
 pvault-server = { path = ".", features = ["test-support"] }
 pvault-whois = { path = "../pvault-whois", features = ["test-support"] }
+# The rescue reader (D119) against copies of a real server database.
+pvault-rescue = { path = "../pvault-rescue" }
+pvault-cli = { path = "../pvault-cli" }
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc", "clipboard"] }
 tower = { workspace = true, features = ["util"] }
 tempfile.workspace = true
 serde_json.workspace = true

@@ -3,7 +3,8 @@
 //! A thin client of `pvault-daemon` over its IPC socket (`pvault_native::ipc`): all vault logic is in
 //! the daemon and `pvault-core`. When the daemon isn't running the CLI says how to start it
 //! (`systemctl --user start pvault-daemon`) and exits with code 3. (PLAN §2 also wants a direct
-//! mode with its own `cli` device; that is a later step.)
+//! mode with its own `cli` device; that is a later step.) `pvault rescue` needs no daemon: it reads a
+//! server backup (D119, docs/spec/rescue.md).
 //!
 //! # Secrets
 //!
@@ -45,6 +46,7 @@ mod keyless;
 mod localtime;
 mod paste;
 pub mod prompts;
+mod rescue;
 mod rotate;
 mod setup;
 pub mod ui;
@@ -86,8 +88,16 @@ impl Deps {
     }
 }
 
-/// Connects to the daemon and runs one command.
+/// Connects to the daemon and runs one command. `rescue` runs without the daemon.
 pub async fn run(cli: Cli, deps: Deps) -> Result<(), CliError> {
+    if let cli::Command::Rescue(args) = cli.command {
+        if cli.json {
+            return Err(CliError::Usage(
+                "rescue is an interactive session; it has no --json output".into(),
+            ));
+        }
+        return rescue::run(args, deps);
+    }
     let client = match &cli.socket {
         Some(path) => IpcClient::connect(path, ClientKind::Cli).await?,
         None => IpcClient::connect_default(ClientKind::Cli).await?,

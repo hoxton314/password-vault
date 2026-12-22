@@ -71,6 +71,15 @@ pub enum CliError {
     /// The clipboard tool failed.
     #[error("clipboard: {0}")]
     Clipboard(String),
+    /// `rescue`: the copy can't be read.
+    #[error("{0}")]
+    Rescue(pvault_rescue::RescueError),
+    /// `rescue`: another master password or kit than the copy's, or damaged key material.
+    #[error("wrong {0} for this copy, or a damaged copy")]
+    RescueFactor(&'static str),
+    /// `rescue`: something in the copy doesn't match its signatures.
+    #[error("the copy failed its checks and was not opened ({0}); try another copy")]
+    RescueUnverified(String),
     /// The daemon sent a reply this command didn't expect.
     #[error("pvault-daemon sent an unexpected reply to {0}")]
     UnexpectedReply(&'static str),
@@ -118,6 +127,13 @@ impl CliError {
             Self::Usage(_) => code::USAGE,
             Self::NotFound(_) | Self::Ambiguous { .. } => code::NOT_FOUND,
             Self::Cancelled | Self::NoTty(_) => code::CANCELLED,
+            Self::Rescue(e) => match e {
+                pvault_rescue::RescueError::IdentityNeeded => code::USAGE,
+                pvault_rescue::RescueError::NoAccount(_) => code::NOT_FOUND,
+                _ => code::FAILURE,
+            },
+            Self::RescueFactor(_) => code::WRONG_CREDENTIALS,
+            Self::RescueUnverified(_) => code::FAILURE,
             Self::Ipc(_) | Self::Io(_) | Self::Clipboard(_) | Self::UnexpectedReply(_) => {
                 code::FAILURE
             }
@@ -140,6 +156,9 @@ impl CliError {
             Self::Io(_) => "io",
             Self::Clipboard(_) => "clipboard",
             Self::UnexpectedReply(_) => "unexpected_reply",
+            Self::Rescue(_) => "rescue",
+            Self::RescueFactor(_) => "wrong_credentials",
+            Self::RescueUnverified(_) => "rescue_unverified",
             Self::ImportIncomplete { .. } => "import_incomplete",
         }
     }
@@ -150,6 +169,12 @@ impl CliError {
             Self::Daemon(e) => Some(e.code),
             _ => None,
         }
+    }
+}
+
+impl From<pvault_rescue::RescueError> for CliError {
+    fn from(e: pvault_rescue::RescueError) -> Self {
+        Self::Rescue(e)
     }
 }
 

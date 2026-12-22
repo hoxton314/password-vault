@@ -18,6 +18,8 @@ path = "src/main.rs"
 [dependencies]
 pvault-core.workspace = true
 pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc", "clipboard"] }
+# `pvault rescue` (D119): reads a server backup without the daemon.
+pvault-rescue = { path = "../pvault-rescue" }
 clap.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync", "signal"] }
 serde.workspace = true
@@ -25,9 +27,9 @@ serde_json.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true
 
-# The terminal's no-echo mode (ui.rs). Windows prompts are a Phase 9 TODO.
+# The terminal's no-echo mode and timed prompts (ui.rs), no core dumps (rescue.rs).
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["termios"] }
+rustix = { workspace = true, features = ["termios", "event", "process"] }
 
 # Windows (Phase 9): clipboard, console prompts, computer name, all through pvault-win.
 [target.'cfg(windows)'.dependencies]

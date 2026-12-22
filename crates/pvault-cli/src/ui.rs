@@ -8,6 +8,9 @@
 #[cfg(unix)]
 use std::fs::File;
 use std::io::{IsTerminal, Read, Write};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use pvault_core::secret::{SecretBytes, SecretString};
 #[cfg(unix)]
@@ -31,6 +34,20 @@ pub trait Ui: Send + Sync {
     fn secret(&self, prompt: &str) -> Result<SecretString, CliError>;
     /// Asks for a line of ordinary text (echoed).
     fn line(&self, prompt: &str) -> Result<String, CliError>;
+    /// [`Ui::secret`] that gives up after `limit` without a key: `None`.
+    fn secret_within(
+        &self,
+        prompt: &str,
+        limit: Duration,
+    ) -> Result<Option<SecretString>, CliError> {
+        let _ = limit;
+        self.secret(prompt).map(Some)
+    }
+    /// [`Ui::line`] that gives up after `limit` without a line: `None`.
+    fn line_within(&self, prompt: &str, limit: Duration) -> Result<Option<String>, CliError> {
+        let _ = limit;
+        self.line(prompt).map(Some)
+    }
     /// Asks a yes/no question; anything but "y"/"yes" is no.
     fn confirm(&self, prompt: &str) -> Result<bool, CliError>;
     /// Tells the user something (stderr).
@@ -72,22 +89,44 @@ impl Ui for TerminalUi {
         let mut tty = open_tty("a prompt")?;
         tty.write_all(prompt.as_bytes())?;
         tty.flush()?;
-        let mut line = Vec::new();
-        let mut byte = [0u8; 1];
-        loop {
-            match tty.read(&mut byte)? {
-                0 if line.is_empty() => return Err(CliError::Cancelled),
-                0 => break,
-                _ if byte[0] == b'\n' => break,
-                _ => line.push(byte[0]),
-            }
-            if line.len() > 4096 {
-                return Err(CliError::Usage("input line too long".into()));
-            }
+        read_line(&mut tty)
+    }
+
+    #[cfg(unix)]
+    fn secret_within(
+        &self,
+        prompt: &str,
+        limit: Duration,
+    ) -> Result<Option<SecretString>, CliError> {
+        let mut tty = open_tty("a secret prompt")?;
+        tty.write_all(prompt.as_bytes())?;
+        tty.flush()?;
+        let raw = RawMode::enter(&tty)?;
+        let mut src = Timed::new(&tty, limit);
+        let result = read_hidden(&mut src);
+        let expired = src.expired;
+        drop(raw);
+        let _ = tty.write_all(b"\n");
+        if expired {
+            return Ok(None);
         }
-        let s =
-            String::from_utf8(line).map_err(|_| CliError::Usage("input is not UTF-8".into()))?;
-        Ok(s.trim_end_matches('\r').to_owned())
+        result.map(Some)
+    }
+
+    #[cfg(unix)]
+    fn line_within(&self, prompt: &str, limit: Duration) -> Result<Option<String>, CliError> {
+        let mut tty = open_tty("a prompt")?;
+        tty.write_all(prompt.as_bytes())?;
+        tty.flush()?;
+        let mut src = Timed::new(&tty, limit);
+        let result = read_line(&mut src);
+        if src.expired {
+            // A half-typed command must not become input of the next program.
+            let _ = termios::tcflush(&tty, termios::QueueSelector::IFlush);
+            let _ = tty.write_all(b"\n");
+            return Ok(None);
+        }
+        result.map(Some)
     }
 
     fn confirm(&self, prompt: &str) -> Result<bool, CliError> {
@@ -189,6 +228,66 @@ impl Drop for RawMode<'_> {
     fn drop(&mut self) {
         let _ = termios::tcsetattr(self.tty, OptionalActions::Flush, &self.saved);
     }
+}
+
+/// The terminal, for at most `limit` without input. Once that passes every read fails and
+/// `expired` is set.
+#[cfg(unix)]
+struct Timed<'a> {
+    tty: &'a File,
+    limit: Duration,
+    expired: bool,
+}
+
+#[cfg(unix)]
+impl<'a> Timed<'a> {
+    fn new(tty: &'a File, limit: Duration) -> Self {
+        Self {
+            tty,
+            limit,
+            expired: false,
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let end = Instant::now() + self.limit;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let t = Timespec::try_from(left).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+            match poll(&mut [PollFd::new(self.tty, PollFlags::IN)], Some(&t)) {
+                Ok(0) => {
+                    self.expired = true;
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                Ok(_) => return self.tty.read(buf),
+                Err(rustix::io::Errno::INTR) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+}
+
+/// Reads an ordinary line; the end of input on an empty line cancels.
+fn read_line(src: &mut impl Read) -> Result<String, CliError> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match src.read(&mut byte)? {
+            0 if line.is_empty() => return Err(CliError::Cancelled),
+            0 => break,
+            _ if byte[0] == b'\n' => break,
+            _ => line.push(byte[0]),
+        }
+        if line.len() > 4096 {
+            return Err(CliError::Usage("input line too long".into()));
+        }
+    }
+    let s = String::from_utf8(line).map_err(|_| CliError::Usage("input is not UTF-8".into()))?;
+    Ok(s.trim_end_matches('\r').to_owned())
 }
 
 /// Reads a hidden line byte by byte: Enter ends it, Backspace deletes a character, Ctrl-U clears,
@@ -312,6 +411,24 @@ mod tests {
             64
         );
         assert!(read_secret_from(&mut &[0xff, 0xfe][..], 64).is_err());
+    }
+
+    /// A prompt of the rescue session gives up without input, keeps going with it, and says which.
+    #[cfg(unix)]
+    #[test]
+    fn timed_reads() {
+        let (r, mut w) = std::io::pipe().unwrap();
+        let tty = File::from(std::os::fd::OwnedFd::from(r));
+        let limit = Duration::from_millis(50);
+        w.write_all(b"ls mail\nsecret\r").unwrap();
+        assert_eq!(read_line(&mut Timed::new(&tty, limit)).unwrap(), "ls mail");
+        let s = read_hidden(&mut Timed::new(&tty, limit)).unwrap();
+        assert_eq!(s.expose_secret(), "secret");
+        let mut t = Timed::new(&tty, limit);
+        assert!(read_line(&mut t).is_err() && t.expired);
+        drop(w);
+        let mut t = Timed::new(&tty, limit);
+        assert!(matches!(read_line(&mut t), Err(CliError::Cancelled)) && !t.expired);
     }
 
     #[test]

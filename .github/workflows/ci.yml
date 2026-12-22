@@ -163,8 +163,17 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync
           rsync --version | head -n 1
 
+      # pvault-rescue opens an archive made as backup.sh makes it. PVAULT_REQUIRE_AGE below: without
+      # it that test skips when a program is missing, and a skip looks green.
+      - name: Install age and zstd
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends age zstd
+          age --version
+
       # --no-fail-fast: every failing test binary in one run (a run takes a quarter of an hour).
       - name: test
+        env:
+          PVAULT_REQUIRE_AGE: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
       # setup.sh's install policy and gate rendering, as dry runs in a temp dir (synthetic profile).
