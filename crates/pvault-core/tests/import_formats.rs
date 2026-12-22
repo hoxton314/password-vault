@@ -517,7 +517,7 @@ fn keepassxc_groups_and_recycle_bin() {
     ];
     let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
     let p = plan(KEEPASSXC, &rows);
-    assert_eq!(p.extra_columns, ["Icon", "Last Modified", "Created"]);
+    assert_eq!(p.extra_columns, ["Icon", "Created"]);
     assert!(at(&p, 2).tags.is_empty());
     assert_eq!(at(&p, 3).tags, ["Mail"]);
     assert_eq!(at(&p, 4).tags, ["Work/Servers"]);
@@ -597,14 +597,7 @@ fn firefox_plan() {
     assert_eq!(p.format, ImportFormat::Firefox);
     assert_eq!(
         p.extra_columns,
-        [
-            "httpRealm",
-            "formActionOrigin",
-            "guid",
-            "timeCreated",
-            "timeLastUsed",
-            "timePasswordChanged"
-        ]
+        ["formActionOrigin", "guid", "timeCreated", "timeLastUsed"]
     );
     assert_eq!(
         skipped(&p),
@@ -638,6 +631,146 @@ fn firefox_same_host_keeps_both_passwords() {
     );
     assert_eq!(p.entries.len(), 2);
     assert_eq!(p.counts().export_conflicts, 2);
+}
+
+/// The older passwords of an entry's login, as text.
+fn older(p: &PlannedLogin) -> Vec<&str> {
+    p.older_passwords
+        .iter()
+        .map(|s| s.expose_secret())
+        .collect()
+}
+
+/// §1.5 (D121): a source with dates keeps the newest password; the older ones go to its history.
+#[test]
+fn the_newer_password_wins_when_the_file_has_dates() {
+    let p = plan(
+        FIREFOX,
+        &[
+            "https://a.example.com,alice,fake-old,,https://a.example.com,{1},1,9,1000",
+            "https://a.example.com,alice,fake-new,,https://a.example.com,{2},1,1,3000",
+            "https://a.example.com,alice,fake-mid,,https://a.example.com,{3},1,1,2000",
+        ],
+    );
+    assert_eq!(p.entries.len(), 1);
+    let l = at(&p, 2);
+    assert_eq!(l.rows, [2, 3, 4]);
+    assert_eq!(l.password.expose_secret(), "fake-new");
+    assert_eq!(older(l), ["fake-mid", "fake-old"]);
+    assert_eq!(
+        flags(l),
+        [(2, FlagKind::OlderPassword), (4, FlagKind::OlderPassword)]
+    );
+    assert_eq!(p.counts().export_conflicts, 0);
+    let (_, det) = item(l);
+    let DetailsBody::Login(d) = det.body else {
+        panic!("not a login")
+    };
+    let history: Vec<&str> = d
+        .history
+        .iter()
+        .map(|h| h.password.expose_secret())
+        .collect();
+    assert_eq!(history, ["fake-mid", "fake-old"]);
+    assert!(!format!("{p:?}").contains("fake-"), "secret in Debug");
+}
+
+#[test]
+fn keepassxc_dates_decide_and_the_older_rows_notes_and_code_stay() {
+    let row = |pw: &str, notes: &str, when: &str| {
+        format!(
+            "\"Root\",\"Shop\",\"u\",\"{pw}\",\"https://shop.example.com\",\"{notes}\",\"\",\"0\",\"{when}\",\"2020-01-01T00:00:00Z\""
+        )
+    };
+    let go = |a: &str, b: &str| {
+        let rows = [row("fake-1", "one", a), row("fake-2", "", b)];
+        plan(
+            KEEPASSXC,
+            &rows.iter().map(String::as_str).collect::<Vec<_>>(),
+        )
+    };
+    let p = go("2025-12-31T23:59:59Z", "2026-01-01T00:00:00Z");
+    assert_eq!(p.entries.len(), 1);
+    assert_eq!(at(&p, 2).password.expose_secret(), "fake-2");
+    assert_eq!(older(at(&p, 2)), ["fake-1"]);
+    assert_eq!(notes(at(&p, 2)), Some("one"));
+    // Equally new, undated, or not a date the exporter writes: both stay, flagged as a conflict.
+    for (a, b) in [
+        ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+        ("", "2026-01-01T00:00:00Z"),
+        ("2026-01-01T00:00:00Z", "01.02.2026 10:00"),
+    ] {
+        let p = go(a, b);
+        assert_eq!(p.entries.len(), 2, "{a} {b}");
+        assert_eq!(p.counts().export_conflicts, 2);
+    }
+}
+
+/// An older login that is also used on a site the newer one isn't: its password is still needed there.
+#[test]
+fn an_older_login_with_another_site_stays() {
+    let p = plan(
+        FIREFOX,
+        &[
+            "https://a.example.com,alice,fake-old,,,{1},1,1,1000",
+            "https://b.example.com,alice,fake-old,,,{2},1,1,1000",
+            "https://a.example.com,alice,fake-new,,,{3},1,1,2000",
+        ],
+    );
+    assert_eq!(p.entries.len(), 2);
+    assert_eq!(p.counts().export_conflicts, 2);
+    assert!(
+        p.entries
+            .iter()
+            .all(|e| e.incoming().older_passwords.is_empty())
+    );
+}
+
+/// The older passwords also reach the history of a vault item the login matches; a second run changes
+/// nothing.
+#[test]
+fn older_passwords_reach_the_vault_items_history() {
+    let rows = [
+        "https://a.example.com,alice,fake-old,,,{1},1,1,1000",
+        "https://a.example.com,alice,fake-new,,,{2},1,1,2000",
+    ];
+    let first = plan(FIREFOX, &rows);
+    let (mut ov, mut det) = item(at(&first, 2));
+    let DetailsBody::Login(d) = &mut det.body else {
+        panic!("not a login")
+    };
+    d.history.clear();
+    let (urls, username, password) = match (&ov.body, &det.body) {
+        (OverviewBody::Login(o), DetailsBody::Login(d)) => (
+            o.urls.clone(),
+            o.username.clone(),
+            d.password.as_ref().unwrap().clone_secret(),
+        ),
+        _ => panic!("not a login"),
+    };
+    let vault = [VaultLogin {
+        id: ItemId::from_bytes([7; 16]),
+        title: "a",
+        urls: &urls,
+        username: username.as_deref(),
+        password: Some(&password),
+    }];
+    let p = plan_eol(FIREFOX, &rows, "\n", &vault);
+    assert!(matches!(p.entries[..], [PlanEntry::Duplicate { .. }]));
+    for changed in [true, false] {
+        assert_eq!(
+            p.entries[0]
+                .apply_to_existing(&mut ov, &mut det, 5, &mut rng())
+                .unwrap(),
+            changed
+        );
+        let DetailsBody::Login(d) = &det.body else {
+            panic!("not a login")
+        };
+        assert_eq!(d.password.as_ref().unwrap().expose_secret(), "fake-new");
+        assert_eq!(d.history.len(), 1);
+        assert_eq!(d.history[0].password.expose_secret(), "fake-old");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------

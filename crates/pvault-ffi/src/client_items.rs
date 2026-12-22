@@ -356,6 +356,7 @@ fn flag_text(k: FlagKind) -> &'static str {
         FlagKind::UrlsDropped => "some URLs were left out (too many for one login)",
         FlagKind::TagsCut => "a tag was cut to 64 characters or left out (more than 32)",
         FlagKind::FieldsDropped => "a custom field was dropped (too many)",
+        FlagKind::OlderPassword => "an older password of the same login: kept in its history",
         _ => "flagged",
     }
 }

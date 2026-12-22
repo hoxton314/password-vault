@@ -15,7 +15,7 @@ use super::{
 };
 use crate::encoding::{Encoder, ItemId};
 use crate::matcher;
-use crate::model::{MAX_TAG_CHARS, MAX_TAGS, MAX_TITLE_CHARS, UrlEntry, casefold_tag};
+use crate::model::{MAX_HISTORY, MAX_TAG_CHARS, MAX_TAGS, MAX_TITLE_CHARS, UrlEntry, casefold_tag};
 use crate::otp::{
     Digits, OtpAlgorithm, OtpConfig, OtpKind, Period, parse_base32_secret, parse_otpauth_uri,
 };
@@ -97,6 +97,9 @@ pub enum FlagKind {
     /// Custom fields of a merged row were dropped: the item reached [`MAX_FIELDS_PER_ITEM`] or
     /// [`MAX_MERGED_NOTES_BYTES`].
     FieldsDropped,
+    /// Another row has the same site and username and a newer password (§1.5, sources with dates):
+    /// this row's password goes to the item's history.
+    OlderPassword,
 }
 
 /// A flag on one source row.
@@ -145,6 +148,9 @@ pub struct PlannedLogin {
     pub username: Option<String>,
     /// The password.
     pub password: SecretString,
+    /// Older passwords of the same login in the file, newest first ([`FlagKind::OlderPassword`]): they
+    /// go to the item's history. At most [`MAX_HISTORY`].
+    pub older_passwords: Vec<SecretString>,
     /// Notes of all merged rows (line endings LF, trimmed, NFC, deduplicated, separated by
     /// [`NOTES_SEPARATOR`]).
     pub notes: Option<SecretString>,
@@ -348,7 +354,7 @@ impl ImportPlan {
 // Keys (§1.5: identity key = (host as normalised by the core, username))
 
 /// The site half of a dedup key.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Site {
     /// Normalised host; with `:port` on port-strict hosts, where the matcher also compares ports.
     Web(String),
@@ -482,6 +488,11 @@ struct Proto {
     user: String,
     username: Option<String>,
     password: SecretString,
+    /// When the password changed, as [`changed_at`] reads it: comparable within one file only.
+    changed: Option<u64>,
+    /// Firefox's realms (one empty entry elsewhere).
+    realms: Vec<String>,
+    older: Vec<SecretString>,
     digest: [u8; 32],
     notes: Vec<(u32, SecretString)>,
     notes_bytes: usize,
@@ -556,8 +567,46 @@ impl Proto {
         for tag in other.tags {
             add_tag(&mut self.tags, &tag, row, &mut self.flags);
         }
+        self.changed = self.changed.zip(other.changed).map(|(a, b)| a.max(b));
+        for realm in other.realms {
+            if !self.realms.contains(&realm) {
+                self.realms.push(realm);
+            }
+        }
         self.archived &= other.archived;
         self.flags.extend(other.flags);
+    }
+
+    /// Whether `older` is this login with an older password: every site and realm of it is this one's,
+    /// so nothing is offered on a site this password was not saved for.
+    fn supersedes(&self, older: &Proto) -> bool {
+        self.user == older.user
+            && matches!((self.changed, older.changed), (Some(a), Some(b)) if a > b)
+            && older
+                .sites
+                .iter()
+                .all(|(s, _)| self.sites.iter().any(|(x, _)| x == s))
+            && older.realms.iter().all(|r| self.realms.contains(r))
+            && self.older.len() + older.older.len() < MAX_HISTORY
+    }
+
+    /// Folds an older login into this one: its password to the history, the rest as for merged rows.
+    fn absorb_older(&mut self, mut older: Proto) {
+        let changed = self.changed;
+        for &row in &older.rows {
+            older.flags.push(RowFlag {
+                row,
+                kind: FlagKind::OlderPassword,
+            });
+        }
+        let password = std::mem::replace(&mut older.password, SecretString::from_str_copy(""));
+        for p in std::iter::once(password).chain(std::mem::take(&mut older.older)) {
+            if !self.older.iter().any(|o| bool::from(o.ct_eq(&p))) {
+                self.older.push(p);
+            }
+        }
+        self.absorb(older);
+        self.changed = changed;
     }
 
     /// Adds one URL of the proto's own row. Unusable ones were flagged by the caller.
@@ -970,6 +1019,9 @@ fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto
         otps,
         tags,
         archived: row.archived.trim().eq_ignore_ascii_case("true"),
+        changed: changed_at(&row.changed, format),
+        realms: vec![row.realm.trim().to_owned()],
+        older: Vec::new(),
         flags,
         password: row.password,
     };
@@ -980,6 +1032,90 @@ fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto
         proto.sites.push((Site::NoUrl(proto.title.clone()), None));
     }
     Ok(proto)
+}
+
+/// When the row's password changed, as a number that orders rows of the same file: Firefox's
+/// milliseconds, or KeePassXC's UTC time (`2026-01-02T03:04:05Z`) as `20260102030405`. `None` when the
+/// cell is empty or anything else: the row then counts as undated.
+fn changed_at(cell: &str, format: ImportFormat) -> Option<u64> {
+    let t = cell.trim();
+    let digits = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
+    match format {
+        ImportFormat::Firefox => digits(t).filter(|&ms| ms > 0),
+        ImportFormat::KeePassXc => {
+            let b = t.as_bytes();
+            let shape = b.len() == 20
+                && b.iter().enumerate().all(|(i, c)| match i {
+                    4 | 7 => *c == b'-',
+                    10 => *c == b'T',
+                    13 | 16 => *c == b':',
+                    19 => *c == b'Z',
+                    _ => c.is_ascii_digit(),
+                });
+            let only: String = t.chars().filter(char::is_ascii_digit).collect();
+            shape.then(|| digits(&only)).flatten()
+        }
+        _ => None,
+    }
+}
+
+/// §1.5, same key with different passwords in a source with dates: the newest login takes the older ones
+/// into its history ([`Proto::supersedes`]). A key with an undated login, or with two equally new ones,
+/// is left as it is (a conflict in the export). Folded protos become `None`.
+fn fold_older(protos: &mut [Option<Proto>]) {
+    let mut by_key: HashMap<(Site, String, String), Vec<usize>> = HashMap::new();
+    for (i, p) in protos.iter().enumerate() {
+        let Some(p) = p else { continue };
+        let mut keys: Vec<(Site, String, String)> = p
+            .sites
+            .iter()
+            .flat_map(|(s, _)| {
+                p.realms
+                    .iter()
+                    .map(|r| (s.clone(), r.clone(), p.user.clone()))
+            })
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        for k in keys {
+            by_key.entry(k).or_default().push(i);
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = by_key.into_values().filter(|g| g.len() > 1).collect();
+    groups.sort_unstable();
+    for g in groups {
+        // Folded through another key already?
+        let mut dated: Vec<(u64, usize)> = Vec::with_capacity(g.len());
+        let mut undated = false;
+        for i in g {
+            match protos[i].as_ref().map(|p| p.changed) {
+                Some(Some(t)) => dated.push((t, i)),
+                Some(None) => undated = true,
+                None => {}
+            }
+        }
+        dated.sort_unstable_by(|a, b| b.cmp(a));
+        let [(newest, into), rest @ ..] = dated.as_slice() else {
+            continue;
+        };
+        if undated || rest.first().is_none_or(|(t, _)| t == newest) {
+            continue;
+        }
+        for (_, from) in rest {
+            let ok =
+                matches!((&protos[*into], &protos[*from]), (Some(q), Some(p)) if q.supersedes(p));
+            if ok
+                && let Some(p) = protos[*from].take()
+                && let Some(q) = protos[*into].as_mut()
+            {
+                q.absorb_older(p);
+            }
+        }
+    }
 }
 
 /// Minimal union-find over proto indices.
@@ -1052,7 +1188,9 @@ fn merge_pass<K: Eq + std::hash::Hash>(
 /// 2. Same key and same password → one item (notes unioned, OTPs kept).
 /// 3. Same username and password on hosts with the same registrable domain → one item with several
 ///    `host`-mode URLs (up to [`MAX_URLS_PER_ITEM`] / [`MAX_URL_BYTES_PER_ITEM`]).
-/// 4. Same key, different password → separate items in one `export_conflict_group`.
+/// 4. Same key, different password: with dates, the newest login keeps its password and takes the older
+///    ones into its history ([`FlagKind::OlderPassword`]); otherwise separate items in one
+///    `export_conflict_group`.
 /// 5. Same username and password left on several items (different registrable domains, or no domain)
 ///    → one `reuse_group`.
 /// 6. Against the vault: any key in common and the same password → [`PlanEntry::Duplicate`]; any key in
@@ -1108,11 +1246,14 @@ pub fn build_plan<R: SecureRng + ?Sized>(
                 && q.url_bytes + p.url_bytes <= MAX_URL_BYTES_PER_ITEM
         },
     );
-    let mut protos: Vec<Proto> = protos.into_iter().flatten().collect();
-    // Order by first row (merges keep the target's first row, which is the earliest).
-    protos.sort_by_key(|p| p.rows[0]);
 
-    // 4. Conflict in export: protos sharing a key.
+    // 4. Same key, different password: older ones to the history, if the file has dates.
+    fold_older(&mut protos);
+    let mut protos: Vec<Proto> = protos.into_iter().flatten().collect();
+    // Order by first row (an older login's row may come before the row that took it).
+    protos.sort_by_key(|p| p.rows.iter().copied().min());
+
+    // Conflict in export: protos that still share a key.
     let mut parent: Vec<usize> = (0..protos.len()).collect();
     let mut first_with_key: HashMap<(Site, String), usize> = HashMap::new();
     for (i, p) in protos.iter().enumerate() {
@@ -1306,6 +1447,7 @@ fn finish(
         urls: p.sites.into_iter().filter_map(|(_, u)| u).collect(),
         username: p.username,
         password: p.password,
+        older_passwords: p.older,
         notes,
         otp,
         otp_uri,

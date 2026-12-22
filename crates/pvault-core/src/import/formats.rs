@@ -21,6 +21,10 @@ pub(super) enum Role {
     Tags,
     /// 1Password `Archived`.
     Archived,
+    /// When the password (Firefox) or the entry (KeePassXC) last changed (§1.5).
+    Changed,
+    /// Firefox `httpRealm`: two realms of one host are two accounts.
+    Realm,
 }
 
 /// One format's header, names in the spec's spelling.
@@ -115,6 +119,7 @@ const KEEPASSXC: FormatSpec = FormatSpec {
         (Role::Url, "URL"),
         (Role::Notes, "Notes"),
         (Role::Otp, "TOTP"),
+        (Role::Changed, "Last Modified"),
     ],
     required: &["Group", "Title", "Username", "Password", "URL"],
     any_of: &[],
@@ -141,6 +146,8 @@ const FIREFOX: FormatSpec = FormatSpec {
         (Role::Url, "url"),
         (Role::Username, "username"),
         (Role::Password, "password"),
+        (Role::Realm, "httpRealm"),
+        (Role::Changed, "timePasswordChanged"),
     ],
     required: &["url", "username", "password"],
     any_of: &["httpRealm", "formActionOrigin", "guid"],
