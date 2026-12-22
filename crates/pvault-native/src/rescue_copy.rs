@@ -181,11 +181,21 @@ pub fn combine(
         }
         Ok(s)
     };
+    // The sort of the keys given, else the first one that every YubiKey has.
     let mut wanted = None;
     for r in given {
         wanted = Some(add(r.trim(), &mut out)?);
     }
-    for named in yubikeys.iter().flat_map(|y| &y.recipients) {
+    let named = yubikeys.map_or(&[][..], |y| &y.recipients);
+    let has = |y: &[String], s| y.iter().any(|r| sort_of(r) == Ok(s));
+    wanted = wanted.or_else(|| {
+        named
+            .first()?
+            .iter()
+            .filter_map(|r| sort_of(r).ok())
+            .find(|s| named.iter().all(|y| has(y, *s)))
+    });
+    for named in named {
         let first = named.first().or_else(|| {
             // Unnamed in the file: fine if the recipient was given.
             given
@@ -278,6 +288,11 @@ mod tests {
         let y = YubiKeyIdentities::parse(&two).unwrap();
         assert_eq!(combine(&[], Some(&y)).unwrap().len(), 2);
         assert_eq!(y.to_file().lines().count(), 2);
+        // The first offers both sorts, the second only one: that one.
+        let two =
+            file(&["age1tagpq", "age1tag"]) + "\n" + &file(&["age1tag"]).replace("qqqq", "pppp");
+        let y = YubiKeyIdentities::parse(&two).unwrap();
+        assert_eq!(combine(&[], Some(&y)).unwrap()[0], key("age1tag", 'q'));
     }
 
     #[test]

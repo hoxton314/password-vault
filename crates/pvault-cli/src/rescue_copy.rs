@@ -58,11 +58,7 @@ impl App {
             .transpose()
             .map_err(refused)?;
         let all = combine(&recipients, yubikeys.as_ref()).map_err(refused)?;
-        self.ui
-            .notice("The copy will open with any one of these keys:");
-        for r in &all {
-            self.ui.notice(&format!("  {}", short(r)));
-        }
+        self.ui.notice("Any one of these keys will open the copy:");
         if all.len() == 1 {
             self.ui.notice(
                 "Only one key opens it. If that key is lost, the copy is useless (the server's own \

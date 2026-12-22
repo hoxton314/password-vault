@@ -11,6 +11,7 @@
 mod common;
 mod signup_webauthn_support;
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -57,6 +58,21 @@ struct InProc {
     node: Node,
     /// When set, `GET /v1/sync` answers 503 (a server that went away after a write).
     fail_sync: Arc<AtomicBool>,
+    /// A server that shows an older state: records the answers to reads, or gives them again.
+    tape: Arc<Mutex<Tape>>,
+}
+
+#[derive(Default)]
+enum Tape {
+    #[default]
+    Off,
+    Record(BTreeMap<String, Response>),
+    Play(BTreeMap<String, Response>),
+}
+
+/// The path without the cursor of the event list, which moves with each sync.
+fn tape_key(path: &str) -> String {
+    path.split("&events_after=").next().unwrap().to_owned()
 }
 
 impl Transport for InProc {
@@ -77,7 +93,13 @@ impl Transport for InProc {
         let headers = req.headers.clone();
         let body = req.body.clone();
         let fail = self.fail_sync.load(Ordering::SeqCst) && path.starts_with("/v1/sync");
+        let tape = self.tape.clone();
+        let read = method == http::Method::GET;
         async move {
+            if read && let Tape::Play(t) = &*tape.lock().unwrap() {
+                let r = t.get(&tape_key(&path)).expect("recorded");
+                return Ok(copy_of(r));
+            }
             if fail {
                 return Ok(Response {
                     status: 503,
@@ -93,7 +115,7 @@ impl Transport for InProc {
                 r = r.body(b);
             }
             let resp = r.send().await;
-            Ok(Response {
+            let resp = Response {
                 status: resp.status.as_u16(),
                 headers: resp
                     .headers
@@ -101,8 +123,20 @@ impl Transport for InProc {
                     .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned()))
                     .collect(),
                 body: resp.body.to_vec(),
-            })
+            };
+            if read && let Tape::Record(t) = &mut *tape.lock().unwrap() {
+                t.insert(tape_key(&path), copy_of(&resp));
+            }
+            Ok(resp)
         }
+    }
+}
+
+fn copy_of(r: &Response) -> Response {
+    Response {
+        status: r.status,
+        headers: r.headers.clone(),
+        body: r.body.clone(),
     }
 }
 
@@ -132,11 +166,23 @@ fn setup_with(
     name: &str,
     fail_sync: Arc<AtomicBool>,
 ) -> Setup<InProc, SoftwareSigner> {
+    setup_taped(shared, node, platform, name, fail_sync, Arc::default())
+}
+
+fn setup_taped(
+    shared: &Shared,
+    node: Node,
+    platform: Platform,
+    name: &str,
+    fail_sync: Arc<AtomicBool>,
+    tape: Arc<Mutex<Tape>>,
+) -> Setup<InProc, SoftwareSigner> {
     Setup::new(
         InProc {
             app: shared.clone(),
             node,
             fail_sync,
+            tape,
         },
         SoftwareSigner::generate(&mut OsRng).unwrap(),
         config(shared, platform.as_str()),
@@ -1184,7 +1230,15 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
     let (token, hash) = wa::setup_token();
     wa::install_token(&app(), hash);
     let fail = Arc::new(AtomicBool::new(false));
-    let s = setup_with(&shared, LAPTOP, Platform::Linux, "Laptop", fail.clone());
+    let tape: Arc<Mutex<Tape>> = Arc::default();
+    let s = setup_taped(
+        &shared,
+        LAPTOP,
+        Platform::Linux,
+        "Laptop",
+        fail.clone(),
+        tape.clone(),
+    );
     let mut flow = s
         .signup_begin(&SecretString::from_str_copy(&token), "owner")
         .await
@@ -1216,6 +1270,23 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
         .await
         .unwrap();
     l.sync().await.unwrap();
+
+    // D119: a server that shows this device an older, correctly signed state, for the rescue copy
+    // alone. The state opens; the heads aren't this device's.
+    *tape.lock().unwrap() = Tape::Record(BTreeMap::new());
+    assert!(l.rescue_snapshot().await.unwrap().is_some());
+    let old = match std::mem::take(&mut *tape.lock().unwrap()) {
+        Tape::Record(t) => t,
+        _ => unreachable!(),
+    };
+    let personal = l.vault_ids()[0];
+    add_login(&mut l, personal, "Newer", "pw-newer").await;
+    l.sync().await.unwrap();
+    *tape.lock().unwrap() = Tape::Play(old);
+    assert!(l.rescue_snapshot().await.unwrap().is_none());
+    *tape.lock().unwrap() = Tape::Off;
+    assert!(l.rescue_snapshot().await.unwrap().is_some());
+
     let seq_before = l.head_fingerprints().unwrap().account.seq;
 
     stepup(
@@ -1261,6 +1332,7 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
             app: shared.clone(),
             node: LAPTOP,
             fail_sync: Arc::default(),
+            tape: Arc::default(),
         },
         signer,
         config(&shared, Platform::Linux.as_str()),
@@ -1349,6 +1421,7 @@ async fn sync_reanchors_after_the_retention_window() {
                 app: shared.clone(),
                 node: LAPTOP,
                 fail_sync: Arc::default(),
+                tape: Arc::default(),
             },
             signer,
             config(&shared, Platform::Linux.as_str()),

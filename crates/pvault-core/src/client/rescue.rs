@@ -543,6 +543,10 @@ mod tests {
             }),
             "unknown field in the snapshot",
         );
+        // 2^20 + 1 empty manifests: a small file, not a chain.
+        let mut many = copy();
+        many.snapshot.manifests = vec![vec![]; (1 << 20) + 1];
+        malformed(&many.encode(), "too many manifests");
         // An array that claims to be huge: an error, not an allocation.
         let mut huge = RESCUE_COPY_MAGIC.to_vec();
         huge.extend([0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);

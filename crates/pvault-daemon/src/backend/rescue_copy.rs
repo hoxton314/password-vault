@@ -30,7 +30,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
 use super::DaemonTransport;
-use super::errors::{bad, internal};
+use super::errors::{bad, internal, is_chain_error};
 use super::local_tags::Tagged;
 use super::store::Store;
 use super::vault::{Vault, now_ms};
@@ -49,10 +49,12 @@ const AGE_MAGIC: &[u8] = b"age-encryption.org/v1\n";
 const MAX_AGE_MS: u64 = 24 * 3600 * 1000;
 /// The owner is told when the last good copy is older than this and new ones fail.
 const STALE_MS: u64 = 3 * MAX_AGE_MS;
-/// Shortest gap between two copies.
+/// Shortest gap between two copies in one unlock, and per MiB of the last one: a copy reads the whole
+/// vault again.
 const MIN_GAP: Duration = Duration::from_secs(60);
-/// Wait after a failure.
+/// Wait after a failure; doubled after each further one, up to [`MAX_RETRY`].
 const RETRY: Duration = Duration::from_secs(5 * 60);
+const MAX_RETRY: Duration = Duration::from_secs(4 * 3600);
 /// Longest read from the server, and longest run of `age`.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Most of `age`'s messages kept.
@@ -67,9 +69,9 @@ pub enum RescueNotice {
     Failing(Option<u64>),
 }
 
-/// Whether this build can keep a copy (Windows: not built).
+/// Whether this build can keep a copy (other systems: not built).
 fn supported() -> bool {
-    cfg!(unix)
+    cfg!(target_os = "linux")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +120,11 @@ struct State {
     setting: Setting,
     /// Changes with the setting: a copy made for an earlier one isn't kept.
     turn: u64,
+    /// The device signs out: nothing is kept any more.
+    stopped: bool,
+    /// Numbers the copies in the order they were begun, and the newest one kept.
+    begun: u64,
+    kept: u64,
     /// A step is running.
     running: bool,
     /// The file was compared with [`Last::sha256`] in this unlock.
@@ -143,11 +150,17 @@ impl RescueRam {
     pub(crate) fn stop(&self) {
         let mut s = self.lock();
         s.turn += 1;
+        s.stopped = true;
         s.setting = Setting::Off;
     }
 }
 
 impl State {
+    fn begin(&mut self) -> u64 {
+        self.begun += 1;
+        self.begun
+    }
+
     /// Reads the setting once per unlock.
     fn load(&mut self, store: &Store) -> &Setting {
         if matches!(self.setting, Setting::NotRead) {
@@ -165,8 +178,9 @@ impl State {
                 Ok(Tagged::Absent) => Setting::Off,
                 Ok(Tagged::Locked) => Setting::NotRead,
                 Err(e) => {
-                    tracing::warn!(error = %e, "the rescue copy's settings weren't read");
-                    Setting::NotRead
+                    // Not "off": the owner would never hear that the copy is no longer updated.
+                    tracing::warn!(error = %e, "the rescue copy's settings can't be read");
+                    Setting::Refused
                 }
             };
         }
@@ -176,16 +190,17 @@ impl State {
     fn failed(&mut self, e: &IpcError) {
         tracing::warn!(code = ?e.code, "the rescue copy wasn't written");
         self.error = Some(clean(&e.message));
+        let wait = RETRY.saturating_mul(1 << self.failures.min(10));
+        self.next = Instant::now().checked_add(wait.min(MAX_RETRY));
         self.failures += 1;
-        self.next = Instant::now().checked_add(RETRY);
     }
 
     /// The notice that is due now, if none was given in this unlock.
     fn notice(&mut self, now_ms: u64) -> Option<RescueNotice> {
         let n = match &self.setting {
             Setting::Refused => RescueNotice::NeedsTurningOn,
-            // The first failure may be a network that isn't up yet.
-            Setting::On(c) if self.failures >= 2 => {
+            // The first one counts: a PC that locks soon after each unlock never gets to a second.
+            Setting::On(c) if self.failures > 0 => {
                 let last = c.last.as_ref().map(|l| l.at_ms);
                 if last.is_some_and(|at| now_ms.abs_diff(at) < STALE_MS) {
                     return None;
@@ -226,9 +241,7 @@ async fn make<T: DaemonTransport>(
     recipients: &[String],
 ) -> Result<Made, IpcError> {
     let age = age_program()?;
-    let (snapshot, heads) = tokio::time::timeout(TIMEOUT, read(vault))
-        .await
-        .map_err(|_| IpcError::new(ErrorCode::Timeout, "the server did not answer in time"))??;
+    let (snapshot, heads) = read(vault).await?;
     let at_ms = now_ms();
     let plain = RescueCopy {
         made_at_ms: at_ms,
@@ -254,16 +267,28 @@ async fn read<T: DaemonTransport>(vault: &Vault<T>) -> Result<(RescueSnapshot, S
         {
             let mut c = vault.client().await;
             vault.ensure_live()?;
-            match c.rescue_snapshot().await {
+            // Before the time limit: a token refresh that is cut off loses the session.
+            if let Err(e) = c.ensure_fresh().await {
+                return Err(vault.note_error(&c, &e).await);
+            }
+            let read = tokio::time::timeout(TIMEOUT, c.rescue_snapshot())
+                .await
+                .map_err(|_| {
+                    IpcError::new(ErrorCode::Timeout, "the server did not answer in time")
+                })?;
+            match read {
                 Ok(Some(s)) => {
                     let heads = c.head_fingerprints().map_err(|e| super::errors::ipc(&e))?;
                     return Ok((s, heads_line(&heads)));
                 }
                 Ok(None) => {}
+                // Reads around another device's writes don't fit together. If something is really
+                // wrong with the chain, the sync below finds and reports it.
+                Err(e) if is_chain_error(&e) => {}
                 Err(e) => return Err(vault.note_error(&c, &e).await),
             }
         }
-        // Another device wrote since the last sync.
+        // Another device wrote since the last sync, or while this one read.
         vault.sync().await?;
     }
     Err(IpcError::new(
@@ -390,12 +415,14 @@ pub(crate) fn step<T: DaemonTransport>(
         }
         Setting::Off | Setting::NotRead => return None,
     };
-    let checked = s.checked;
+    // The whole file once per unlock, that it is there every time.
+    let checked = s.checked && vault.store().has_data_file(COPY_FILE);
     if checked && !conf.due(&heads, now_ms()) {
         return None;
     }
     s.running = true;
     let turn = s.turn;
+    let number = s.begin();
     drop(s);
     let running = Running(vault.clone());
     let notices = notices.clone();
@@ -417,16 +444,21 @@ pub(crate) fn step<T: DaemonTransport>(
         }
         let made = make(vault, &conf.recipients).await;
         let mut s = vault.rescue.lock();
-        if s.turn != turn || vault.is_dead() {
+        if s.turn != turn || s.kept > number || vault.is_dead() {
             return;
         }
-        if let Err(e) = made.and_then(|m| s.keep(vault.store(), conf.recipients, m)) {
+        if let Err(e) = made.and_then(|m| s.keep(vault.store(), conf.recipients, m, number)) {
             s.failed(&e);
             if let Some(n) = s.notice(now_ms()) {
                 let _ = notices.send(n);
             }
         }
     }))
+}
+
+/// The wait after a copy of `bytes`.
+fn gap(bytes: usize) -> Duration {
+    MIN_GAP.saturating_mul(u32::try_from(bytes >> 20).unwrap_or(u32::MAX).max(1))
 }
 
 /// Whether the file is the one written last.
@@ -439,7 +471,16 @@ fn intact(store: &Store, conf: &Conf) -> bool {
 
 impl State {
     /// Replaces the copy, then its settings.
-    fn keep(&mut self, store: &Store, recipients: Vec<String>, made: Made) -> Result<(), IpcError> {
+    fn keep(
+        &mut self,
+        store: &Store,
+        recipients: Vec<String>,
+        made: Made,
+        number: u64,
+    ) -> Result<(), IpcError> {
+        if self.stopped {
+            return Err(IpcError::new(ErrorCode::Locked, "the device signs out"));
+        }
         let conf = Conf {
             recipients,
             last: Some(made.last),
@@ -458,7 +499,8 @@ impl State {
         self.checked = true;
         self.error = None;
         self.failures = 0;
-        self.next = Instant::now().checked_add(MIN_GAP);
+        self.kept = number;
+        self.next = Instant::now().checked_add(gap(made.file.len()));
         Ok(())
     }
 }
@@ -482,10 +524,10 @@ pub(crate) fn status<T: DaemonTransport>(vault: &Vault<T>) -> RescueCopyView {
             v.state = RescueCopyState::On;
             v.recipients.clone_from(&c.recipients);
             v.made_ms = c.last.as_ref().map(|l| l.at_ms);
-            v.outdated = c
-                .last
-                .as_ref()
-                .is_none_or(|l| Some(&l.heads) != heads.as_ref());
+            v.outdated = !vault.store().has_data_file(COPY_FILE)
+                || c.last
+                    .as_ref()
+                    .is_none_or(|l| Some(&l.heads) != heads.as_ref());
             v.error.clone_from(&s.error);
         }
         Setting::Refused => v.state = RescueCopyState::NeedsTurningOn,
@@ -508,23 +550,7 @@ pub(crate) async fn turn_on<T: DaemonTransport>(
         .transpose()
         .map_err(|e| bad(e.to_string()))?;
     let recipients = combine(given, yubikeys.as_ref()).map_err(|e| bad(e.to_string()))?;
-    let before = status(vault).recipients;
-    let rows = recipients
-        .iter()
-        .map(|r| SettingChange {
-            label: if needs_plugin(r) || r.starts_with("age1tag") {
-                "YubiKey that opens the copy".into()
-            } else {
-                "Key that opens the copy".into()
-            },
-            from: if before.contains(r) {
-                short(r)
-            } else {
-                "none".into()
-            },
-            to: short(r),
-        })
-        .collect();
+    let rows = key_rows(&status(vault).recipients, &recipients);
     vault
         .confirm_mp_showing(
             prompts,
@@ -532,32 +558,92 @@ pub(crate) async fn turn_on<T: DaemonTransport>(
             rows,
         )
         .await?;
+    let (turn, number) = {
+        let mut s = vault.rescue.lock();
+        (s.turn, s.begin())
+    };
     let made = make(vault, &recipients).await?;
     let store = vault.store();
     {
         let mut s = vault.rescue.lock();
         vault.ensure_live()?;
+        if s.turn != turn {
+            return Err(changed_meanwhile());
+        }
         s.turn += 1;
-        match &yubikeys {
+        let io = |e: super::StoreError| internal(e.to_string());
+        let old = [COPY_FILE, IDENTITY_FILE].map(|f| (f, store.load_data_file(f)));
+        let done = match &yubikeys {
             Some(y) => store.save_data_file(IDENTITY_FILE, y.to_file().as_bytes()),
             None => store.remove_data_file(IDENTITY_FILE),
         }
-        .map_err(|e| internal(e.to_string()))?;
-        s.keep(store, recipients, made)?;
+        .map_err(io)
+        .and_then(|()| s.keep(store, recipients, made, number));
+        if let Err(e) = done {
+            // All or nothing: the earlier copy still opens with its own keys.
+            for (f, was) in old {
+                let _ = match was {
+                    Ok(Some(b)) => store.save_data_file(f, &b),
+                    Ok(None) => store.remove_data_file(f),
+                    Err(_) => Ok(()),
+                };
+            }
+            return Err(e);
+        }
         s.noticed = false;
     }
     tracing::info!("the rescue copy is on");
     Ok(status(vault))
 }
 
+fn changed_meanwhile() -> IpcError {
+    IpcError::new(
+        ErrorCode::Conflict,
+        "the rescue copy's settings changed meanwhile",
+    )
+}
+
+/// The prompt's rows: every key that will open the copy, and every one that no longer will.
+fn key_rows(before: &[String], after: &[String]) -> Vec<SettingChange> {
+    let row = |r: &String, from: String, to: String| SettingChange {
+        label: if needs_plugin(r) || r.starts_with("age1tag") {
+            "YubiKey that opens the copy".into()
+        } else {
+            "Key that opens the copy".into()
+        },
+        from,
+        to,
+    };
+    after
+        .iter()
+        .map(|r| {
+            let from = if before.contains(r) {
+                short(r)
+            } else {
+                "none".into()
+            };
+            row(r, from, short(r))
+        })
+        .chain(
+            before
+                .iter()
+                .filter(|r| !after.contains(r))
+                .map(|r| row(r, short(r), "removed".into())),
+        )
+        .collect()
+}
+
 /// [`Request::RescueCopyNow`](pvault_native::ipc::Request::RescueCopyNow).
 pub(crate) async fn write_now<T: DaemonTransport>(
     vault: &Vault<T>,
 ) -> Result<RescueCopyView, IpcError> {
-    let (recipients, turn) = {
+    let (recipients, turn, number) = {
         let mut s = vault.rescue.lock();
         match s.load(vault.store()) {
-            Setting::On(c) => (c.recipients.clone(), s.turn),
+            Setting::On(c) => {
+                let recipients = c.recipients.clone();
+                (recipients, s.turn, s.begin())
+            }
             Setting::Refused => {
                 return Err(bad("the rescue copy must be turned on again first"));
             }
@@ -569,12 +655,12 @@ pub(crate) async fn write_now<T: DaemonTransport>(
         let mut s = vault.rescue.lock();
         vault.ensure_live()?;
         if s.turn != turn {
-            return Err(IpcError::new(
-                ErrorCode::Conflict,
-                "the rescue copy's settings changed meanwhile",
-            ));
+            return Err(changed_meanwhile());
         }
-        if let Err(e) = made.and_then(|m| s.keep(vault.store(), recipients, m)) {
+        // A copy begun later is there already: this one must not replace it.
+        if s.kept < number
+            && let Err(e) = made.and_then(|m| s.keep(vault.store(), recipients, m, number))
+        {
             s.failed(&e);
             return Err(e);
         }
@@ -641,8 +727,6 @@ mod tests {
         };
         assert_eq!(s.notice(t + STALE_MS), None);
         s.failed(&e);
-        assert_eq!(s.notice(t + STALE_MS), None);
-        s.failed(&e);
         assert_eq!(s.notice(t + STALE_MS - 1), None);
         assert_eq!(s.notice(t + STALE_MS), Some(RescueNotice::Failing(Some(t))));
         assert_eq!(s.notice(t + STALE_MS), None);
@@ -652,6 +736,55 @@ mod tests {
         };
         assert_eq!(s.notice(t), Some(RescueNotice::NeedsTurningOn));
         assert_eq!(s.notice(t), None);
+    }
+
+    #[test]
+    fn waits_grow_with_the_size_and_with_failures() {
+        assert_eq!(gap(10), MIN_GAP);
+        assert_eq!(gap(75 << 20), MIN_GAP * 75);
+        let mut s = State::default();
+        for want in [RETRY, RETRY * 2, RETRY * 4] {
+            let before = Instant::now();
+            s.failed(&internal("x"));
+            let wait = s.next.unwrap() - before;
+            assert!(wait >= want && wait < want + RETRY / 2, "{wait:?}");
+        }
+        for _ in 0..40 {
+            s.failed(&internal("x"));
+        }
+        assert!(s.next.unwrap() <= Instant::now() + MAX_RETRY);
+    }
+
+    #[test]
+    fn the_prompt_names_new_kept_and_removed_keys() {
+        let k = |s: &str| s.to_owned();
+        let rows = key_rows(&[k("age1a"), k("age1tag1b")], &[k("age1a"), k("age1c")]);
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|r| (r.label.as_str(), r.from.as_str(), r.to.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Key that opens the copy", "age1a", "age1a"),
+                ("Key that opens the copy", "none", "age1c"),
+                ("YubiKey that opens the copy", "age1tag1b", "removed"),
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_is_kept_after_a_sign_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::new(tmp.path().join("d"), tmp.path().join("r"));
+        let ram = RescueRam::default();
+        ram.stop();
+        let made = Made {
+            file: b"file".to_vec(),
+            last: conf(0).last.unwrap(),
+        };
+        assert!(ram.lock().keep(&store, vec![], made, 1).is_err());
+        assert!(!store.has_data_file(COPY_FILE));
     }
 
     #[test]

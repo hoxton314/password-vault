@@ -115,9 +115,19 @@ it goes through the same checks as a server backup (§4).
 5. The new file replaces the old one atomically.
 
 **When:** in the background after an unlocked request or on the daemon's timer, if a head changed, if the file
-is missing or isn't the one written last (compared once per unlock), or if the copy is 24 hours old. At least a
-minute lies between two copies, five minutes after a failure. A lock stops one that is being made; the next
-unlock makes it.
+is missing or isn't the one written last (its content is compared once per unlock), or if the copy is 24 hours
+old. A lock stops one that is being made; the next unlock makes it.
+
+**How often:** a copy reads the whole vault again, so within one unlock at least a minute lies between two, and
+a minute per MiB of the last one if that is longer. After a failure five minutes, doubled each time up to four
+hours. `now` doesn't wait.
+
+**Size.** A copy holds each vault's manifests since the vault's last checkpoint (since the newest restore, for a
+vault in that restore), because a reader without a memory has to check them. Every manifest lists every item
+(56 bytes each), and checkpoints move only with account writes (crypto §5.1), so the copy grows with each
+change until the next one. A vault with 1000 items and 3500 changes since its last checkpoint reaches the limit;
+copies then fail and the owner is told. **Open:** whether a client should write a checkpoint by itself when a
+chain is long (§9).
 
 ### 7.3 What opens it
 
@@ -127,7 +137,8 @@ they must be of one kind; the daemon says so before it asks for anything. The Yu
 with `age-plugin-yubikey` (`docs/SELF-HOSTING.md` §9).
 
 - **Turning it on and changing the recipients asks for the `MP`,** from any connection, and the prompt shows
-  each key. Whoever can add a recipient gets every item's ciphertext and can guess the `MP` offline.
+  each key, also those that will no longer open it. Whoever can add a recipient gets every item's ciphertext
+  and can guess the `MP` offline.
 - The first copy must succeed; otherwise nothing changes.
 - The settings are in `rescue-copy.conf`: recipients, and the heads, hash and time of the last copy, with an
   HMAC under the `KEK` as the other settings of the daemon. Settings that don't verify, or a copy without
@@ -145,16 +156,24 @@ the identity and the settings, and so does signing this device out: the copy bel
 account. Status, `now` and `off` don't ask for the `MP`.
 
 A desktop notification, at most one per unlock and without vault contents: the copy must be turned on again, or
-at least two tries failed and the last good copy is three days old or older.
+a try failed and the last good copy is three days old or older (or there is none).
 
 ### 7.5 Risks accepted
 
-- Other code of the same user can delete the copy, or put back older settings that the owner once confirmed
-  under the same `MP` (for example with a key that was removed since). It can't add a key of its own. If a
-  removed key may be in wrong hands, change the `MP` too.
+- Other code of the same user can delete the copy together with its settings (it then looks like it was never
+  turned on), or put back older settings that the owner once confirmed under the same `MP` (for example with a
+  key that was removed since). It can't add a key of its own. If a removed key may be in wrong hands, change
+  the `MP` too.
 - `age` and its plugin see the CBOR, that is ciphertext the server has as well, never an item's plaintext.
 - The PC's copy is as new as this PC's last unlocked sync. What another device wrote later isn't in it.
 
 ## 8. Later phases
 
 3. A read-only screen in the desktop app, and a reminder to practise. A phone later.
+
+## 9. Open
+
+- **Long chains** (§7.2 "Size"). The API has what is needed (an account write that only moves the checkpoints,
+  api.md §5.2), but no client makes one by itself today, and it would be a write in the background to a chain
+  that is never pruned. It doesn't help a vault in a restore: its chain counts from there until the next one
+  (crypto §5.6, "Server retention"). Owner's decision.

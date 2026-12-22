@@ -883,9 +883,12 @@ impl<T: Transport> Vault<T> {
             .map_err(|e| internal(e.to_string()))
     }
 
-    /// The heads of the last sync or commit.
+    /// The heads as the client has them; while a request holds it, those last announced.
     pub(crate) fn heads(&self) -> Option<HeadFingerprints> {
-        lock(&self.heads).clone()
+        // Not every account write announces its heads ([`Self::changed`]).
+        self.try_client()
+            .and_then(|c| c.head_fingerprints().ok())
+            .or_else(|| lock(&self.heads).clone())
     }
 
     /// Announces [`Event::ItemsChanged`] if the heads moved since the last call.

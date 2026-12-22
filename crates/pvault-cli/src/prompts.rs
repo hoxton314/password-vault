@@ -150,7 +150,18 @@ pub async fn handle_prompt_with(client: &IpcClient, ui: &Arc<dyn Ui>, p: Prompt,
                 _ => PromptAnswer::Cancel,
             }
         }
-        PromptKind::ConfirmMasterPassword { purpose, .. } => {
+        PromptKind::ConfirmMasterPassword {
+            purpose, changes, ..
+        } => {
+            // What the daemon will change, from the daemon itself.
+            for c in &changes {
+                ui.notice(&format!(
+                    "  {}: {} → {}",
+                    clean(&c.label),
+                    clean(&c.from),
+                    clean(&c.to)
+                ));
+            }
             let text = format!("To {}, type the master password: ", clean(&purpose));
             let ui = ui.clone();
             match tokio::task::spawn_blocking(move || ui.secret(&text)).await {

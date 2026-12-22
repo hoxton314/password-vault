@@ -71,7 +71,8 @@ pub(crate) mod b64_opt {
 
 /// Array of base64url strings ↔ `Vec<Vec<u8>>`.
 pub(crate) mod b64_list {
-    use serde::{Deserialize, Deserializer, Serializer};
+    use serde::de::{Error as _, SeqAccess, Visitor};
+    use serde::{Deserializer, Serializer};
 
     use crate::encoding::{decode_b64url, encode_b64url};
 
@@ -80,10 +81,32 @@ pub(crate) mod b64_list {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<u8>>, D::Error> {
-        Vec::<String>::deserialize(d)?
-            .iter()
-            .map(|s| decode_b64url(s).map_err(|_| serde::de::Error::custom("bad base64url")))
-            .collect()
+        d.deserialize_seq(List)
+    }
+
+    /// Far above any manifest chain. Many empty entries would take 24 bytes of memory for each byte
+    /// of input.
+    const MAX: usize = 1 << 20;
+
+    struct List;
+
+    impl<'de> Visitor<'de> for List {
+        type Value = Vec<Vec<u8>>;
+
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("an array of base64url strings")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(s) = seq.next_element::<String>()? {
+                if out.len() == MAX {
+                    return Err(A::Error::custom("too many entries"));
+                }
+                out.push(decode_b64url(&s).map_err(|_| A::Error::custom("bad base64url"))?);
+            }
+            Ok(out)
+        }
     }
 }
 
