@@ -34,6 +34,29 @@ pub fn identity_path(data_dir: &Path) -> PathBuf {
     data_dir.join(IDENTITY_FILE)
 }
 
+/// The folders where the `age` program and its plugins may be: only an administrator writes to them.
+/// Never `$PATH`, which any program of the user can lead elsewhere.
+#[cfg(not(windows))]
+pub fn age_dirs() -> Vec<PathBuf> {
+    ["/usr/bin", "/usr/local/bin"].map(PathBuf::from).into()
+}
+
+/// The folders where the `age` program and its plugins may be: only an administrator writes to them.
+/// Never `%PATH%`, which any program of the user can lead elsewhere: `age` unpacked under
+/// `Program Files`, or installed there by `winget --scope machine`.
+#[cfg(windows)]
+pub fn age_dirs() -> Vec<PathBuf> {
+    pvault_win::known_folder::program_files()
+        .map(|p| vec![p.join("age"), p.join("WinGet").join("Links")])
+        .unwrap_or_default()
+}
+
+/// Where `age` is looked for in [`age_dirs`].
+pub fn age_programs() -> Vec<PathBuf> {
+    let name = if cfg!(windows) { "age.exe" } else { "age" };
+    age_dirs().into_iter().map(|d| d.join(name)).collect()
+}
+
 /// Why recipients or an identity file are refused. Never quotes the input: it may be a secret key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RecipientError {

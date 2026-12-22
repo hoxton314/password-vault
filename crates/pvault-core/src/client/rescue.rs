@@ -12,10 +12,11 @@
 //! old copy passed off as a new one, verifies. [`RescuedAccount::last_change_ms`] is the newest
 //! signed time in the copy; show it.
 //!
-//! **A device's own copy.** [`Client::rescue_snapshot`] reads the account again the way a new device
-//! would, opens it with the code above, and compares the heads with the ones this device verified
-//! against its HWMs, so a copy is only made of what this device accepted and is known to open.
-//! [`RescueCopy`] is its file format; the caller encrypts it before it reaches a disk.
+//! **A device's own copy.** [`Client::rescue_snapshot`] takes the account as this device has it open,
+//! verified against its HWMs, and opens it once with the code above, so a copy is only made of what this
+//! device accepted and is known to open. It holds the present state only: the newest manifests, not the
+//! chains behind them ([`verify_heads`]). [`RescueCopy`] is its file format; the caller encrypts it
+//! before it reaches a disk.
 
 use std::collections::BTreeMap;
 
@@ -32,8 +33,7 @@ use crate::encoding::{AccountId, ItemId, VaultId};
 use crate::kdf::{KdfParams, RecoveryKey, check_prelogin, derive_auth_key_and_kek};
 use crate::keys::{BundleKekAd, BundleRecoveryAd, UserKeyBundle};
 use crate::manifest::{
-    AccountManifest, ChainPoint, HeadKeys, VaultManifest, VerifierState, verify_account_chain,
-    verify_sync,
+    HeadKeys, VaultManifest, VerifierState, verify_account_chain, verify_heads, verify_sync,
 };
 use crate::model::{Details, Overview, OverviewBody, canonical_vault_settings};
 use crate::persist::{PersistError, check_version};
@@ -51,7 +51,7 @@ pub struct RescueVault {
     #[serde(with = "b64")]
     pub grant: Vec<u8>,
     /// Every stored manifest, ascending; the last one is the head. The server prunes old ones, so it
-    /// may start after seq 1.
+    /// may start after seq 1. With [`RescueSnapshot::heads_only`], the head alone.
     #[serde(with = "b64_list")]
     pub manifests: Vec<Vec<u8>>,
     /// Every live item.
@@ -79,11 +79,16 @@ pub struct RescueSnapshot {
     /// The bundle under the recovery kit.
     #[serde(with = "b64")]
     pub bundle_recovery: Vec<u8>,
-    /// Every account manifest, ascending from seq 1; the last one is the head.
+    /// Every account manifest, ascending from seq 1; the last one is the head. With
+    /// [`heads_only`](Self::heads_only), the head alone.
     #[serde(with = "b64_list")]
     pub manifests: Vec<Vec<u8>>,
     /// The vaults the account has a grant for.
     pub vaults: Vec<RescueVault>,
+    /// A device's own copy: no chains, checked by [`verify_heads`]. Says how the snapshot was read, never
+    /// what the copy claims: a server backup without its chains is refused.
+    #[serde(skip)]
+    pub heads_only: bool,
 }
 
 /// The first bytes of an encoded [`RescueCopy`].
@@ -161,65 +166,61 @@ impl RescueCopy {
         }
         Ok(Self {
             made_at_ms: c.made_at_ms,
-            snapshot: c.snapshot,
+            snapshot: RescueSnapshot {
+                heads_only: true,
+                ..c.snapshot
+            },
         })
     }
 }
 
 impl<T: Transport, S: DeviceSigner> Client<T, S> {
-    /// The account as the server has it now, for this device's own [`RescueCopy`]: everything a new
-    /// device would read, opened once with this unlock's keys by the code that reads a copy.
-    ///
-    /// `None` when its heads aren't the ones of this device's last [`sync`](Self::sync) (somebody
-    /// wrote in between): sync, then ask again. That comparison is what the HWMs do for a sync, so an
-    /// old state served for the copy alone is refused. The device state doesn't change.
-    pub async fn rescue_snapshot(&mut self) -> Result<Option<RescueSnapshot>> {
+    /// The account as of this device's last [`sync`](Self::sync) and its own writes since, for its own
+    /// [`RescueCopy`]: the newest manifests and every item, without earlier states. Nothing is read
+    /// from the server; what is in RAM was verified against the HWMs. It is opened once here with this
+    /// unlock's keys, by the code that reads a copy.
+    pub fn rescue_snapshot(&self) -> Result<RescueSnapshot> {
         self.require_session()?;
-        self.account()?;
-        let f = self.fetch_fresh().await?;
-        let key = RescueKey {
-            bundle: self.open_bundle(&f)?,
-            kdf: Some(self.keys()?.kdf),
-        };
-        let head = AccountManifest::decode(&f.head)?;
-        let vaults = f
-            .vaults
-            .into_iter()
-            .map(|mut v| {
-                // Nothing after the anchor: the head is the anchor itself.
-                if v.chain.last() != Some(&v.head) {
-                    v.chain.push(v.head);
-                }
-                RescueVault {
-                    id: v.id,
-                    role: v.role,
-                    grant: v.grant,
-                    manifests: v.chain,
-                    records: v.records.into_values().collect(),
-                }
-            })
-            .collect();
+        let a = self.account()?;
+        let keys = self.keys()?;
+        let head = a.head.body();
         let snapshot = RescueSnapshot {
             username: self.device.username.clone(),
             account_id: self.device.account_id,
-            kdf_params: head.body().kdf_params.to_vec(),
-            user_key_epoch: f.user_key_epoch,
-            recovery_gen: head.body().recovery_gen,
-            bundle_kek: f.bundle_kek,
-            bundle_recovery: f.bundle_recovery,
-            manifests: f.chain,
-            vaults,
+            kdf_params: head.kdf_params.to_vec(),
+            user_key_epoch: a.user_key_epoch,
+            recovery_gen: head.recovery_gen,
+            bundle_kek: a.bundle_kek.clone(),
+            bundle_recovery: a.bundle_recovery.clone(),
+            manifests: vec![a.head.bytes().to_vec()],
+            vaults: a
+                .vaults
+                .iter()
+                .map(|(id, v)| RescueVault {
+                    id: *id,
+                    role: v.role.clone(),
+                    grant: v.grant.clone(),
+                    manifests: vec![v.head.bytes().to_vec()],
+                    records: v.records.values().cloned().collect(),
+                })
+                .collect(),
+            heads_only: true,
         };
-        let opened = snapshot.clone().open(key, self.config.now())?;
-        let view = self.account()?;
-        let same = opened.head == view.head.point()
-            && opened.vaults.len() == view.vaults.len()
-            && opened.vaults.iter().all(|(id, v)| {
-                view.vaults
-                    .get(id)
-                    .is_some_and(|w| w.head.point() == v.head.point())
-            });
-        Ok(same.then_some(snapshot))
+        let bundle = UserKeyBundle::open_kek(
+            &a.bundle_kek,
+            &keys.kek,
+            &BundleKekAd {
+                account_id: self.device.account_id,
+                user_key_epoch: a.user_key_epoch,
+                kdf_params: keys.kdf,
+            },
+        )?;
+        let key = RescueKey {
+            bundle,
+            kdf: Some(keys.kdf),
+        };
+        snapshot.clone().open(key, self.config.now())?;
+        Ok(snapshot)
     }
 }
 
@@ -284,11 +285,20 @@ impl RescueSnapshot {
         }
     }
 
-    /// Verifies everything as a fresh device would and opens the vaults. All or nothing: one record
-    /// that doesn't match its manifest refuses the copy.
+    /// Verifies everything as a fresh device would ([`verify_sync`]; a device's own copy:
+    /// [`verify_heads`]) and opens the vaults. All or nothing: one record that doesn't match its
+    /// manifest refuses the copy.
     pub fn open(self, key: RescueKey, now_ms: u64) -> Result<RescuedAccount> {
         let state = VerifierState::new(self.account_id);
-        let anchors = self.anchors(&state)?;
+        let heads_only = self.heads_only;
+        let anchors = if heads_only {
+            if self.manifests.len() != 1 || self.vaults.iter().any(|v| v.manifests.len() != 1) {
+                return Err(Error::Protocol("a device's copy has one manifest each"));
+            }
+            BTreeMap::new()
+        } else {
+            self.anchors(&state)?
+        };
         let mut vaults = Vec::with_capacity(self.vaults.len());
         for v in self.vaults {
             let after = anchors.get(&v.id).copied().unwrap_or(0);
@@ -342,7 +352,11 @@ impl RescueSnapshot {
         };
         let pks = key.bundle.public_keys();
         let out = fetched.with_input(HeadKeys::from(&pks), key.kdf.as_ref(), now_ms, |i| {
-            verify_sync(&state, i)
+            if heads_only {
+                verify_heads(self.account_id, i)
+            } else {
+                verify_sync(&state, i)
+            }
         })?;
         let vaults = open_vaults(self.account_id, &key.bundle, fetched.vaults, &out)?;
         let last_change_ms = out
@@ -356,7 +370,6 @@ impl RescueSnapshot {
             username: self.username,
             account_id: self.account_id,
             last_change_ms,
-            head: out.account_head.point(),
             vaults,
         })
     }
@@ -386,7 +399,6 @@ pub struct RescuedAccount {
     username: String,
     account_id: AccountId,
     last_change_ms: u64,
-    head: ChainPoint,
     vaults: BTreeMap<VaultId, VaultView>,
 }
 
@@ -460,7 +472,8 @@ mod tests {
                 recovery_gen: 5,
                 bundle_kek: vec![6; 7],
                 bundle_recovery: vec![8; 9],
-                manifests: vec![vec![10; 11], vec![]],
+                heads_only: true,
+                manifests: vec![vec![10; 11]],
                 vaults: vec![RescueVault {
                     id: vault,
                     role: "owner".into(),

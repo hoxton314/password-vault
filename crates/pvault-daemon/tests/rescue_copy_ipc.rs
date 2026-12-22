@@ -404,27 +404,25 @@ async fn the_copy_is_the_owners_and_follows_the_vault() {
     assert!(Backup::read(&copy, Some(&key2)).is_err());
 
     // --- it follows an edit ---------------------------------------------------------------------
-    // Not at once (a minute's gap), so a new unlock here; `now` doesn't wait.
+    // At most once an hour, across unlocks too; `now` doesn't wait.
     let first = rig.copy();
     ui.add("Bank", "synthetic-bank-pw").await;
-    assert!(ui.status().await.outdated);
-    assert_eq!(rig.copy(), first);
     ui.relock(MP).await;
-    ui.wait("the edit", |v| !v.outdated).await;
-    assert_eq!(titles(&copy, &key, &mp), all(&["Bank"]));
-    ui.add("Phone", "synthetic-phone-pw").await;
-    assert!(!ui.view(Request::RescueCopyNow).await.outdated);
-    assert_eq!(titles(&copy, &key, &mp), all(&["Bank", "Phone"]));
-
-    // --- it is written again when the file is gone or another ------------------------------------
-    std::fs::remove_file(&copy).unwrap();
-    ui.relock(MP).await;
-    let until = Instant::now() + Duration::from_secs(30);
-    while !copy.exists() {
-        ui.status().await;
-        assert!(Instant::now() < until);
+    for _ in 0..20 {
+        assert!(ui.status().await.outdated);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert_eq!(rig.copy(), first);
+    assert!(!ui.view(Request::RescueCopyNow).await.outdated);
+    assert_eq!(titles(&copy, &key, &mp), all(&["Bank"]));
+
+    // --- it is written again when the file is gone or another ------------------------------------
+    // At once, with the edit since.
+    ui.add("Phone", "synthetic-phone-pw").await;
+    std::fs::remove_file(&copy).unwrap();
+    let v = ui.wait("the missing file", |v| !v.outdated).await;
+    assert_eq!(v.state, RescueCopyState::On);
+    assert_eq!(titles(&copy, &key, &mp), all(&["Bank", "Phone"]));
     std::fs::write(&copy, &first).unwrap();
     ui.relock(MP).await;
     let until = Instant::now() + Duration::from_secs(30);
@@ -454,8 +452,10 @@ async fn the_copy_is_the_owners_and_follows_the_vault() {
     .await;
     *ui.types.lock().unwrap() = MP2.into();
     ui.relock(MP2).await;
-    let v = ui.wait("the new password", |v| !v.outdated).await;
-    assert_eq!(v.state, RescueCopyState::On);
+    // The settings are still good; the copy follows like after any change.
+    let v = ui.status().await;
+    assert!(v.state == RescueCopyState::On && v.outdated, "{v:?}");
+    ui.view(Request::RescueCopyNow).await;
     let new = SecretString::from_str_copy(MP2);
     assert_eq!(
         titles(&copy, &key, &RescueFactor::MasterPassword(&new)),

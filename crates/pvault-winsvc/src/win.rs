@@ -5,7 +5,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pvault_daemon::backend::{AnyTransport, BACKGROUND_SYNC, DaemonBackend, Store, read_boot_id};
+use pvault_daemon::backend::{
+    AnyTransport, BACKGROUND_SYNC, DaemonBackend, RescueNotice, Store, read_boot_id, wall_clock_ms,
+};
 use pvault_daemon::daemon::{BootClock, Daemon};
 use pvault_daemon::tray::model::TrayIcon;
 use pvault_daemon::tray::reach::{Reachability, Tracked};
@@ -358,6 +360,35 @@ fn start_window_nudge<B: pvault_daemon::daemon::Backend>(
     });
 }
 
+/// Says when this PC's rescue copy (D119) is no longer kept up to date, unless the tray is off.
+fn start_rescue_notices(mut notices: broadcast::Receiver<RescueNotice>) {
+    if !launch::enabled(std::env::var("PVAULT_TRAY").ok().as_deref()) {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            let n = match notices.recv().await {
+                Ok(n) => n,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            };
+            let (title, text) = pvault_daemon::rescue_notice::text(n, wall_clock_ms());
+            let shown = tokio::task::spawn_blocking(move || {
+                pvault_win::session_window::warning_balloon(
+                    title,
+                    &text,
+                    &crate::tray::renderer(TrayIcon::Unlocked),
+                    Duration::from_secs(15),
+                )
+            })
+            .await;
+            if !matches!(shown, Ok(Ok(()))) {
+                tracing::info!("rescue copy: the notification could not be shown");
+            }
+        }
+    });
+}
+
 /// This boot's and logon's id (crypto §8.3), or, if Windows won't tell, a random id for this
 /// process: quick-unlock records then don't outlive a restart (fail closed). Without OS
 /// randomness either, the start is refused (an all-zero id would match across boots; P9A-7).
@@ -412,6 +443,7 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
     let logon_end = LogonEnd(store.clone(), parts.quick.clone());
     crate::parts::startup_cleanup(&store, &boot_id, tpm);
     let backend = DaemonBackend::new(transport, store, parts, boot_id)?;
+    start_rescue_notices(backend.rescue_notices());
     let daemon = Arc::new(Daemon::new(
         backend,
         pvault_daemon::daemon::startup_lock_policy(config.lock),

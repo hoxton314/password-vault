@@ -56,6 +56,12 @@ In the core (`pvault_core::client::rescue`), with the same functions as a client
    and every item record against its manifest. Vault chains start where a new device's would (§5.5, §5.6).
 4. All or nothing: one record that doesn't match refuses the copy.
 
+A PC's own copy (§7) has only the newest manifest of the account and of each vault. For it `verify_heads` takes the
+place of `verify_sync` in step 3: the same checks of the account head, the bundle, the grants and the items; every
+manifest signed by the key in the bundle and of the current epoch; no vault head older than the checkpoint in the
+account head. Not shown by such a copy: that a head descends from that checkpoint, and which keys came before. Which
+of the two applies is decided by the kind of the file, so a server backup without its chains is refused.
+
 **What this can't show:** a device remembers the newest state it has seen; the reader has no such memory.
 An old copy, or an old copy passed off as the newest, verifies. The reader therefore always shows when the
 copy says it was made (not signed), the newest signed time in it, and that a newer copy may exist.
@@ -90,44 +96,42 @@ be asked for from a script.
 ## 7. The PC's own copy (phase 2)
 
 The daemon keeps **one** encrypted copy of its own account, `~/.local/share/pvault/rescue-copy.age` (0600),
-while the vault is unlocked. The server's nightly backups don't change: they are the copies for a disaster,
-with history and attachments. Off by default; Linux only so far.
+while the vault is unlocked (Windows: `rescue-copy.age` in `%LOCALAPPDATA%\PasswordVault\data`, with the ACL of the
+daemon's other files). It holds what is needed in an outage: the present state of every item, no history and no
+attachments. The server's nightly backups don't change: they are the copies for a disaster, with both. Off by
+default; Linux and Windows.
 
 ### 7.1 Format
 
-`age` around `"pvault rescue copy\n"` and CBOR `{version: 1, made_at_ms, snapshot}`. The snapshot is what the
-reader takes from a server database for one account (§4): stored `KdfParams`, both bundles, grants, manifests
-and item records. Everything in it is ciphertext, signed, or known to the server; attachments are not in it.
-A newer version, an unknown field or trailing bytes are refused. At most 256 MiB. Nothing in it is trusted:
-it goes through the same checks as a server backup (§4).
+`age` around `"pvault rescue copy\n"` and CBOR `{version: 1, made_at_ms, snapshot}`. The snapshot is one account:
+`KdfParams`, both bundles, the grants, the item records, and **one manifest each** for the account and every
+vault, the newest. Everything in it is ciphertext, signed, or known to the server. Earlier manifests, deleted
+items' old versions and attachments are not in it. (An item's own list of previous passwords is: it is part of
+the item's encrypted details, which can't be taken apart without the item's key and a new signature.) A newer
+version, an unknown field, more than one manifest or trailing bytes are refused. At most 256 MiB. Nothing in it
+is trusted (§4).
 
 ### 7.2 Making it
 
-1. The core reads the account from the API as a new device would: the whole account chain, each vault's chain
-   from where a new device starts, every item. The device state doesn't change.
+1. The core takes the account as this device has it unlocked: the heads and records of the last sync, which were
+   checked against this device's HWMs, and its own writes since. It asks the server for nothing, so a copy can be
+   made during an outage too, and an old state served for the copy alone can't get into it.
 2. It opens the result once, with the reader's own code and this unlock's keys.
-3. The account head and every vault head must be those of this device's last sync, which were checked against
-   its HWMs. Otherwise another device wrote, or the server showed something else: sync and read again, at most
-   three times. So an old state served for the copy alone never becomes a copy.
-4. The installed `age` program encrypts it, through pipes. Plaintext CBOR never reaches a disk. `age` is
-   started only from `/usr/bin` or `/usr/local/bin`, with an empty environment except for that `PATH`, and must
-   exit with success within 60 s.
-5. The new file replaces the old one atomically.
+3. The installed `age` program encrypts it, through pipes. Plaintext CBOR never reaches a disk. `age` is
+   started by its full path and only from folders that an administrator writes to: `/usr/bin` or
+   `/usr/local/bin`; on Windows `Program Files\age` or `Program Files\WinGet\Links`, as the system names them, not
+   the environment. Its environment holds just those folders as `PATH` (and `SystemRoot` on Windows). It must exit
+   with success within 60 s.
+4. The new file replaces the old one atomically. There is never a second one.
 
-**When:** in the background after an unlocked request or on the daemon's timer, if a head changed, if the file
-is missing or isn't the one written last (its content is compared once per unlock), or if the copy is 24 hours
-old. A lock stops one that is being made; the next unlock makes it.
+**When** (owner, 2026-12-22: "najwyżej raz na godzinę"): in the background after an unlocked request or on the
+daemon's timer, if a head changed and the last copy is at least an hour old, or if the copy is 24 hours old. The
+hour counts across unlocks. If the file is missing or isn't the one written last (its content is compared once
+per unlock), a new one is made at once. `now` doesn't wait. After a failure five minutes pass, doubled each time up
+to four hours. A lock stops a copy that is being made; the next unlock makes it.
 
-**How often:** a copy reads the whole vault again, so within one unlock at least a minute lies between two, and
-a minute per MiB of the last one if that is longer. After a failure five minutes, doubled each time up to four
-hours. `now` doesn't wait.
-
-**Size.** A copy holds each vault's manifests since the vault's last checkpoint (since the newest restore, for a
-vault in that restore), because a reader without a memory has to check them. Every manifest lists every item
-(56 bytes each), and checkpoints move only with account writes (crypto §5.1), so the copy grows with each
-change until the next one. A vault with 1000 items and 3500 changes since its last checkpoint reaches the limit;
-copies then fail and the owner is told. **Open:** whether a client should write a checkpoint by itself when a
-chain is long (§9).
+A new `MP` or kit counts as a change like any other: until the next copy, the old one opens with the old `MP` or
+kit.
 
 ### 7.3 What opens it
 
@@ -156,7 +160,8 @@ the identity and the settings, and so does signing this device out: the copy bel
 account. Status, `now` and `off` don't ask for the `MP`.
 
 A desktop notification, at most one per unlock and without vault contents: the copy must be turned on again, or
-a try failed and the last good copy is three days old or older (or there is none).
+a try failed and the last good copy is three days old or older (or there is none). On Windows it is a balloon from
+the tray icon; `PVAULT_TRAY=off` turns it off with the tray.
 
 ### 7.5 Risks accepted
 
@@ -165,15 +170,9 @@ a try failed and the last good copy is three days old or older (or there is none
   key that was removed since). It can't add a key of its own. If a removed key may be in wrong hands, change
   the `MP` too.
 - `age` and its plugin see the CBOR, that is ciphertext the server has as well, never an item's plaintext.
-- The PC's copy is as new as this PC's last unlocked sync. What another device wrote later isn't in it.
+- The PC's copy is up to an hour behind this PC, and has nothing that another device wrote after this PC's last
+  unlocked sync.
 
 ## 8. Later phases
 
 3. A read-only screen in the desktop app, and a reminder to practise. A phone later.
-
-## 9. Open
-
-- **Long chains** (§7.2 "Size"). The API has what is needed (an account write that only moves the checkpoints,
-  api.md §5.2), but no client makes one by itself today, and it would be a write in the background to a chain
-  that is never pruned. It doesn't help a vault in a restore: its chain counts from there until the next one
-  (crypto §5.6, "Server retention"). Owner's decision.

@@ -32,30 +32,6 @@ pub(crate) enum Mode {
     AfterRestore(BTreeMap<VaultId, u64>),
 }
 
-impl Mode {
-    /// How a sync reads after the account chain in `j`. A restore (kind 0x02) in the served chain
-    /// resets each vault HWM to its checkpoint (crypto §5.5): the vault chain is read after that
-    /// checkpoint, every item in full.
-    fn after(j: &SyncWire) -> Self {
-        let restore = j
-            .account
-            .chain
-            .iter()
-            .filter_map(|m| AccountManifest::decode(m).ok())
-            .rfind(|m| m.body().kind == AccountManifestKind::Restore);
-        match restore {
-            Some(r) => Self::AfterRestore(
-                r.body()
-                    .vaults
-                    .iter()
-                    .filter_map(|v| v.checkpoint.map(|c| (v.vault_id, c.seq)))
-                    .collect(),
-            ),
-            None => Self::Delta,
-        }
-    }
-}
-
 /// One vault as read.
 pub(crate) struct Fetched1 {
     pub id: VaultId,
@@ -217,6 +193,7 @@ pub(crate) fn open_vaults(
             key,
             key_epoch: verified.vault_key_epoch(),
             role: v.role,
+            grant: v.grant,
             head,
             records: v.records,
         };
@@ -240,8 +217,25 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         let f = loop {
             self.ensure_fresh().await?;
             let j = self.sync_root(false).await?;
-            let mode = Mode::after(&j);
-            let f = self.fetch(j, &mode, &self.device.verifier).await?;
+            // A restore (kind 0x02) in the served chain resets each vault HWM to its checkpoint
+            // (crypto §5.5): the vault chain is read after that checkpoint, every item in full.
+            let restore = j
+                .account
+                .chain
+                .iter()
+                .filter_map(|m| AccountManifest::decode(m).ok())
+                .rfind(|m| m.body().kind == AccountManifestKind::Restore);
+            let mode = match restore {
+                Some(r) => Mode::AfterRestore(
+                    r.body()
+                        .vaults
+                        .iter()
+                        .filter_map(|v| v.checkpoint.map(|c| (v.vault_id, c.seq)))
+                        .collect(),
+                ),
+                None => Mode::Delta,
+            };
+            let f = self.fetch(j, &mode).await?;
             // A vault key rotation that landed between `/v1/sync` and a vault's reads leaves the
             // grant on the old epoch and the records on the new one: read again rather than hand
             // verification a torn read (a hint only; verification still decides).
@@ -279,33 +273,9 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         self.call_json(Call::get(path), "sync").await
     }
 
-    /// Everything a device that has seen nothing yet reads: the whole account chain, each vault's
-    /// manifests from where such a device starts, and every item. Neither the device state nor the
-    /// open vaults change.
-    pub(crate) async fn fetch_fresh(&mut self) -> Result<Fetched> {
-        let state = VerifierState::new(self.device.account_id);
-        let mut torn = 0;
-        loop {
-            self.ensure_fresh().await?;
-            let j = self.sync_root(true).await?;
-            let mode = Mode::after(&j);
-            let f = self.fetch(j, &mode, &state).await?;
-            if torn < TORN_EPOCH_RETRIES && f.epoch_torn() {
-                torn += 1;
-                continue;
-            }
-            return Ok(f);
-        }
-    }
-
-    /// Everything one sync reads: per vault the manifests and items `mode` asks for, from the
-    /// positions in `state`.
-    pub(crate) async fn fetch(
-        &self,
-        j: SyncWire,
-        mode: &Mode,
-        state: &VerifierState,
-    ) -> Result<Fetched> {
+    /// Everything one sync reads: per vault the manifests and items `mode` asks for.
+    pub(crate) async fn fetch(&self, j: SyncWire, mode: &Mode) -> Result<Fetched> {
+        let state = &self.device.verifier;
         // A vault with no HWM can only be verified from seq 1 or from the newest checkpoint of the
         // verified account chain (crypto §5.6/§5.7): a pre-pass of the core's account-chain check
         // gives the anchors; `verify_sync` repeats it and decides.

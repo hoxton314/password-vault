@@ -13,7 +13,7 @@ use super::sig::verify;
 use super::state::{ChainPoint, RestoreNotice, VaultVerifierState, VerifierState};
 use super::vault::VaultManifest;
 use super::{ManifestError, VAULT_RETENTION_MS, sha256};
-use crate::encoding::{EncodingError, VaultId};
+use crate::encoding::{AccountId, EncodingError, VaultId};
 use crate::kdf::KdfParams;
 use crate::keys::{UserPublicKeys, XWING_PK_LEN};
 use crate::sig::Ed25519PublicKey;
@@ -249,6 +249,118 @@ pub fn verify_sync(
     input: &SyncInput<'_>,
 ) -> Result<SyncOutcome, ManifestError> {
     let account = verify_account_chain(state, input.account_chain, input.account_head)?;
+    verify_state(account, input, |state, v| {
+        verify_vault_chain(state, &v.vault_id, v.chain, v.head, input.now_ms)
+    })
+}
+
+/// Verifies an account of which only the newest manifests are at hand (a device's own rescue copy,
+/// `rescue.md` §7): the same checks as [`verify_sync`] on the account head, the bundles, the grants, the
+/// vault heads and the items, without the chains behind the heads (`account_chain` and each `chain`
+/// aren't read).
+///
+/// The signatures are checked with the key in the decrypted bundle, and every manifest must be of the
+/// current epoch. A vault head older than the checkpoint in the account head is `rollback`. **Not
+/// shown:** that a head descends from the checkpoint, and which keys came before. The caller must have
+/// verified these heads against its own HWMs when it kept them; for anything a server serves, use
+/// [`verify_sync`].
+pub fn verify_heads(
+    account_id: AccountId,
+    input: &SyncInput<'_>,
+) -> Result<SyncOutcome, ManifestError> {
+    let account = verify_account_head(account_id, input.account_head)?;
+    verify_state(account, input, |state, v| {
+        verify_vault_head(state, &v.vault_id, v.head, input.now_ms)
+    })
+}
+
+/// The signature of an account head by the key it names; [`verify_state`] compares that key with the
+/// bundle's.
+fn verify_account_head(
+    account_id: AccountId,
+    head: &[u8],
+) -> Result<AccountChainOutcome, ManifestError> {
+    let head = AccountManifest::decode(head)?;
+    let b = head.body();
+    if b.account_id != account_id {
+        return Err(ManifestError::WrongChain);
+    }
+    if !verify(&b.user_ed25519_pk, head.signed_body(), head.sig()) {
+        return Err(ManifestError::BadSignature);
+    }
+    let mut state = VerifierState::new(account_id);
+    learn_epoch_key(&mut state, b.user_key_epoch, &b.user_ed25519_pk)?;
+    state.current_epoch = Some(b.user_key_epoch);
+    state.account = Some(head.point());
+    state.recovery_gen = Some(b.recovery_gen);
+    state.vaults = b
+        .vaults
+        .iter()
+        .map(|v| {
+            let vs = VaultVerifierState {
+                checkpoint: v.checkpoint,
+                ..VaultVerifierState::default()
+            };
+            (v.vault_id, vs)
+        })
+        .collect();
+    Ok(AccountChainOutcome {
+        state,
+        grants: VerifiedGrant::all(&head),
+        head,
+        verified: Vec::new(),
+        events: Vec::new(),
+    })
+}
+
+/// One vault head without its chain ([`verify_heads`]).
+fn verify_vault_head(
+    state: &VerifierState,
+    vault_id: &VaultId,
+    head: &[u8],
+    now_ms: u64,
+) -> Result<VaultChainOutcome, ManifestError> {
+    let vs = state
+        .vaults
+        .get(vault_id)
+        .ok_or(ManifestError::VaultUnlisted)?;
+    let head = VaultManifest::decode(head)?;
+    if head.body().vault_id != *vault_id {
+        return Err(ManifestError::WrongChain);
+    }
+    // No transition is known here, so an older epoch's signature is refused.
+    check_vault_manifest(state, vault_id, &head, None)?;
+    if let Some(cp) = vs.checkpoint {
+        if head.body().seq < cp.seq {
+            return Err(ManifestError::Rollback);
+        }
+        if head.body().seq == cp.seq && *head.hash() != cp.hash {
+            return Err(ManifestError::CheckpointMismatch);
+        }
+    }
+    Ok(VaultChainOutcome {
+        state: VaultVerifierState {
+            hwm: Some(head.point()),
+            signer_epoch: Some(head.body().signer_epoch),
+            checkpoint: vs.checkpoint,
+            last_verified_ms: Some(now_ms),
+        },
+        head,
+        reanchored: None,
+        fork_suspect: false,
+    })
+}
+
+/// Everything after the account head's own signature: the bundles, keys and `KdfParams` it is bound to,
+/// the vault list, and per vault the grant, the manifests (`check_vault`) and every item.
+fn verify_state(
+    account: AccountChainOutcome,
+    input: &SyncInput<'_>,
+    check_vault: impl Fn(
+        &VerifierState,
+        &VaultSyncInput<'_>,
+    ) -> Result<VaultChainOutcome, ManifestError>,
+) -> Result<SyncOutcome, ManifestError> {
     check_account_head(
         &account.head,
         &HeadBinding {
@@ -284,7 +396,7 @@ pub fn verify_sync(
     let mut vault_heads = BTreeMap::new();
     for (vault_id, v) in served {
         check_grant(&account.head, &vault_id, v.grant)?;
-        let out = verify_vault_chain(&account.state, &vault_id, v.chain, v.head, input.now_ms)?;
+        let out = check_vault(&account.state, v)?;
         check_vault_items(&out.head, v.records)?;
         if let Some(r) = out.reanchored {
             events.push(ChainEvent::VaultReanchored(r));

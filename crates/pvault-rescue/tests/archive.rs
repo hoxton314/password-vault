@@ -214,8 +214,9 @@ fn device_copy(made_at_ms: u64) -> Vec<u8> {
             bundle_kek: vec![2; 60],
             bundle_recovery: vec![3; 60],
             // More than the pipe and the reader's buffer hold.
-            manifests: vec![vec![4; 300_000]; 3],
+            manifests: vec![vec![4; 900_000]],
             vaults: vec![],
+            heads_only: true,
         },
     }
     .encode()
@@ -229,7 +230,8 @@ fn a_device_copy_opens_and_a_damaged_one_does_not() {
     let b = Backup::read(&write(d, "a", &good), None).unwrap();
     assert_eq!(b.made_ms(), Some(TS));
     assert_eq!(b.accounts().unwrap(), ["Owner"]);
-    assert_eq!(b.snapshot("oWNER").unwrap().manifests.len(), 3);
+    let s = b.snapshot("oWNER").unwrap();
+    assert!(s.heads_only && s.manifests.len() == 1);
     let Err(RescueError::NoAccount(name)) = b.snapshot("guest\u{1b}[2J") else {
         panic!()
     };

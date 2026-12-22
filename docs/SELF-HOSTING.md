@@ -512,12 +512,13 @@ pvault rescue pvault-<stamp>.tar.zst.age --identity pvault-backup.key --kit   # 
 It starts a small read-only prompt (`ls`, `show`, `copy`, `code`, `reveal`, `quit`), keeps everything in
 memory and changes nothing. The master password or kit is the one that was valid when the copy was made.
 
-**A copy your PC keeps by itself (Linux).** The daemon can write an encrypted copy of your account after
-every change, so there is a fresh one when the server is away. It holds no attachments and doesn't replace the
-backups above. A YubiKey opens it, or the offline backup key; the master password (or the kit) is needed as
+**A copy your PC keeps by itself (Linux, Windows).** The daemon can keep one encrypted copy of your account, at
+most an hour behind your changes, so there is a fresh one when the server is away. It holds your items as they
+are now, without history or attachments, and doesn't replace the backups above. A YubiKey opens it, or the offline backup key; the master password (or the kit) is needed as
 well. The backup key's file is never needed on the PC to write a copy, only its public key.
 
-Once, with the YubiKey plugged in (Arch package names; `age` must be in `/usr/bin` or `/usr/local/bin`):
+Once, on Linux, with the YubiKey plugged in (Arch package names; `age` must be in `/usr/bin` or
+`/usr/local/bin`):
 
 ```sh
 sudo pacman -S age age-plugin-yubikey pcsclite
@@ -526,6 +527,19 @@ age-plugin-yubikey                                    # makes a key on the YubiK
 age-plugin-yubikey --identity > yubikey-identity.txt  # which YubiKey and slot; not a secret
 pvault rescue-copy on --yubikey yubikey-identity.txt  # asks for the master password
 pvault rescue                                         # try it now: PIN, touch, master password
+```
+
+On Windows, install [`age`](https://github.com/FiloSottile/age/releases) and
+[`age-plugin-yubikey`](https://github.com/str4d/age-plugin-yubikey/releases) for all users: as administrator, put
+`age.exe`, `age-keygen.exe` and `age-plugin-yubikey.exe` into `C:\Program Files\age`. (`age` from
+`winget install --scope machine FiloSottile.age` works too. A copy installed for your user only isn't used, because
+any program of yours could replace it.) Then, in a terminal of your own:
+
+```powershell
+& "$env:ProgramFiles\age\age-plugin-yubikey.exe"
+& "$env:ProgramFiles\age\age-plugin-yubikey.exe" --identity | Out-File -Encoding ascii yubikey-identity.txt
+& "$env:LOCALAPPDATA\Programs\PasswordVault\pvault.exe" rescue-copy on --yubikey yubikey-identity.txt
+& "$env:LOCALAPPDATA\Programs\PasswordVault\pvault.exe" rescue
 ```
 
 - Repeat `age-plugin-yubikey` with your second YubiKey and put both identities in the file: either one then

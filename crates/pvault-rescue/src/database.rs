@@ -116,6 +116,7 @@ impl Database<'_> {
                         bundle_recovery: r.get("bundle_recovery")?,
                         manifests: Vec::new(),
                         vaults: Vec::new(),
+                        heads_only: false,
                     })
                 },
             )

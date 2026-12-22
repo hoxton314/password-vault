@@ -158,6 +158,7 @@ impl Backup {
             .arg(identity)
             .arg("--")
             .arg(path)
+            .env("PATH", age_path())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -229,15 +230,21 @@ impl Backup {
     }
 }
 
-/// `age` where a package manager installs it, before `$PATH`; elsewhere (Windows, Homebrew) `$PATH`.
+/// `age` where only an administrator can install it, before `$PATH` (Homebrew, a user's own copy).
 /// The program is trusted with the identity file, which may be the key of every backup, and with the
 /// archive's content.
 fn age_program() -> std::path::PathBuf {
-    ["/usr/bin/age", "/usr/local/bin/age"]
-        .iter()
-        .map(std::path::PathBuf::from)
+    pvault_native::rescue_copy::age_programs()
+        .into_iter()
         .find(|p| p.is_file())
         .unwrap_or_else(|| "age".into())
+}
+
+/// The `PATH` of `age`, for its plugins: the same folders first, then this process's own.
+fn age_path() -> std::ffi::OsString {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = pvault_native::rescue_copy::age_dirs();
+    std::env::join_paths(dirs.into_iter().chain(std::env::split_paths(&own))).unwrap_or(own)
 }
 
 /// Ends `age` when nothing more is read from it.

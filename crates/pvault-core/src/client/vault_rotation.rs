@@ -980,6 +980,7 @@ mod tests {
                 key,
                 key_epoch: 1,
                 role: "owner".into(),
+                grant: Vec::new(),
                 head,
                 records,
             },
@@ -1028,6 +1029,7 @@ mod tests {
             key: open_grant(f, p),
             key_epoch: p.key_epoch,
             role: "owner".into(),
+            grant: p.grant.as_bytes().to_vec(),
             head: p.manifest.clone(),
             records: p.puts.iter().map(|(r, _)| (r.item_id, r.clone())).collect(),
         }

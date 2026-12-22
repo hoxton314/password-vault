@@ -1,19 +1,13 @@
 //! Desktop notifications when this computer's rescue copy (D119) is no longer kept up to date
 //! ([`RescueNotice`], at most one per unlock). A copy that quietly stopped would be found out only when
-//! it is needed.
-
-use std::collections::HashMap;
-
-use tokio::sync::broadcast::{self, error::RecvError};
-use zbus::{Connection, Variant};
+//! it is needed. Windows: `pvault-winsvc` shows the same [`text`].
 
 use crate::backend::RescueNotice;
-use crate::nudge::{NOTIFICATIONS, NOTIFICATIONS_PATH};
 
 const DAY_MS: u64 = 24 * 3600 * 1000;
 
 /// The summary and body of `n`.
-fn text(n: RescueNotice, now_ms: u64) -> (&'static str, String) {
+pub fn text(n: RescueNotice, now_ms: u64) -> (&'static str, String) {
     match n {
         RescueNotice::NeedsTurningOn => (
             "The rescue copy is no longer updated",
@@ -38,7 +32,15 @@ fn text(n: RescueNotice, now_ms: u64) -> (&'static str, String) {
 }
 
 /// Shows every notice of `notices` on the session bus `conn`, until the daemon ends.
-pub fn start(conn: Connection, mut notices: broadcast::Receiver<RescueNotice>) {
+#[cfg(unix)]
+pub fn start(conn: zbus::Connection, mut notices: tokio::sync::broadcast::Receiver<RescueNotice>) {
+    use std::collections::HashMap;
+
+    use tokio::sync::broadcast::error::RecvError;
+    use zbus::Variant;
+
+    use crate::nudge::{NOTIFICATIONS, NOTIFICATIONS_PATH};
+
     tokio::spawn(async move {
         loop {
             let n = match notices.recv().await {
@@ -46,10 +48,7 @@ pub fn start(conn: Connection, mut notices: broadcast::Receiver<RescueNotice>) {
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             };
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-            let (summary, body) = text(n, now);
+            let (summary, body) = text(n, crate::backend::wall_clock_ms());
             let hints: HashMap<&str, Variant<'_>> = HashMap::from([
                 ("urgency", Variant::U8(1)),
                 (

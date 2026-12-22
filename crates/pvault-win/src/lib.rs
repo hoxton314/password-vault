@@ -4,6 +4,7 @@
 //!
 //! - [`sddl`]: the named pipe's name and security descriptor (pure, tested on Linux).
 //! - [`paths`]: `%LOCALAPPDATA%\PasswordVault\…`, the Windows layout of `pvault_native::paths`.
+//! - `known_folder` (Windows): `Program Files` and the Windows folder, asked from the system.
 //! - [`boot`]: the 16-byte `boot_id` of crypto §8.3 (boot counter + logon session).
 //! - [`net`]: the Tailscale adapter's tailnet addresses (the HTTPS transport binds to them).
 //! - [`ncrypt`]: TPM device keys and quick unlock through the Platform Crypto Provider (crypto
@@ -63,6 +64,8 @@ pub mod tray;
 pub mod harden;
 #[cfg(windows)]
 pub mod icon;
+#[cfg(windows)]
+pub mod known_folder;
 #[cfg(windows)]
 pub mod parent_console;
 #[cfg(windows)]

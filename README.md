@@ -377,7 +377,7 @@ Other setups are described in [docs/self-hosting/](docs/self-hosting/).
 - **Restore:** the server goes into a "restore pending" state; every session ends, and a native client
   must confirm the restore with the master password and a security key.
 - **When the server is away:** `pvault rescue` opens a copy read-only, with the master password or the
-  recovery kit. On Linux the PC can keep an encrypted copy up to date by itself, opened by a YubiKey
+  recovery kit. On Linux and Windows the PC can keep an encrypted copy by itself, opened by a YubiKey
   ([docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) §9).
 
 > **The deployment profile.** The clients have the server built in, on purpose: you can't point a

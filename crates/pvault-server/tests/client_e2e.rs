@@ -11,7 +11,6 @@
 mod common;
 mod signup_webauthn_support;
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -58,21 +57,6 @@ struct InProc {
     node: Node,
     /// When set, `GET /v1/sync` answers 503 (a server that went away after a write).
     fail_sync: Arc<AtomicBool>,
-    /// A server that shows an older state: records the answers to reads, or gives them again.
-    tape: Arc<Mutex<Tape>>,
-}
-
-#[derive(Default)]
-enum Tape {
-    #[default]
-    Off,
-    Record(BTreeMap<String, Response>),
-    Play(BTreeMap<String, Response>),
-}
-
-/// The path without the cursor of the event list, which moves with each sync.
-fn tape_key(path: &str) -> String {
-    path.split("&events_after=").next().unwrap().to_owned()
 }
 
 impl Transport for InProc {
@@ -93,13 +77,7 @@ impl Transport for InProc {
         let headers = req.headers.clone();
         let body = req.body.clone();
         let fail = self.fail_sync.load(Ordering::SeqCst) && path.starts_with("/v1/sync");
-        let tape = self.tape.clone();
-        let read = method == http::Method::GET;
         async move {
-            if read && let Tape::Play(t) = &*tape.lock().unwrap() {
-                let r = t.get(&tape_key(&path)).expect("recorded");
-                return Ok(copy_of(r));
-            }
             if fail {
                 return Ok(Response {
                     status: 503,
@@ -115,7 +93,7 @@ impl Transport for InProc {
                 r = r.body(b);
             }
             let resp = r.send().await;
-            let resp = Response {
+            Ok(Response {
                 status: resp.status.as_u16(),
                 headers: resp
                     .headers
@@ -123,20 +101,8 @@ impl Transport for InProc {
                     .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned()))
                     .collect(),
                 body: resp.body.to_vec(),
-            };
-            if read && let Tape::Record(t) = &mut *tape.lock().unwrap() {
-                t.insert(tape_key(&path), copy_of(&resp));
-            }
-            Ok(resp)
+            })
         }
-    }
-}
-
-fn copy_of(r: &Response) -> Response {
-    Response {
-        status: r.status,
-        headers: r.headers.clone(),
-        body: r.body.clone(),
     }
 }
 
@@ -166,23 +132,11 @@ fn setup_with(
     name: &str,
     fail_sync: Arc<AtomicBool>,
 ) -> Setup<InProc, SoftwareSigner> {
-    setup_taped(shared, node, platform, name, fail_sync, Arc::default())
-}
-
-fn setup_taped(
-    shared: &Shared,
-    node: Node,
-    platform: Platform,
-    name: &str,
-    fail_sync: Arc<AtomicBool>,
-    tape: Arc<Mutex<Tape>>,
-) -> Setup<InProc, SoftwareSigner> {
     Setup::new(
         InProc {
             app: shared.clone(),
             node,
             fail_sync,
-            tape,
         },
         SoftwareSigner::generate(&mut OsRng).unwrap(),
         config(shared, platform.as_str()),
@@ -262,18 +216,14 @@ fn snapshot(path: &std::path::Path) -> RescueSnapshot {
 }
 
 /// Without the server, a copy of its database shows what the synced client `c` shows, with the `MP`
-/// and with the kit of that moment. So does the device's own copy, which `c` makes from the API.
-async fn assert_rescue(app: &TestApp, c: &mut C, mp: &str, kit: &SecretString) {
+/// and with the kit of that moment. So does the device's own copy, which `c` makes without the server.
+fn assert_rescue(app: &TestApp, c: &C, mp: &str, kit: &SecretString) {
     let (_dir, path) = copy_db(app);
     let t = u64::try_from(app.now()).unwrap();
     assert_opens_like(&snapshot(&path), c, mp, kit, t);
 
-    let before = c.device_state().encode();
-    let own = c.rescue_snapshot().await.unwrap().expect("c is synced");
-    assert!(
-        c.device_state().encode() == before,
-        "making a copy changed the device state"
-    );
+    let own = c.rescue_snapshot().unwrap();
+    assert!(own.manifests.len() == 1 && own.vaults.iter().all(|v| v.manifests.len() == 1));
     let file = RescueCopy {
         made_at_ms: t,
         snapshot: own,
@@ -331,9 +281,42 @@ fn assert_opens_like(snap: &RescueSnapshot, c: &C, mp: &str, kit: &SecretString,
 }
 
 /// Copies somebody changed: each is refused, whatever was changed.
-fn assert_rescue_refuses_changes(app: &TestApp, mp: &str) {
+fn assert_rescue_refuses_changes(app: &TestApp, c: &C, mp: &str) {
     let (_dir, path) = copy_db(app);
-    let good = snapshot(&path);
+    let backup = snapshot(&path);
+    refuses_changes(app, &backup, mp);
+    let own = c.rescue_snapshot().unwrap();
+    refuses_changes(app, &own, mp);
+
+    let t = u64::try_from(app.now()).unwrap();
+    let mp = SecretString::from_str_copy(mp);
+    let refused = |what: &str, s: RescueSnapshot| {
+        let key = s.unlock(&RescueFactor::MasterPassword(&mp)).unwrap();
+        assert!(s.open(key, t).is_err(), "{what}");
+    };
+    // A device's copy has no chains; a server backup without them isn't taken for one.
+    let mut s = own.clone();
+    s.heads_only = false;
+    refused("a backup without its chains", s);
+    let mut s = backup.clone();
+    s.heads_only = true;
+    refused("a device's copy with chains", s);
+    // Older heads of the same account, in a device's copy.
+    let mut s = own.clone();
+    s.manifests = vec![backup.manifests[0].clone()];
+    refused("an older account head", s);
+    let mut s = own;
+    s.vaults[0].manifests = vec![backup.vaults[0].manifests[0].clone()];
+    refused("an older vault head", s);
+
+    let b = Backup::read(&path, None).unwrap();
+    assert!(matches!(
+        b.snapshot("nobody"),
+        Err(pvault_rescue::RescueError::NoAccount(_))
+    ));
+}
+
+fn refuses_changes(app: &TestApp, good: &RescueSnapshot, mp: &str) {
     let t = u64::try_from(app.now()).unwrap();
     let mp = SecretString::from_str_copy(mp);
     let f = RescueFactor::MasterPassword(&mp);
@@ -391,11 +374,6 @@ fn assert_rescue_refuses_changes(app: &TestApp, mp: &str) {
     let mut s = good.clone();
     s.kdf_params[1..5].copy_from_slice(&1024u32.to_be_bytes());
     assert_eq!(s.unlock(&f).unwrap_err().code(), "kdf_below_floor");
-    let b = Backup::read(&path, None).unwrap();
-    assert!(matches!(
-        b.snapshot("nobody"),
-        Err(pvault_rescue::RescueError::NoAccount(_))
-    ));
 }
 
 /// The terminal of a `pvault rescue` session.
@@ -616,7 +594,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
     let keys_now = l.security_keys().await.unwrap();
     assert_eq!(keys_now.len(), 2);
-    assert_rescue(&app(), &mut l, MP1, &kit).await;
+    assert_rescue(&app(), &l, MP1, &kit);
 
     // 2. A phone enrols (MP + YubiKey, iOS = web origin), signs in with the MP (boot marker), then
     //    quick-unlocks.
@@ -659,10 +637,9 @@ async fn whole_lifecycle_through_the_core_client() {
     let r = p.commit(v, vec![bank_edit], vec![]).await.unwrap();
     assert_eq!(r.retries, 1, "phone built on an old head");
     assert_eq!(title(&p, v, mail), "Mail");
-    assert!(
-        l.rescue_snapshot().await.unwrap().is_none(),
-        "the phone wrote since the laptop's last sync"
-    );
+    // The laptop's own copy is what it last verified, whatever the server has by now.
+    let items = |c: &C| c.rescue_snapshot().unwrap().vaults[0].records.len();
+    assert_eq!(items(&l) + 1, items(&p));
     l.sync().await.unwrap();
     assert_eq!(title(&l, v, bank), "Bank");
     // Different fields on both sides: merged (title from the laptop, password from the phone).
@@ -828,7 +805,7 @@ async fn whole_lifecycle_through_the_core_client() {
     assert!(rep.kdf_changed);
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &mut l, MP2, &kit).await;
+    assert_rescue(&app(), &l, MP2, &kit);
 
     // 6. Kit regeneration (step-up kit_regen, device-op 0x06): a wrong typed kit is refused locally.
     stepup(
@@ -851,7 +828,7 @@ async fn whole_lifecycle_through_the_core_client() {
     p.sync().await.unwrap();
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &mut l, MP2, &kit).await;
+    assert_rescue(&app(), &l, MP2, &kit);
 
     // 7. User-key rotation (step-up rotate_keys, device-op 0x09): new bundle and kit, every grant
     //    and vault manifest re-signed, the transition signed by both keys.
@@ -875,8 +852,8 @@ async fn whole_lifecycle_through_the_core_client() {
     );
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &mut l, MP2, &kit).await;
-    assert_rescue_refuses_changes(&app(), MP2);
+    assert_rescue(&app(), &l, MP2, &kit);
+    assert_rescue_refuses_changes(&app(), &l, MP2);
 
     // 8. The laptop revokes the phone: refused without a step-up, then step-up `revoke` bound to the
     //    phone's id.
@@ -944,7 +921,7 @@ async fn whole_lifecycle_through_the_core_client() {
     let e = l.sync().await.unwrap_err();
     assert_eq!(e.code(), "rollback", "{e:?}");
     assert!(
-        matches!(l.rescue_snapshot().await, Err(Error::Locked)),
+        matches!(l.rescue_snapshot(), Err(Error::Locked)),
         "no copy of a state this device doesn't accept"
     );
     let plan = l.prepare_restore().await.unwrap();
@@ -963,7 +940,7 @@ async fn whole_lifecycle_through_the_core_client() {
     assert_eq!(title(&l, v, doc_id), "Passport scan");
 
     l.sync().await.unwrap();
-    assert_rescue(&app(), &mut l, MP2, &kit).await;
+    assert_rescue(&app(), &l, MP2, &kit);
 
     // A vault made after the restore, with its first manifests pruned: the copy still opens, and so
     // does the vault on fresh devices below. Its chain starts at its own checkpoint,
@@ -978,7 +955,7 @@ async fn whole_lifecycle_through_the_core_client() {
     let t = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, t));
     assert!(pruned.manifests > 0, "{pruned:?}");
-    assert_rescue(&app(), &mut l, MP2, &kit).await;
+    assert_rescue(&app(), &l, MP2, &kit);
     // A fresh device enrolled now meets the restore and the pruned chain in its first sync.
     let fresh = setup(&shared, PHONE, Platform::Ios, "New phone");
     let pre = fresh.prelogin("owner").await.unwrap();
@@ -1138,7 +1115,7 @@ async fn whole_lifecycle_through_the_core_client() {
     );
     r.refresh_checkpoints().await.unwrap();
     r.sync().await.unwrap();
-    assert_rescue(&app(), &mut r, MP3, &typed).await;
+    assert_rescue(&app(), &r, MP3, &typed);
 
     // `pvault rescue`, the whole session. A sensitive login with a code, and a value that tries to
     // drive the terminal.
@@ -1230,15 +1207,7 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
     let (token, hash) = wa::setup_token();
     wa::install_token(&app(), hash);
     let fail = Arc::new(AtomicBool::new(false));
-    let tape: Arc<Mutex<Tape>> = Arc::default();
-    let s = setup_taped(
-        &shared,
-        LAPTOP,
-        Platform::Linux,
-        "Laptop",
-        fail.clone(),
-        tape.clone(),
-    );
+    let s = setup_with(&shared, LAPTOP, Platform::Linux, "Laptop", fail.clone());
     let mut flow = s
         .signup_begin(&SecretString::from_str_copy(&token), "owner")
         .await
@@ -1270,23 +1239,6 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
         .await
         .unwrap();
     l.sync().await.unwrap();
-
-    // D119: a server that shows this device an older, correctly signed state, for the rescue copy
-    // alone. The state opens; the heads aren't this device's.
-    *tape.lock().unwrap() = Tape::Record(BTreeMap::new());
-    assert!(l.rescue_snapshot().await.unwrap().is_some());
-    let old = match std::mem::take(&mut *tape.lock().unwrap()) {
-        Tape::Record(t) => t,
-        _ => unreachable!(),
-    };
-    let personal = l.vault_ids()[0];
-    add_login(&mut l, personal, "Newer", "pw-newer").await;
-    l.sync().await.unwrap();
-    *tape.lock().unwrap() = Tape::Play(old);
-    assert!(l.rescue_snapshot().await.unwrap().is_none());
-    *tape.lock().unwrap() = Tape::Off;
-    assert!(l.rescue_snapshot().await.unwrap().is_some());
-
     let seq_before = l.head_fingerprints().unwrap().account.seq;
 
     stepup(
@@ -1332,7 +1284,6 @@ async fn mp_change_with_failed_sync_is_committed_and_reported() {
             app: shared.clone(),
             node: LAPTOP,
             fail_sync: Arc::default(),
-            tape: Arc::default(),
         },
         signer,
         config(&shared, Platform::Linux.as_str()),
@@ -1404,7 +1355,7 @@ async fn sync_reanchors_after_the_retention_window() {
     let now = app().now();
     let pruned = app().db(move |c| pvault_server::routes::sync::retention::run(c, now));
     assert!(pruned.manifests > 0, "{pruned:?}");
-    assert_rescue(&app(), &mut l, MP1, &kit).await;
+    assert_rescue(&app(), &l, MP1, &kit);
 
     // 181 days on, the old device signs in again and syncs.
     app().clock.advance(181 * 24 * 3600 * 1000);
@@ -1421,7 +1372,6 @@ async fn sync_reanchors_after_the_retention_window() {
                 app: shared.clone(),
                 node: LAPTOP,
                 fail_sync: Arc::default(),
-                tape: Arc::default(),
             },
             signer,
             config(&shared, Platform::Linux.as_str()),

@@ -381,6 +381,7 @@ fn vault_view(
         key,
         key_epoch: 1,
         role: "owner".into(),
+        grant: Vec::new(),
         head,
         records,
     }

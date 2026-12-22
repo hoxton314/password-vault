@@ -116,7 +116,8 @@ fn view_text(v: &RescueCopyView) -> String {
         "Made:        {}{}\n",
         made.map_or_else(|| "never".into(), local_date_ms),
         if v.outdated {
-            " (the vault changed since; a new copy follows)"
+            " (the vault changed since; a new copy is made at most once an hour, or at once with \
+             `pvault rescue-copy now`)"
         } else {
             ""
         }

@@ -1,64 +1,54 @@
 //! The PC's own encrypted copy of the vault (D119 phase 2, `docs/spec/rescue.md` §7).
 //!
-//! While the vault is unlocked and the copy is on, a background step ([`step`]) writes a new one
-//! whenever a verified head moved, the file is missing or changed, or the last one is a day old. The
-//! core reads the account again as a new device would and opens it once
-//! ([`rescue_snapshot`](pvault_core::client::Client::rescue_snapshot)), the `age` program encrypts it
-//! to the owner's recipients, and it replaces the old file. What reaches the disk is `age` around the
-//! ciphertext and manifests the server has anyway; no plaintext and no key.
+//! While the vault is unlocked and the copy is on, a background step ([`step`]) writes a new one when
+//! a verified head moved and the last copy is an hour old, when the last one is a day old, or when the
+//! file is missing or changed. The core gives the account's present state as this device has it, opened
+//! once by the reader's code ([`rescue_snapshot`](pvault_core::client::Client::rescue_snapshot)), the
+//! `age` program encrypts it to the owner's recipients, and it replaces the old file. What reaches the
+//! disk is `age` around the ciphertext and manifests the server has anyway; no plaintext and no key.
 //!
 //! - **Recipients are the setting to protect:** somebody who can add their own gets every item's
 //!   ciphertext and can guess the master password offline. Setting them asks for the master password
 //!   again, and they are kept in a `KEK`-tagged file ([`super::local_tags`]): other code of the same
 //!   user can't write one that is accepted.
-//! - **`age` is started by its full path** ([`AGE`]) with an empty environment.
+//! - **`age` is started by its full path**, from folders only an administrator writes to
+//!   ([`crate::age`]).
 //! - **A copy that stops being updated must be noticed:** [`RescueNotice`], at most once per unlock.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use pvault_core::client::{HeadFingerprints, RESCUE_COPY_MAX_BYTES, RescueCopy, RescueSnapshot};
+use pvault_core::client::{HeadFingerprints, RESCUE_COPY_MAX_BYTES, RescueCopy};
 use pvault_native::ipc::{
     ErrorCode, IpcError, RescueCopyState, RescueCopyView, SettingChange, text::clean,
 };
 use pvault_native::rescue_copy::{
-    COPY_FILE, IDENTITY_FILE, YubiKeyIdentities, combine, needs_plugin, short,
+    COPY_FILE, IDENTITY_FILE, YubiKeyIdentities, age_programs, combine, needs_plugin, short,
 };
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
 use super::DaemonTransport;
-use super::errors::{bad, internal, is_chain_error};
+use super::errors::{bad, internal, ipc};
 use super::local_tags::Tagged;
 use super::store::Store;
 use super::vault::{Vault, now_ms};
+use crate::age;
 use crate::daemon::{BoxedStep, Prompter};
 
 /// The settings (recipients, and what the last copy holds), `KEK`-tagged.
 pub(crate) const CONF_FILE: &str = "rescue-copy.conf";
 
-/// Where the `age` program may be: directories only root writes to, never `$PATH`.
-const AGE: [&str; 2] = ["/usr/bin/age", "/usr/local/bin/age"];
-/// The `PATH` it gets, for its plugins.
-const AGE_PATH: &str = "/usr/bin:/usr/local/bin";
-const AGE_MAGIC: &[u8] = b"age-encryption.org/v1\n";
-
+/// Shortest time between two copies because of changes (the owner's choice, 2026-12-22).
+const CHANGED_MS: u64 = 3600 * 1000;
 /// A copy is written again after this long even if nothing changed, so that its date says something.
 const MAX_AGE_MS: u64 = 24 * 3600 * 1000;
 /// The owner is told when the last good copy is older than this and new ones fail.
 const STALE_MS: u64 = 3 * MAX_AGE_MS;
-/// Shortest gap between two copies in one unlock, and per MiB of the last one: a copy reads the whole
-/// vault again.
-const MIN_GAP: Duration = Duration::from_secs(60);
 /// Wait after a failure; doubled after each further one, up to [`MAX_RETRY`].
 const RETRY: Duration = Duration::from_secs(5 * 60);
 const MAX_RETRY: Duration = Duration::from_secs(4 * 3600);
-/// Longest read from the server, and longest run of `age`.
-const TIMEOUT: Duration = Duration::from_secs(60);
-/// Most of `age`'s messages kept.
-const MAX_STDERR: u64 = 4096;
 
 /// What the owner should know about the copy. Carries nothing about the vault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +61,7 @@ pub enum RescueNotice {
 
 /// Whether this build can keep a copy (other systems: not built).
 fn supported() -> bool {
-    cfg!(target_os = "linux")
+    cfg!(any(target_os = "linux", windows))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,10 +85,15 @@ struct Last {
 impl Conf {
     /// Whether a new copy is needed.
     fn due(&self, heads: &str, now_ms: u64) -> bool {
-        self.last
-            .as_ref()
+        self.last.as_ref().is_none_or(|l| {
+            let wait = if l.heads == heads {
+                MAX_AGE_MS
+            } else {
+                CHANGED_MS
+            };
             // `abs_diff`: a clock that was set back must not stop the copies.
-            .is_none_or(|l| l.heads != heads || now_ms.abs_diff(l.at_ms) >= MAX_AGE_MS)
+            now_ms.abs_diff(l.at_ms) >= wait
+        })
     }
 }
 
@@ -235,13 +230,21 @@ struct Made {
     last: Last,
 }
 
-/// Reads, checks and encrypts the account as it is now.
+/// Encrypts the account as this device last verified it. Asks the server for nothing.
 async fn make<T: DaemonTransport>(
     vault: &Vault<T>,
     recipients: &[String],
 ) -> Result<Made, IpcError> {
     let age = age_program()?;
-    let (snapshot, heads) = read(vault).await?;
+    let (snapshot, heads) = {
+        let c = vault.client().await;
+        vault.ensure_live()?;
+        let heads = c.head_fingerprints().map_err(|e| ipc(&e))?;
+        (
+            c.rescue_snapshot().map_err(|e| ipc(&e))?,
+            heads_line(&heads),
+        )
+    };
     let at_ms = now_ms();
     let plain = RescueCopy {
         made_at_ms: at_ms,
@@ -251,7 +254,9 @@ async fn make<T: DaemonTransport>(
     if plain.len() > RESCUE_COPY_MAX_BYTES {
         return Err(internal("the vault is too large for a rescue copy"));
     }
-    let file = encrypt(age, recipients, &plain).await?;
+    let file = age::encrypt(&age, recipients, &plain)
+        .await
+        .map_err(|e| internal(e.to_string()))?;
     Ok(Made {
         last: Last {
             heads,
@@ -262,123 +267,27 @@ async fn make<T: DaemonTransport>(
     })
 }
 
-async fn read<T: DaemonTransport>(vault: &Vault<T>) -> Result<(RescueSnapshot, String), IpcError> {
-    for _ in 0..3 {
-        {
-            let mut c = vault.client().await;
-            vault.ensure_live()?;
-            // Before the time limit: a token refresh that is cut off loses the session.
-            if let Err(e) = c.ensure_fresh().await {
-                return Err(vault.note_error(&c, &e).await);
-            }
-            let read = tokio::time::timeout(TIMEOUT, c.rescue_snapshot())
-                .await
-                .map_err(|_| {
-                    IpcError::new(ErrorCode::Timeout, "the server did not answer in time")
-                })?;
-            match read {
-                Ok(Some(s)) => {
-                    let heads = c.head_fingerprints().map_err(|e| super::errors::ipc(&e))?;
-                    return Ok((s, heads_line(&heads)));
-                }
-                Ok(None) => {}
-                // Reads around another device's writes don't fit together. If something is really
-                // wrong with the chain, the sync below finds and reports it.
-                Err(e) if is_chain_error(&e) => {}
-                Err(e) => return Err(vault.note_error(&c, &e).await),
-            }
-        }
-        // Another device wrote since the last sync, or while this one read.
-        vault.sync().await?;
-    }
-    Err(IpcError::new(
-        ErrorCode::Busy,
-        "the vault kept changing while it was copied",
-    ))
-}
-
-fn age_program() -> Result<&'static Path, IpcError> {
+fn age_program() -> Result<PathBuf, IpcError> {
     if !supported() {
         return Err(IpcError::new(
             ErrorCode::Unsupported,
             "the rescue copy isn't available on this system yet",
         ));
     }
-    AGE.iter()
-        .map(Path::new)
+    age_programs()
+        .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| {
             IpcError::new(
                 ErrorCode::NotFound,
-                "the age program isn't installed in /usr/bin (install the package `age`)",
+                if cfg!(windows) {
+                    "the age program isn't installed for all users (as administrator: \
+                 winget install --scope machine FiloSottile.age)"
+                } else {
+                    "the age program isn't installed in /usr/bin (install the package `age`)"
+                },
             )
         })
-}
-
-/// Runs `age --encrypt`: `plain` in through a pipe, the file out through another.
-async fn encrypt(age: &Path, recipients: &[String], plain: &[u8]) -> Result<Vec<u8>, IpcError> {
-    let failed = |what: &str| internal(format!("age could not encrypt the copy: {what}"));
-    let mut cmd = tokio::process::Command::new(age);
-    cmd.arg("--encrypt");
-    for r in recipients {
-        cmd.arg("--recipient").arg(r);
-    }
-    let mut child = cmd
-        .env_clear()
-        .env("PATH", AGE_PATH)
-        .current_dir("/")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| failed(&e.to_string()))?;
-    let (Some(mut stdin), Some(stdout), Some(stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(failed("no pipes"));
-    };
-    let work = async {
-        let feed = async move {
-            // `age` that gave up early closes the pipe; its exit status says why.
-            let _ = stdin.write_all(plain).await;
-            let _ = stdin.shutdown().await;
-        };
-        let ((), file, messages) = tokio::join!(feed, read_all(stdout), read_messages(stderr));
-        let status = child.wait().await.map_err(|e| failed(&e.to_string()))?;
-        if !status.success() {
-            return Err(failed(&messages));
-        }
-        file.map_err(|e| failed(&e.to_string()))
-    };
-    let file = tokio::time::timeout(TIMEOUT, work)
-        .await
-        .map_err(|_| failed("it did not finish"))??;
-    if !file.starts_with(AGE_MAGIC) || file.len() <= plain.len() {
-        return Err(failed("its output isn't a complete age file"));
-    }
-    Ok(file)
-}
-
-async fn read_all(mut r: impl AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    r.read_to_end(&mut out).await?;
-    Ok(out)
-}
-
-/// `age`'s messages on one line, shortened. The rest is read and dropped, so `age` never waits.
-async fn read_messages(mut r: impl AsyncRead + Unpin) -> String {
-    let mut out = Vec::new();
-    let _ = (&mut r).take(MAX_STDERR).read_to_end(&mut out).await;
-    let _ = tokio::io::copy(&mut r, &mut tokio::io::sink()).await;
-    let text = String::from_utf8_lossy(&out);
-    let lines: Vec<_> = text
-        .lines()
-        .map(str::trim)
-        // Its advice to report an unexpected error doesn't help here.
-        .filter(|l| !l.is_empty() && !l.contains("report unexpected"))
-        .collect();
-    clean(&lines.join(" "))
 }
 
 // --- keeping it ----------------------------------------------------------------------------------
@@ -456,11 +365,6 @@ pub(crate) fn step<T: DaemonTransport>(
     }))
 }
 
-/// The wait after a copy of `bytes`.
-fn gap(bytes: usize) -> Duration {
-    MIN_GAP.saturating_mul(u32::try_from(bytes >> 20).unwrap_or(u32::MAX).max(1))
-}
-
 /// Whether the file is the one written last.
 fn intact(store: &Store, conf: &Conf) -> bool {
     match (store.load_data_file(COPY_FILE), &conf.last) {
@@ -500,7 +404,7 @@ impl State {
         self.error = None;
         self.failures = 0;
         self.kept = number;
-        self.next = Instant::now().checked_add(gap(made.file.len()));
+        self.next = None;
         Ok(())
     }
 }
@@ -707,7 +611,9 @@ mod tests {
         assert!(!conf(t).due("h", t));
         assert!(!conf(t).due("h", t + MAX_AGE_MS - 1));
         assert!(conf(t).due("h", t + MAX_AGE_MS));
-        assert!(conf(t).due("other", t));
+        assert!(!conf(t).due("other", t + CHANGED_MS - 1));
+        assert!(conf(t).due("other", t + CHANGED_MS));
+        assert!(conf(t).due("other", t - CHANGED_MS));
         // The clock was set back.
         assert!(conf(t).due("h", t - MAX_AGE_MS));
         let none = Conf {
@@ -739,9 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_grow_with_the_size_and_with_failures() {
-        assert_eq!(gap(10), MIN_GAP);
-        assert_eq!(gap(75 << 20), MIN_GAP * 75);
+    fn waits_grow_with_failures() {
         let mut s = State::default();
         for want in [RETRY, RETRY * 2, RETRY * 4] {
             let before = Instant::now();
@@ -796,20 +700,5 @@ mod tests {
         assert!(intact(&s, &conf(0)));
         s.save_data_file(COPY_FILE, b"another").unwrap();
         assert!(!intact(&s, &conf(0)));
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_program_must_succeed_and_give_an_age_file() {
-        // Programs that take `--encrypt` as an unknown option, or ignore it.
-        for p in [
-            "/usr/bin/false",
-            "/usr/bin/true",
-            "/usr/bin/echo",
-            "/nowhere/age",
-        ] {
-            let e = encrypt(Path::new(p), &["r".into()], b"plain").await;
-            assert!(e.is_err(), "{p}");
-        }
     }
 }
