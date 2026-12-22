@@ -72,7 +72,7 @@ function seedDaemon(d: FakeDaemon): void {
   d.answers["fill_values"] = (f) =>
     new URL(String(f["url"])).hostname === "login.example.test" ? { result: { username: "paired@example.test", password: PASSWORD } } : { error: "no_match" };
   d.answers["copy_value"] = (f) =>
-    new URL(String(f["url"])).hostname === "login.example.test" ? { result: { value: PASSWORD } } : { error: "origin_mismatch" };
+    new URL(String(f["url"])).hostname === "login.example.test" || f["approve"] === true ? { result: { value: PASSWORD } } : { error: "origin_mismatch" };
   d.answers["passkey_get_candidates"] = () => ({
     result: {
       rp_id: "example.test",
@@ -572,7 +572,7 @@ describe("paired with the desktop app (D65)", () => {
     await popup.close();
   });
 
-  it("copy is scoped to the page: another site gets origin_mismatch and 'open the desktop app'", async () => {
+  it("D116: a copy for another site asks here first, then goes to the desktop app with `approve`", async () => {
     const page = await v.openSite("https", "other.example.test");
     const popup = await v.openPopup(page);
     await popup.getByTestId("search").fill("Paired");
@@ -580,9 +580,21 @@ describe("paired with the desktop app (D65)", () => {
     await popup.getByTestId("result").first().getByTestId("row-open").click({ timeout: 15_000 });
     const item = popup.getByTestId("item-view");
     await item.getByTestId("copy-password").click({ timeout: 15_000 });
-    await item.getByTestId("copy-status").getByText(/Open the desktop app/).waitFor({ timeout: 15_000 });
-    const req = d.log.filter((l) => l.msg["type"] === "copy_value").at(-1)!.msg;
-    assert.equal(new URL(String(req["url"])).hostname, "other.example.test");
+    const anyway = item.getByTestId("copy-anyway");
+    await anyway.waitFor({ timeout: 15_000 });
+    const last = () => d.log.filter((l) => l.msg["type"] === "copy_value").at(-1)!.msg;
+    assert.equal(new URL(String(last()["url"])).hostname, "other.example.test");
+    assert.equal("approve" in last(), false, "nothing is approved before the question");
+    await shot(popup, "copy-anyway");
+    await item.getByTestId("copy-anyway-yes").click();
+    await item.getByTestId("copy-status").getByText(/copied/i).waitFor({ timeout: 15_000 });
+    assert.equal(last()["approve"], true);
+    // Refused in the desktop app: said so, nothing copied.
+    d.answers["copy_value"] = () => ({ error: "origin_mismatch" });
+    await item.getByTestId("copy-password").click();
+    await item.getByTestId("copy-anyway-yes").click({ timeout: 15_000 });
+    await item.getByTestId("copy-status").getByText(/wasn't approved/).waitFor({ timeout: 15_000 });
+    seedDaemon(d);
     await popup.close();
     await page.close();
   });
@@ -611,6 +623,39 @@ describe("paired with the desktop app (D65)", () => {
     await page.waitForFunction((pw) => (document.querySelector("input[name=password]") as HTMLInputElement).value === pw, PASSWORD, { timeout: 15_000 });
     await popup.close().catch(() => undefined);
     await page.close();
+  });
+
+  it("D115 §13.4: Unlock in the locked in-page menu opens the desktop prompt; the page learns nothing", async () => {
+    d.setUnlocked(false);
+    await v.waitForWiped();
+    const page = await v.openSite("https", "login.example.test");
+    try {
+      const field = page.locator("input[name=email]");
+      await field.click();
+      await page.waitForFunction(() => document.documentElement.dataset["pvaultInline"] === "icon", undefined, { timeout: 15_000 });
+      await page.waitForTimeout(800);
+      const box = (await field.boundingBox())!;
+      await page.mouse.click(box.x + box.width - 6 - 13, box.y + box.height / 2);
+      await page.waitForFunction(() => document.documentElement.dataset["pvaultInline"] === "open", undefined, { timeout: 10_000 });
+      let f = page.frames().find((x) => x.url().endsWith("/inline.html"));
+      for (let i = 0; !f && i < 100; i++) {
+        await page.waitForTimeout(100);
+        f = page.frames().find((x) => x.url().endsWith("/inline.html"));
+      }
+      assert.ok(f, "the menu's frame");
+      const before = d.unlockRequests;
+      await f.getByTestId("inline-unlock").waitFor({ timeout: 10_000 });
+      assert.equal(await f.locator("input").count(), 0, "nothing to type into");
+      await page.waitForTimeout(800);
+      await shot(page, "inline-locked");
+      await f.getByTestId("inline-unlock").click();
+      await d.waitFor(() => d.unlockRequests === before + 1, 10_000, "unlock_request");
+      await f.getByTestId("inline-locked").getByText("Unlock in the desktop app's prompt.").waitFor({ timeout: 10_000 });
+    } finally {
+      d.setUnlocked(true);
+      await waitView(v, (x) => x.state === "unlocked", "unlocked again");
+      await page.close();
+    }
   });
 
   it("the popup's Lock locks the desktop app too", async () => {

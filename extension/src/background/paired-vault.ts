@@ -22,6 +22,7 @@ import {
 } from "../shared/vault-types.js";
 import { isFillWhich } from "../shared/rotation-autofill.js";
 import { isIdNumberType, parseAccepted, parseCaptured, parseIdentityRows, parseIdentityValues, parseSaveOffer } from "../shared/identity.js";
+import { parseRecipeLinks, parseRecipeRows, recipeRowWire } from "../shared/recipe.js";
 import { cardRowWire, isCardKind, parseCardAccepted, parseCardCaptured, parseCardRows, parseCardSaveOffer, parseCardValues } from "../shared/card.js";
 import { setThemeChanged, statusTheme } from "../shared/nm-protocol.js";
 import { isThemeId } from "../shared/theme.js";
@@ -152,11 +153,15 @@ export async function pairedVault(d: PairedVaultDeps, method: string, p: unknown
       // D24 in paired mode: the daemon's own prompt asks; the extension never takes the MP.
       throw new CodeError("not_available_paired");
     case "copy": {
-      const o = params(p, ["vaultId", "itemId", "field"]);
+      // `approve` (D116, form-fill §13.5): the owner said "copy anyway" for a login that doesn't match
+      // the page; the daemon asks in its own prompt. An older daemon ignores it (`origin_mismatch`).
+      const o = params(p, isObj(p) && "approve" in p ? ["vaultId", "itemId", "field", "approve"] : ["vaultId", "itemId", "field"]);
+      if ("approve" in o && o["approve"] !== true) throw new CodeError("bad_request");
+      const approve = o["approve"] === true ? { approve: true } : {};
       const field = o["field"];
       if (field !== "username" && field !== "password" && field !== "totp") throw new CodeError("bad_request");
       const pageUrl = await tabUrl(d);
-      const r = await d.request("copy_value", { vault_id: id(o["vaultId"]), item_id: id(o["itemId"]), field, url: pageUrl, top_url: null }, PROMPT_MS);
+      const r = await d.request("copy_value", { vault_id: id(o["vaultId"]), item_id: id(o["itemId"]), field, url: pageUrl, top_url: null, ...approve }, PROMPT_MS);
       return d.copyToClipboard(valueOf(r));
     }
     case "totp": {
@@ -309,6 +314,36 @@ export async function pairedVault(d: PairedVaultDeps, method: string, p: unknown
       await d.request("update_card", { vault_id: id(o["vaultId"]), item_id: id(o["itemId"]), url: url(o["url"]), top_url: urlOrNull(o["topUrl"]), captured: c, accepted }, PROMPT_MS);
       return { deviceState: null };
     }
+    // F5 custom form recipes (form-fill.md §14.4). The daemon checks the page, asks for the MP itself for
+    // a D24 recipe, and runs the core's checks on a save; the plan and the draft are the offscreen WASM's.
+    case "recipes": {
+      const o = params(p, ["url", "topUrl"]);
+      const rows = parseRecipeRows(await d.request("recipes", { url: url(o["url"]), top_url: urlOrNull(o["topUrl"]) }, timeoutMs));
+      if (!rows) throw new CodeError("bad_daemon_output");
+      return rows.map(recipeRowWire);
+    }
+    case "recipeValues": {
+      const o = params(p, ["vaultId", "itemId", "url", "topUrl"]);
+      // Rows for `recipePlan` only: the core parses them.
+      const v = await d.request("recipe_values", { vault_id: id(o["vaultId"]), item_id: id(o["itemId"]), url: url(o["url"]), top_url: urlOrNull(o["topUrl"]) }, PROMPT_MS);
+      if (!Array.isArray(v)) throw new CodeError("bad_daemon_output");
+      return v;
+    }
+    case "recipeLinks": {
+      const o = params(p, ["url", "topUrl", "form"]);
+      const f = o["form"];
+      if (!isObj(f) || !isObj(f["record"]) || !Array.isArray(f["values"])) throw new CodeError("bad_request");
+      const v = await d.request("recipe_links", { url: url(o["url"]), top_url: urlOrNull(o["topUrl"]), form: f }, timeoutMs);
+      if (!parseRecipeLinks(v, f["values"].length)) throw new CodeError("bad_daemon_output");
+      return v;
+    }
+    case "saveRecipe": {
+      const o = params(p, ["url", "topUrl", "recipe", "vaultId"]);
+      if (!isObj(o["recipe"])) throw new CodeError("bad_request");
+      const vaultId = idOrNull(o["vaultId"]);
+      const item = await d.request("save_recipe", { url: url(o["url"]), top_url: urlOrNull(o["topUrl"]), recipe: o["recipe"], ...(vaultId === null ? {} : { vault_id: vaultId }) }, PROMPT_MS);
+      return { item, deviceState: null };
+    }
     case "passkeyCreatePreflight":
     case "passkeyGetCandidates": {
       const o = params(p, ["optionsJson", "frameUrl", "topUrl", "ancestors"]);
@@ -384,6 +419,20 @@ export async function pairedVault(d: PairedVaultDeps, method: string, p: unknown
       if (changed === null) throw new CodeError("bad_daemon_output");
       return { changed, deviceState: null };
     }
+    case "neverSave": {
+      // D115 (form-fill §13.2): `never_save {url}` → `{never}`. An older daemon: `unsupported`.
+      const o = params(p, ["url"]);
+      const r = await d.request("never_save", { url: url(o["url"]) }, timeoutMs);
+      if (!isObj(r) || !isBool(r["never"])) throw new CodeError("bad_daemon_output");
+      return { never: r["never"] };
+    }
+    case "setNeverSave": {
+      const o = params(p, ["url", "on"]);
+      if (!isBool(o["on"])) throw new CodeError("bad_request");
+      const r = await d.request("set_never_save", { url: url(o["url"]), on: o["on"] }, timeoutMs);
+      if (!isObj(r) || !isBool(r["changed"])) throw new CodeError("bad_daemon_output");
+      return { changed: r["changed"], deviceState: null };
+    }
     case "setItemIcon": {
       // Item icons (data-model §17, ICONS brief "Stage 2"): `{vault_id, item_id, page_url, png}` →
       // `{written}`. The daemon re-checks the host rule against the item, ignores it while locked,
@@ -428,4 +477,4 @@ export async function pairedVault(d: PairedVaultDeps, method: string, p: unknown
 }
 
 /** The vault methods the offscreen save stash may run through the worker in paired mode. */
-export const STASH_METHODS: readonly string[] = ["findForSave", "match", "saveLogin", "updatePassword", "identitySaveOffer", "saveIdentity", "updateIdentity", "cardSaveOffer", "saveCard", "updateCard"];
+export const STASH_METHODS: readonly string[] = ["findForSave", "match", "saveLogin", "updatePassword", "setNeverSave", "identitySaveOffer", "saveIdentity", "updateIdentity", "cardSaveOffer", "saveCard", "updateCard"];

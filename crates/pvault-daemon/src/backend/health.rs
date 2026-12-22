@@ -24,7 +24,7 @@ use pvault_core::encoding::{ItemId, VaultId};
 use pvault_core::health::hibp::HibpPrefix;
 use pvault_core::health::view::{CheckState, HealthViewItem, check_value, health_json};
 use pvault_core::health::{
-    BreachResults, HealthItem, HealthReport, HibpCheck, HibpRanges, health_report,
+    BreachResults, HealthItem, HealthReport, HibpCheck, HibpRanges, expiring_cards, health_report,
 };
 use pvault_core::model::{Details, DetailsBody, Ms, Overview, OverviewBody};
 use pvault_core::rng::OsRng;
@@ -566,11 +566,12 @@ pub(crate) async fn health_view<T: DaemonTransport>(
             overview: ov,
         })
         .collect();
+    let cards = expiring_cards(ovs.iter().map(|(id, ov)| (*id, ov)), now_ms());
     let (checked_at, check) = {
         let st = lock(&vault.rot.hibp);
         (st.checked_at(), st.status())
     };
-    let json = health_json(&v, &r, &items, checked_at, check);
+    let json = health_json(&v, &r, &items, &cards, checked_at, check);
     serde_json::from_str(&json).map_err(|e| super::errors::internal(format!("health view: {e}")))
 }
 

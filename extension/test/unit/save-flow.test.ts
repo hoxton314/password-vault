@@ -59,7 +59,20 @@ function setup(initial: SessionStateName = "unlocked") {
   let docReply: (doc: string, m: unknown) => unknown = () => ({ ok: true });
   let tokenN = 0;
   let flow: SaveFlow;
+  let now = 1_000;
+  const vaultCalls: Array<[string, unknown]> = [];
+  const vaultReplies: Record<string, unknown> = { neverSave: { never: false }, match: { matches: [], siblings: [], context_warning: null }, setNeverSave: { changed: true, deviceState: "BAUG" } };
+  const stored: unknown[] = [];
   flow = new SaveFlow({
+    vault: async (m, p) => {
+      if (state !== "unlocked") throw new CodeError("locked");
+      vaultCalls.push([m, p]);
+      const r = vaultReplies[m];
+      if (r instanceof Error) throw r;
+      return r;
+    },
+    storeMissed: async (l) => void stored.push(l),
+    missedChanged: () => undefined,
     ready: async () => undefined,
     state: () => state,
     offscreen: async () => rpc,
@@ -84,9 +97,13 @@ function setup(initial: SessionStateName = "unlocked") {
     scheduleExpiryCheck: (ms) => void alarms.push(ms),
     afterSave: (...a) => void iconCalls.push(a),
     random: () => (++tokenN).toString(16).padStart(32, "0"),
-    now: () => 1_000,
+    now: () => now,
   });
   return {
+    vaultCalls,
+    vaultReplies,
+    stored,
+    setNow: (n: number) => (now = n),
     flow,
     rpcCalls,
     replies,
@@ -237,6 +254,9 @@ describe("save flow (service worker)", () => {
       sendToFrame: async () => undefined,
       scheduleExpiryCheck: () => undefined,
       setTabBadge: async () => undefined,
+      vault: async () => null,
+      storeMissed: async () => undefined,
+      missedChanged: () => undefined,
       lockNow: async () => {
         locked++;
       },
@@ -338,4 +358,134 @@ describe("save flow (service worker)", () => {
     await assert.rejects(t.flow.handlePage({ type: "generated.copy", value: "x" }), { message: "locked" });
   });
 
+});
+
+describe("logins submitted while locked (form-fill.md §13.1)", () => {
+  const SITE = "https://login.example.test/signin?token=x";
+  const submit = (t: ReturnType<typeof setup>, url = SITE, fresh = false) =>
+    t.flow.handleContent({ type: "content.saveCapture", username: "alice", password: "synthetic-pw", ...(fresh ? { fresh: true as const } : {}) }, content({ url, topUrl: url }));
+  const hosts = async (t: ReturnType<typeof setup>): Promise<string[]> => ((await t.flow.handlePage({ type: "save.missed" })) as { hosts: string[] }).hosts;
+
+  it("announces the site after the unlock; only its origin is kept, the page learns nothing", async () => {
+    const t = setup("locked");
+    assert.deepEqual(await submit(t), { action: "ignored" });
+    assert.equal(t.rpcCalls.length, 0, "nothing reaches the offscreen document");
+    assert.deepEqual(t.stored.at(-1), [{ origin: "https://login.example.test", fresh: false, at: 1_000, notice: false }]);
+    assert.equal(JSON.stringify(t.stored).includes("synthetic-pw") || JSON.stringify(t.stored).includes("alice"), false);
+    assert.equal(t.flow.missedCount, 0);
+    assert.deepEqual(await hosts(t), [], "nothing while locked");
+    t.setState("unlocked");
+    await t.flow.resolveMissed();
+    assert.equal(t.flow.missedCount, 1);
+    assert.deepEqual(await hosts(t), ["login.example.test"]);
+    await t.flow.handlePage({ type: "save.missedDismiss", host: "login.example.test" });
+    assert.deepEqual(await hosts(t), []);
+    assert.equal(t.stored.at(-1), null);
+  });
+
+  it("a plain sign-in on a site with a saved login isn't announced; a new password is", async () => {
+    const t = setup("locked");
+    t.vaultReplies["match"] = { matches: [{}], siblings: [], context_warning: null };
+    await submit(t);
+    await submit(t, "https://signup.example.test/join", true);
+    t.setState("unlocked");
+    assert.deepEqual(await hosts(t), ["signup.example.test"]);
+  });
+
+  it("not on a 'Never here' host; an older desktop app without the list doesn't stop it", async () => {
+    const t = setup("locked");
+    await submit(t);
+    t.setState("unlocked");
+    t.vaultReplies["neverSave"] = { never: true };
+    assert.deepEqual(await hosts(t), []);
+    const old = setup("locked");
+    old.vaultReplies["neverSave"] = new CodeError("unsupported");
+    await submit(old);
+    old.setState("unlocked");
+    assert.deepEqual(await hosts(old), ["login.example.test"]);
+  });
+
+  it("a lock ends the announcement, a refused unlock keeps what wasn't announced; it runs out after an hour", async () => {
+    const t = setup("locked");
+    await submit(t);
+    t.flow.onLock();
+    await t.flow.keepMissed(false);
+    t.setState("unlocked");
+    assert.deepEqual(await hosts(t), ["login.example.test"]);
+    t.flow.onLock();
+    assert.deepEqual(await hosts(t), []);
+    t.setState("locked");
+    await submit(t);
+    t.setNow(1_000 + 60 * 60_000);
+    t.setState("unlocked");
+    assert.deepEqual(await hosts(t), []);
+  });
+
+  it("a later save for the site removes it; at most eight sites, newest first; none without a device", async () => {
+    const t = setup("locked");
+    for (let i = 0; i < 10; i++) await submit(t, `https://s${i}.example.test/`);
+    t.setState("unlocked");
+    assert.deepEqual(await hosts(t), [9, 8, 7, 6, 5, 4, 3, 2].map((i) => `s${i}.example.test`));
+    t.replies["save.commit"] = { done: "saved", deviceState: "AQID", icon: null, host: "s5.example.test" };
+    await t.flow.handlePage({ type: "save.commit", action: "new", mp: null, vaultId: null });
+    assert.equal((await hosts(t)).includes("s5.example.test"), false);
+    const none = setup("no_device");
+    await submit(none);
+    assert.deepEqual(none.stored, []);
+  });
+
+  it("a restarted worker takes back only well-formed entries", async () => {
+    const t = setup("locked");
+    await t.flow.restoreMissed([
+      { origin: "https://ok.example.test", fresh: true, at: 1_000, notice: true },
+      { origin: "https://bad.example.test/path", fresh: true, at: 1_000, notice: false },
+      { origin: "javascript:alert(1)", fresh: true, at: 1_000 },
+      "x",
+    ]);
+    assert.equal(t.flow.missedCount, 0, "locked: not announced yet");
+    t.setState("unlocked");
+    assert.deepEqual(await hosts(t), ["ok.example.test"]);
+  });
+});
+
+describe("Never here and Save as new (D115)", () => {
+  async function bar(t: ReturnType<typeof setup>) {
+    const tok = (await t.flow.handleContent({ type: "content.saveBarOpen" }, content())) as { token: string };
+    const p = fakePort({ url: "chrome-extension://dyn/notify.html", tabId: 5, frameId: 9, documentId: "IFR" });
+    t.flow.onNotifyPort(p.port);
+    await p.send({ type: "notify.hello", token: tok.token, origin: "https://login.example.test" });
+    return p;
+  }
+
+  it("the bar's Never here goes to the stash, persists the commit and closes the bar", async () => {
+    const t = setup();
+    t.replies["save.never"] = { deviceState: "BAUG" };
+    const p = await bar(t);
+    await p.send({ type: "notify.never" });
+    assert.deepEqual(p.sent.at(-1), { type: "notify.result", done: "never" });
+    assert.deepEqual(t.rpcCalls.at(-1), ["save.never", { tabId: 5 }]);
+    assert.deepEqual(t.persisted, ["BAUG"]);
+    assert.ok(t.docMessages.some(([, , m]) => (m as { type: string }).type === "save.barClose"));
+  });
+
+  it("the bar's Save as new commits as_new without an MP", async () => {
+    const t = setup();
+    const p = await bar(t);
+    await p.send({ type: "notify.saveNew" });
+    assert.deepEqual(t.rpcCalls.find(([m]) => m === "save.commit"), ["save.commit", { tabId: 5, expect: "as_new", mp: null, vaultId: null }]);
+    assert.deepEqual(p.sent.at(-1), { type: "notify.result", done: "saved" });
+  });
+
+  it("the popup reads the list for the tab's host and takes the host off it", async () => {
+    const t = setup();
+    t.vaultReplies["neverSave"] = { never: true };
+    assert.deepEqual(await t.flow.handlePage({ type: "never.get" }), { host: "login.example.test", never: true });
+    await t.flow.handlePage({ type: "never.set", on: false });
+    assert.deepEqual(t.vaultCalls.at(-1), ["setNeverSave", { url: "https://login.example.test/", on: false }]);
+    assert.deepEqual(t.persisted, ["BAUG"]);
+    t.vaultReplies["setNeverSave"] = new CodeError("too_many");
+    await assert.rejects(t.flow.handlePage({ type: "never.set", on: true }), { message: "never_full" });
+    t.setState("locked");
+    assert.deepEqual(await t.flow.handlePage({ type: "never.get" }), { host: null, never: false });
+  });
 });

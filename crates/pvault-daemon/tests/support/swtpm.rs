@@ -42,9 +42,17 @@ fn free_port_pair() -> u16 {
     }
 }
 
+/// `PVAULT_REQUIRE_SWTPM=1` (CI's `tpm` job): no TPM to test with is a failure, not a skip.
+fn skip_allowed() -> bool {
+    !std::env::var("PVAULT_REQUIRE_SWTPM").is_ok_and(|v| v == "1")
+}
+
 /// Starts one, or `None` when there is no swtpm.
 pub fn start() -> Option<Swtpm> {
-    let bin = binary()?;
+    let Some(bin) = binary() else {
+        assert!(skip_allowed(), "no swtpm, and PVAULT_REQUIRE_SWTPM=1");
+        return None;
+    };
     for _ in 0..5 {
         let dir = tempfile::tempdir().unwrap();
         let port = free_port_pair();

@@ -57,6 +57,8 @@ export const STORAGE = {
   pasteSeq: "pv_paste_seq",
   /** session: D72, the popup tab to open on ("paste" after a notification's Open). UI state only. */
   popupTab: "pv_popup_tab",
+  /** Sites of logins submitted while locked (form-fill.md §13.1): origins only, storage.session (RAM). */
+  missed: "pv_missed",
   /** local: D72 per-device paste settings (paste.md §9; non-secret, src/shared/paste.ts). */
   pasteSettings: "pv_paste_settings",
 } as const;

@@ -78,6 +78,13 @@ pub fn teach_host(frame_url: &str) -> Result<String, CorrectionError> {
     Ok(u.host.to_string())
 }
 
+/// The url-matching §4 host of an `http(s)` page, as "Never here" (D115) stores and compares it.
+/// `None` for anything that isn't a web page.
+pub fn never_save_host(url: &str) -> Option<String> {
+    let u = normalise(url, false).ok()?;
+    matches!(u.scheme, Scheme::Https | Scheme::Http).then(|| u.host.to_string())
+}
+
 /// The item's valid corrections for frames of `frame_url`'s host (none for a non-https URL).
 pub fn for_host<'a>(lo: &'a LoginOverview, frame_url: &str) -> Vec<&'a FieldCorrection> {
     let Ok(host) = teach_host(frame_url) else {

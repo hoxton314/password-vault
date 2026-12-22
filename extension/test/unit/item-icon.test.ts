@@ -288,6 +288,7 @@ describe("item icons: save hook", () => {
         match: async () => ({ matches: [], siblings: [], context_warning: null }),
         saveLogin: async () => ({ item: { vault_id: VID, item_id: IID }, deviceState: "AQID" }),
         updatePassword: async () => ({ deviceState: "AQID" }),
+        setNeverSave: async () => null,
         reauthenticate: async () => null,
       },
       now: () => 0,
@@ -299,9 +300,9 @@ describe("item icons: save hook", () => {
   it("a save captured in the top frame names the saved item and its page; other frames don't", async () => {
     const s = stash();
     await s.capture(1, PAGE, "alice", "pw", false, true);
-    assert.deepEqual(await s.commit(1, "new"), { done: "saved", deviceState: "AQID", icon: { vaultId: VID, itemId: IID, pageUrl: PAGE } });
+    assert.deepEqual(await s.commit(1, "new"), { done: "saved", deviceState: "AQID", icon: { vaultId: VID, itemId: IID, pageUrl: PAGE }, host: "login.example" });
     await s.capture(2, PAGE, "alice", "pw", false, false);
-    assert.deepEqual(await s.commit(2, "new"), { done: "saved", deviceState: "AQID", icon: null });
+    assert.deepEqual(await s.commit(2, "new"), { done: "saved", deviceState: "AQID", icon: null, host: "login.example" });
     await s.handlers["save.capture"]!({ tabId: 3, url: PAGE, username: "a", password: "p", generated: false, top: true });
     assert.deepEqual(((await s.commit(3, "new")) as { icon: unknown }).icon, { vaultId: VID, itemId: IID, pageUrl: PAGE });
     await assert.rejects(s.handlers["save.capture"]!({ tabId: 3, url: PAGE, username: "a", password: "p", generated: false, top: "yes" }), { message: "bad_request" });
@@ -318,6 +319,7 @@ describe("item icons: save hook", () => {
         match: async () => ({ matches: [], siblings: [], context_warning: null }),
         saveLogin: async () => ({ item: { vault_id: nmVault, item_id: nmItem }, deviceState: null }),
         updatePassword: async () => ({ deviceState: null }),
+        setNeverSave: async () => null,
         reauthenticate: async () => null,
       },
       now: () => 0,
@@ -325,7 +327,7 @@ describe("item icons: save hook", () => {
       clearTimer: () => undefined,
     });
     await s.handlers["save.capture"]!({ tabId: 1, url: PAGE, username: "a", password: "p", generated: false, top: true });
-    assert.deepEqual(await s.commit(1, "new"), { done: "saved", deviceState: null, icon: { vaultId: nmVault, itemId: nmItem, pageUrl: PAGE } });
+    assert.deepEqual(await s.commit(1, "new"), { done: "saved", deviceState: null, icon: { vaultId: nmVault, itemId: nmItem, pageUrl: PAGE }, host: "login.example" });
   });
 });
 

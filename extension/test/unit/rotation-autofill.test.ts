@@ -102,6 +102,7 @@ describe('"Update password?" suppressed while the item is in progress (rotation-
         match: async () => ({ matches, siblings: [], context_warning: null }),
         saveLogin: async () => ({ deviceState: null }),
         updatePassword: async () => ({ deviceState: null }),
+        setNeverSave: async () => null,
         reauthenticate: async () => null,
       },
       now: () => 0,

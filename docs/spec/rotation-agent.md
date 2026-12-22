@@ -12,7 +12,7 @@ What gets built, and when (D50, D51):
 
 | Part | Where it runs | Phase |
 |---|---|---|
-| Import parsers (Edge + Apple Passwords CSV) | `pvault-core` | **1** (core deliverable, PLAN §6) |
+| Import parsers (CSV exports: Edge, Apple Passwords and the programs of §1.3a) | `pvault-core` | **1** (core deliverable, PLAN §6) |
 | Import UI | Native app: the Linux desktop app first (D38) | 3 (desktop), used in 6 |
 | Rotation queue: ordering, change-page discovery, generator, candidate save, fill, outcomes | Core; queue views in the desktop app and the extension; fills by the extension in the owner's own browser | **6** |
 | Health report link | Core; desktop app and extension | 6 |
@@ -109,6 +109,67 @@ Quirks the parser **must** handle:
 
 `OPEN-1` below covers what still needs checking against a real (synthetic-data) export, as an input to the Phase 1 core importer.
 
+### 1.3a Bitwarden, 1Password, KeePass and Firefox formats (D117)
+
+The user picks a file; the format comes from the header, as for the other two (§1.4). All are the
+program's own **unencrypted CSV** export. Column names are matched case-insensitively and by name.
+
+| Program | Header that identifies it | `source.kind` |
+|---|---|---|
+| Bitwarden (individual vault) | `type`, `name`, `login_uri`, `login_username`, `login_password` | `bitwarden` |
+| 1Password 8 | `Title`, `Url`, `Username`, `Password`, `OTPAuth`, and `Favorite` or `Archived` or `Tags` | `onepassword` |
+| KeePassXC | `Group`, `Title`, `Username`, `Password`, `URL` | `keepass` |
+| KeePass 2 (KeePass CSV 1.x) | `Account`, `Login Name`, `Password`, `Web Site` | `keepass` |
+| Firefox | `url`, `username`, `password`, and `httpRealm` or `formActionOrigin` or `guid` | `firefox` |
+
+Column mapping: title, URL, username, password, notes and OTP go where the Edge/Apple columns go.
+The rules that differ:
+
+- **Bitwarden:** only rows with `type` = `login` are logins; `note`, `card` and `identity` rows are listed as
+  "not a login" and not imported. `login_uri` may hold several URIs separated by commas: a comma splits
+  only where a new `scheme://` or `androidapp://` follows, so a comma inside a URL survives. Every URI
+  becomes a URL of the one item. `androidapp://<package>` is an Android app without a signing
+  certificate: kept as a problem on the row, never matched. A URI without a scheme gets `https://`.
+  `fields` (custom fields, `name: value` per line) are stored as **hidden** custom fields, because the export
+  doesn't say which were hidden.
+- **1Password:** `Archived` = `true` rows are imported as archived. `Tags` (separated by `;` or `,`) become tags.
+- **KeePassXC:** `Group` becomes a tag, without the root group ("Root/Mail" → "Mail"). Rows of the recycle
+  bin (`Recycle Bin` as a path part) are listed as skipped.
+- **Firefox:** has no title; the host is the title. `httpRealm` rows (HTTP authentication) are imported as
+  ordinary logins with that origin. The internal `chrome://FirefoxAccounts` row is skipped.
+- **OTP:** `login_totp`, `OTPAuth` and KeePassXC's `TOTP` accept an `otpauth://` URI, or (Bitwarden) a bare
+  Base32 seed = SHA-1, 6 digits, 30 s. The strict rules of §1.3 apply; `steam://` is refused like
+  `encoder=steam`: a hidden "unparsed OTP" field and a problem on the row.
+- **KeePass 2** writes `\"` for a quote and `\\` for a backslash inside a field, not RFC 4180's doubled
+  quote: its files are read with those escapes. The file has no group column and holds the recycle bin's
+  entries unmarked, so they can't be recognised; the import screen says so.
+- **Not imported, reported as ignored columns:** Bitwarden's `folder`, `favorite`, `reprompt`, `archivedDate`
+  and `collections`; 1Password's `Favorite`; KeePassXC's `Icon`, `Last Modified`, `Created`; Firefox's
+  `httpRealm`, `formActionOrigin`, `guid` and times.
+- A row without a password is listed, not imported (§1.3).
+
+Header sets that fit two formats: the more specific one wins (a 1Password file also has Apple's six
+columns; the extra column decides). If neither is more specific, the file is refused as an unknown format. Everything else (§1.4–§1.6: encodings, dedup, the rotation queue,
+deleting the file) is the same for every format.
+
+*Choices, to confirm:* logins only (cards, notes and identities of these programs are listed as
+skipped, not lost silently); JSON, `.1pux` and `.kdbx` files are not read. From the implementation: the
+ignored columns above; the client picks the program only for its export instructions and the header decides
+the format (`pvault import` also takes a fixed format, and then refuses another one); at most 64 URLs and 32
+tags of 64 characters per login, anything beyond is flagged on the row; custom fields count as "notes present"
+for the extra rotation sub-task (§1.5); tags and custom fields are added to a vault item that a row matches,
+but an archived row never archives that item, and merged rows are archived only if all of them are.
+
+**Open:** §1.5 keeps the newer of two passwords for one key "only if the source has dates". Firefox
+(`timePasswordChanged`) and KeePassXC (`Last Modified`) have them. Not built: both rows are imported and
+flagged, as for the formats without dates. KeePassXC writes the recycle bin's name in the program's
+language, so a bin with another name than `Recycle Bin` isn't recognised.
+
+Headers checked 2026-12-22 against the programs' sources: Bitwarden `bitwarden-csv-export-type.ts` and
+`base-vault-export.service.ts` (bitwarden/clients), KeePassXC `src/format/CsvExporter.cpp`, KeePass 2.62
+`KeePassCsv1.cs`, Firefox `LoginExport.sys.mjs`. 1Password's help page names the fields only; its literal
+header is from a sample export in a third-party repository (twofas/2fas-pass-ios).
+
 ### 1.4 Encoding and file handling (both formats)
 
 - Accept UTF-8 with or without a BOM. Strip the BOM.
@@ -133,7 +194,7 @@ Each row becomes a **login** item:
 - `title` → Apple `Title`, else Edge `name`, else the host.
 - `note`/`Notes` → the item note.
 - `OTPAuth` → the item's TOTP.
-- `source` metadata: `{kind: "edge"|"apple", imported_at}`. No file name (it can contain personal info).
+- `source` metadata: `{kind: "edge"|"apple"|"bitwarden"|"onepassword"|"keepass"|"firefox", imported_at}`. No file name (it can contain personal info).
 - `needs_rotation = true`, reason `imported` (D12). **Every imported item, without exception**: the CSV
   was plaintext, so every password in it is treated as leaked.
 - If notes or OTP were present: an extra rotation sub-task (§2.7), because those were in the plaintext
@@ -153,7 +214,7 @@ otherwise. Passwords compare with a constant-time equality in the core.
 | Same key exists in the vault, different password | Conflict. User picks per row or in bulk: **keep vault, add imported to history** (default), replace (vault value goes to history), or keep both as separate items. With *keep vault* the file's URLs are **not** added to the vault item unless the user also ticks "add this row's URLs" (per row or in bulk): they came with a different password, and adding them would let the vault's password be offered on sites it may never have been used on. *Replace* adds them (the file's credential becomes the item's); *keep both* leaves the vault item alone. Notes and OTP are merged as for a duplicate. |
 | Edge and Apple both imported | Same rules. Order of imports doesn't matter. |
 | Row without URL and without title | Imported with title "Untitled", flagged. |
-| Row with invalid URL | Imported with no URL (so it is never offered for autofill), flagged. |
+| Row with invalid URL | Imported with no URL (so it is never offered for autofill), flagged. Without a title it is named after the URL's scheme and host (never its user name, password, path or query), so two such logins (`ftp://…`, Firefox's `moz-proxy://…`) can be told apart and aren't merged. |
 
 The preview screen shows counts per outcome and, per row, host, username and "password present", never
 the password. Nothing is uploaded until the user confirms.

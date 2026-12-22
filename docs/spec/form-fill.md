@@ -936,8 +936,7 @@ No new field: data-model §2.6 has everything. Its sentence "Card items are neve
 v1 (OPEN-DM-3)" becomes "Filled and saved per form-fill.md §12 (D69, D70)". `brand` values written by
 save: `visa`, `mastercard`, `amex`, `maestro`, `discover`, `jcb`, `diners`, `unionpay`, else `""`.
 The desktop app already shows and edits every card field; F4 checks that what the extension writes
-appears there. Mobile: follow-up. **"Expires soon"**: not built anywhere yet (the health report is
-logins-only); a follow-up (orchestrator 2026-11-21: a health card needs a design and an IPC field).
+appears there. Mobile: follow-up. **"Expires soon"**: §15 (D118).
 
 ### 12.10 Fixtures and gates
 
@@ -976,3 +975,137 @@ Against F3 (90 pages): logins trained 99.8 % → 99.8 % (the same one miss,
 `en/travel-booking-passport#10`, both the known sign-up identifier class of §8); identity fields trained
 287/288 → 310/311. The card leave-one-page-out score is on our own fixtures only; unseen processor
 markup may score lower.
+
+## 13. Save prompts, the locked menu and non-matching copies (D115, D116)
+
+Status: **agreed** (owner 2026-12-22). Everything here is the same standalone and paired unless it says so.
+
+### 13.1 A login submitted while locked
+
+- Still nothing is stashed while locked (review A C3): the password and the username are dropped, no
+  offscreen document is made, and the page gets the same `ignored` answer as always (P4A-3).
+- The worker remembers the browser-set origin of the page (≤ 8, newest kept, 60 min) and whether the form had a
+  new-password field, in memory and in `storage.session` (RAM only, never disk), because the browser stops an idle worker
+  within a minute. Nothing else about the login is kept.
+- After the unlock each host is checked once: it is announced when no saved login matches the page, or when the
+  form set a new password. A plain sign-in on a site that has a saved login is not announced (almost always
+  the saved login itself). A host on the "never" list (13.2) is not announced.
+- The notice is in the popup, "The login for X wasn't saved: the vault was locked. Sign in again to save it, or add it by
+  hand.", with Dismiss, and the toolbar badge shows it. Never in the page.
+- A lock removes an announced one; Dismiss or a later save for that host removes it. Closing the browser forgets it.
+
+### 13.2 "Never here"
+
+- The save prompt for a **new** login (bar and popup) has "Never here". It adds the page's host (exact host,
+  url-matching §4; no subdomains) to the account's list, data-model §22.1, and drops the pending login.
+- The **core** applies it: `find_for_save` answers `never` instead of `new` for a listed host, so every client and
+  both modes agree. An `update` of a saved login is still offered; so are identity and card offers.
+- It is undone where it was done: on a listed host the popup says "Logins aren't offered for saving on X" with "Offer again".
+- Saving by hand is never stopped by the list. *Choice:* neither is a login whose password this vault's generator just
+  made for that page: it is still offered, because it exists nowhere else.
+
+### 13.3 "Save as new"
+
+An "Update password?" prompt also has "Save as new": a second login with the captured username and password and the
+page's URL; the old one is unchanged. Also for a sensitive (D24) item: a new login changes nothing of it, so
+no MP is asked.
+
+### 13.4 The locked inline menu
+
+The locked menu says "Locked." with an **Unlock** button. The menu never asks for a credential. A trusted click that
+passes the visibility gate: paired → `unlock_request` (the desktop app's prompt, D61); standalone → the
+toolbar popup (`action.openPopup`), or, where the browser refuses that, the old text pointing to the button.
+The page learns nothing: the menu is our iframe and its size doesn't change.
+
+### 13.5 Copying a login that doesn't match the page, paired (D116)
+
+- `copy_value` / `totp` gain an optional `approve: true`. Without it nothing changes (`origin_mismatch`).
+- The popup asks first ("This login isn't for X. Copy its password anyway? You approve it in the desktop app."), then sends
+  `approve: true`. The daemon runs the TM-R40 approval of a secret release to a non-owner connection: the prompt
+  names the item, the field, the browser and the page. A D24 item also asks for the MP, as always.
+- Only for a login the connection may see at all; the username needs no approval beyond the popup's question.
+- Refused, timed out, no factor: `origin_mismatch`. Audit lines as for a refused and a served copy.
+- An older daemon ignores the key and answers `origin_mismatch`. **Never a fill:** `fill_values` is unchanged.
+
+## 14. Custom form recipes (phase F5, D71, D118)
+
+Status: **built** (D71, D118); the item type and the lines marked *choice* are this section's, to confirm.
+
+A recipe fills a form that isn't a login, an identity or a card: a parcel locker number, a customer number, a
+"reason for visit". Record: data-model §22.2.
+
+### 14.1 What a recipe holds
+
+- **Scope:** one host (exact host, https), or none = a reusable profile the owner can pick on any https page.
+- **1–64 fields**, each a `FieldAnchor` (§10.1, unchanged) and one value:
+  - `text`: a literal, ≤ 2,048 characters;
+  - `link`: another item's field: an identity's one-click field (§11.2, never the three of §11.3), or a login's
+    `username`. Resolved at fill time, so the recipe follows the item.
+- **Never** a password, a one-time code, a card value or an ID number, not as a link and not taken as text when a
+  recipe is made (14.2): the classifier's types, and also a field whose label, placeholder or `autocomplete` says so by
+  itself. Those have guarded paths (origin match, PIN, MP) a recipe must not go around.
+
+### 14.2 Making one
+
+Popup → "Save this form as a recipe", on an https page while unlocked. The content script answers with the record
+(§3) and the current values of the group the owner used last, else the group with the most filled-in fields:
+
+- only **visible** (F0) fields with a non-empty value; a select's value is its option text;
+- never `type=password`, and never a field the core types as a password, `otp`, any `cc` type or an ID number. The
+  **core** makes this cut (`formfill::recipe::draft`), so no client can skip it.
+
+The popup lists label → value, each with a tick box, a title, and "Only on X" (on by default). Where a value equals
+an identity's field, or the user name of a login saved for this page, the row offers "From <item>" and picks it (never
+a sensitive item, never a value under 3 characters). An empty title becomes "Form on <host>". Nothing is written before **Save**,
+and the save refuses an anchor whose own words name a password, code or card field.
+
+### 14.3 Filling
+
+- Only from the popup (*choice:* no in-page icon in F5): the section "Form recipes" lists the recipes of the frame's host first,
+  then the profiles. A recipe of another host isn't offered.
+- **Preview** in the popup: the field's label → the value, and skipped rows with the reason (no such field here, the
+  linked item is gone, it is sensitive, no such option). **Fill** sends the previewed values to that frame only.
+- Matching is §10.2 as it is (score ≥ 4, ahead by ≥ 1, one strong anchor), greedy, one field per row. A row never
+  lands on a password, `otp`, `cc` or ID-number field, whatever its anchor says: the core refuses it.
+- The content script re-scans and re-checks the origin (DC-8), and that every previewed field is the same element,
+  visible and uncovered. Otherwise nothing is filled (all or nothing, as §11.6). Selects need an exact option.
+- A linked item that is D24-sensitive is skipped: *choice*, a recipe has no re-auth step of its own.
+
+- *Choice:* the save button shows only while a visible field has a value (a select counts once the owner has
+  chosen in it). The frame is the one the owner used last, else the top page, else the one with the most fields.
+  A frame from another https host adds only that host's own recipes (at most four frames are asked).
+- *Choice:* a preview left by closing the popup is shown again for two minutes on the same page; a lock drops it.
+
+### 14.4 Paired mode (additive, protocol stays 2)
+
+- `recipes {url, top_url}` → `[{vault_id, item_id, title, site, field_count, sensitive}]`: the host's recipes, then the
+  profiles.
+- `recipe_values {vault_id, item_id, url, top_url}` → `[{id, field: anchor, text | identity: {as, values} | skip}]`:
+  the rows with resolved values; a linked identity gives only the values that field is made of, and the form's own
+  format is applied by the plan. A site recipe of another host: `origin_mismatch`. A D24-sensitive recipe: the master
+  password in the desktop prompt first. The offscreen WASM makes the plan, as §11.8.
+- `recipe_links {url, top_url, form: {record, values}}` → for each value `null` or `{vault_id, item_id, title, field}` (14.2).
+- `save_recipe {url, top_url, vault_id?, recipe: {title, site_only, fields: [{field: anchor, value: {text} | {link}}]}}` →
+  `{vault_id, item_id}`; the daemon takes the host from `url` itself and runs the core's checks. The connection's write
+  limit applies. Refusals: `not_https`, `no_fields`, `too_many`, `bad_field`, `bad_link`, `not_writable`,
+  `rate_limited`, `vault_choice_required`.
+- An older daemon answers `unsupported`: the popup lists no recipes, and says the computer's app needs an update when
+  the owner tries to save one.
+
+### 14.5 Other clients
+
+The desktop app lists recipes as items: view, rename, change a literal, remove a row, trash. It doesn't make them (there is
+no form to read). Android, iOS and the web viewer show the title and the rows read only, or keep the item untouched
+where they have no view for it. Search finds a recipe by title and host.
+
+### 14.6 Not in F5
+
+A host-wide "don't fill here" without an item (§10.7) stays not built. No scripted steps, no clicks, no submit.
+
+## 15. Cards that expire soon (D118)
+
+The health report lists cards whose expiry month ends within **60 days**, or has ended: title, last four digits,
+expiry, "expires soon" or "expired". A card is valid to the last day of its month. It is computed in the core from
+the card's overview, shown in the desktop app's health screen, and doesn't change the health score's password
+counts. Trashed and archived cards are left out. No notification. Status: **built** (`health/cards.rs`; the report's
+`cards`, PHASE6-IPC §6.4).

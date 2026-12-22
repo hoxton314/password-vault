@@ -12,9 +12,9 @@
 //!   wrap `KEK` or a key at rest in place of the TPM (D3, crypto §8.3: a software-wrapped `KEK` is
 //!   not allowed; same-user code can call `CryptUnprotectData`). Kept for non-key data only.
 //! - `pipe` (Windows): the daemon's named-pipe listener and the client's connect, each checking the
-//!   other end's token user SID (the analog of Linux's `SO_PEERCRED` uid check); the client also
-//!   checks the server's integrity level, AppContainer / restricted flags and image path.
-//! - [`peer`]: those client-side checks and the local pipe-name rule (pure, tested on Linux).
+//!   other end's token: user SID (the analog of Linux's `SO_PEERCRED` uid check), integrity level,
+//!   AppContainer / restricted flags; the client also checks the server's image path.
+//! - [`peer`]: those checks and the local pipe-name rule (pure, tested on Linux).
 //! - `token` (Windows): token user SID and logon session of a process.
 //! - `harden` (Windows): process mitigations and crash-dump suppression (TM-R19 analog).
 //! - [`private_file`]: user-only files (protected DACL) and opening a file with its default program.

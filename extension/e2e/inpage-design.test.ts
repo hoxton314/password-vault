@@ -8,7 +8,7 @@
 // - suggestion dropdown: the frame host in mono, plain matches only (no sensitive item, no "Review"
 //   row, lead decision 7), in Space Grotesk / Fira Code whatever the site's fonts;
 // - one-time code: "Fill code · <title>", no digits in the page-embedded UI (decision 12);
-// - "Save login?": Site / User / a fixed mask, Save + Not now, no "Never here" (decision 8);
+// - "Save login?": Site / User / a fixed mask, Save + Not now, "Never here" (D115);
 // - "Update password?": user · host · "the old one stays in history", Update + Not now, no "Save as
 //   new" (decision 9);
 // - cross-origin frame: nothing that says "copy only" in the page (decision 11).
@@ -318,7 +318,7 @@ describe("in-page UI design (board 14 E-InPage)", () => {
     assert.equal((await msg.textContent())?.trim(), "Save login?");
     assert.equal(await bar.getByTestId("host").textContent(), "fresh.example.org");
     assert.equal(await bar.getByTestId("username").textContent(), "alice@example.org");
-    assert.deepEqual(await bar.locator("button").allTextContents(), ["Save", "Not now"], "decision 8: no 'Never here'");
+    assert.deepEqual(await bar.locator("button").allTextContents(), ["Save", "Not now", "Never here"], "D115");
     assert.doesNotMatch((await bar.locator("body").textContent()) ?? "", /synthetic-Fresh/, "never the password");
     assert.match(await fontOf(bar, "[data-testid=host]"), /^"?Fira Code"?,/);
     await page.waitForTimeout(300);
@@ -336,7 +336,7 @@ describe("in-page UI design (board 14 E-InPage)", () => {
     assert.equal(await msg.getAttribute("data-action"), "update");
     assert.equal((await msg.textContent())?.trim(), "Update password?");
     assert.match((await bar.locator("body").textContent()) ?? "", /framed-user · auth\.example\.org · the old one stays in history/);
-    assert.deepEqual(await bar.locator("button").allTextContents(), ["Update", "Not now"], "decision 9: no 'Save as new'");
+    assert.deepEqual(await bar.locator("button").allTextContents(), ["Update", "Save as new", "Not now"], "D115");
     await page.waitForTimeout(300);
     await shot(page, "update-dark");
     await page.waitForTimeout(500);

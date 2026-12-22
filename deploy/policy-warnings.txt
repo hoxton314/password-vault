@@ -33,7 +33,7 @@ i|webauthn.mds_block_compromised_existing=true|Blocking keys of a compromised mo
 2|keyless.delay_min<1h|Lowest keyless delay {keyless.delay_min}: an account may lower its own delay to {keyless.delay_min}; at 0 an account change applies at once and nobody can cancel it.
 
 # §3.4 Approvals
-1|PVAULT_POLICY_APPROVAL=touch_or_biometric|Approvals by fingerprint: on keyed accounts a fingerprint (fprintd) can approve keyring, Secret Service, ssh-agent and secret-release requests instead of a security-key touch.
+1|PVAULT_POLICY_APPROVAL=touch_or_biometric|Approvals by fingerprint: on keyed accounts a fingerprint (fprintd) can approve keyring, Secret Service, ssh-agent and secret-release requests instead of a security-key touch, and confirm a passkey sign-in instead of the PIN. Anyone whose finger is enrolled for that Linux user can do it.
 
 # §3.5 Unlock
 1|PVAULT_POLICY_PIN_TRIES>5|Wrong PINs before the quick-unlock record is wiped: {PVAULT_POLICY_PIN_TRIES}. Someone holding your device gets {PVAULT_POLICY_PIN_TRIES} guesses at the PIN.

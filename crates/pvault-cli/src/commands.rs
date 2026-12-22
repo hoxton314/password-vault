@@ -795,6 +795,12 @@ impl App {
         let format = match a.format {
             ImportFormatArg::Edge => ImportFormat::EdgeCsv,
             ImportFormatArg::Apple => ImportFormat::AppleCsv,
+            ImportFormatArg::Auto => ImportFormat::Auto,
+            ImportFormatArg::Bitwarden => ImportFormat::BitwardenCsv,
+            ImportFormatArg::OnePassword => ImportFormat::OnePasswordCsv,
+            ImportFormatArg::KeePassXc => ImportFormat::KeePassXcCsv,
+            ImportFormatArg::KeePass2 => ImportFormat::KeePass2Csv,
+            ImportFormatArg::Firefox => ImportFormat::FirefoxCsv,
         };
         let plan = reply_as!(
             self.call(Request::ImportPlan { format, path: path_str, vault: vault.id.clone() }).await?,
@@ -863,7 +869,10 @@ impl App {
                 ]
             })
             .collect();
-        let mut s = format!("Import into vault \"{}\":\n", clean(vault));
+        let mut s = match plan.format.name() {
+            Some(f) => format!("Import from {f} into vault \"{}\":\n", clean(vault)),
+            None => format!("Import into vault \"{}\":\n", clean(vault)),
+        };
         s += &table(&["#", "ACTION", "TITLE", "USERNAME", "URL"], &rows);
         for e in &plan.entries {
             for w in &e.warnings {
@@ -872,7 +881,21 @@ impl App {
         }
         // The daemon lists rows it won't import separately (they used to be entries).
         for n in &plan.not_imported {
-            s += &format!("not imported: row {}: {}\n", n.row, clean(&n.reason));
+            s += &format!("not imported: row {}: {}", n.row, clean(&n.reason));
+            for (had, what) in [
+                (n.had_otp, "one-time code isn't"),
+                (n.had_notes, "note isn't"),
+                (n.had_fields, "custom fields aren't"),
+            ] {
+                if had {
+                    s += &format!(" (its {what} imported either)");
+                }
+            }
+            s += "\n";
+        }
+        if !plan.extra_columns.is_empty() {
+            let columns: Vec<String> = plan.extra_columns.iter().map(|c| clean(c)).collect();
+            s += &format!("ignored columns: {}\n", columns.join(", "));
         }
         s += &format!("{} entries.\n", plan.entries.len());
         self.print(&s)

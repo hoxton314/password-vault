@@ -33,6 +33,8 @@ export interface StashVault {
   readonly saveLogin: RpcHandler;
   /** `{vaultId, itemId, url, password}` → `{deviceState}`. */
   readonly updatePassword: RpcHandler;
+  /** `{url, on}` → `{changed, deviceState}` ("Never here", D115). */
+  readonly setNeverSave: RpcHandler;
   /** `{vaultId, itemId, mp}` (D24 re-auth for one use). */
   readonly reauthenticate: RpcHandler;
 }
@@ -45,15 +47,23 @@ export interface StashDeps {
   readonly ttlMs?: number;
 }
 
+/** What a pending login means here: `never` (D115) became `same`, or `new` for a generated password. */
+type Decision = Exclude<SaveDecision, { readonly action: "never" }>;
+
 interface Entry {
   readonly url: string;
   readonly host: string;
   username: string;
   readonly password: string;
   readonly generated: boolean;
+  /**
+   * The password came from the generator, also when the site's form was submitted since. The owner made
+   * it here, so the "Never here" list doesn't stop the offer: it would be lost (D115).
+   */
+  readonly made: boolean;
   /** Captured in the tab's top frame (item icons: only a top-level page offers its favicon). */
   readonly top: boolean;
-  decision: SaveDecision | null;
+  decision: Decision | null;
   readonly expires: number;
   readonly timer: unknown;
 }
@@ -72,7 +82,7 @@ export interface PendingView {
  * worker's favicon capture; null when the capture wasn't in the top frame or the item is unknown.
  */
 export type CommitResult =
-  | { readonly done: "saved" | "updated"; readonly deviceState: unknown; readonly icon: IconTarget | null }
+  | { readonly done: "saved" | "updated"; readonly deviceState: unknown; readonly icon: IconTarget | null; readonly host: string }
   | { readonly done: "same" };
 
 export interface IconTarget {
@@ -132,7 +142,7 @@ export class SaveStash {
   }
 
   /** Asks the core what this login means; fills in the username of a username-less change form. */
-  private async decide(e: Entry): Promise<SaveDecision> {
+  private async decide(e: Entry): Promise<Decision> {
     if (e.username === "" && !e.generated) {
       // A change-password form often has no username field: if exactly one login with a username
       // matches the page, that's the account (the core picks the matches).
@@ -146,6 +156,7 @@ export class SaveStash {
     // VaultHost already validated it; re-check the shape here (TM-R27).
     const d = isObj(r) ? parseSaveDecision(JSON.stringify(r)) : null;
     if (!d) throw new CodeError("bad_wasm_output");
+    if (d.action === "never") return { action: e.made ? "new" : "same" };
     if (d.action === "update") {
       // rotation-agent §2.6 last paragraph (Phase 6): no "Update password?" for an item being rotated,
       // so the prompt doesn't race the rotation flow. Treated like `same`: no bar, nothing pending.
@@ -161,11 +172,13 @@ export class SaveStash {
    */
   async capture(tab: number, url: string, username: string, password: string, generated: boolean, top = false): Promise<{ action: PendingView["action"] | "same" }> {
     if (!isHttpUrl(url) || !isStr(username, MAX.username) || !isStr(password, MAX.password, 1)) throw new CodeError("bad_request");
+    const before = this.live(tab);
+    const made = generated || (before !== null && before.made && before.password === password);
     this.drop(tab);
     // C3: nothing is kept while locked.
     if (!this.d.vault.unlocked()) throw new CodeError("locked");
     const timer = this.d.setTimer(() => this.drop(tab), this.ttl);
-    const e: Entry = { url, host: displayHost(url), username, password, generated, top, decision: null, expires: this.d.now() + this.ttl, timer };
+    const e: Entry = { url, host: displayHost(url), username, password, generated, made, top, decision: null, expires: this.d.now() + this.ttl, timer };
     this.entries.set(tab, e);
     while (this.entries.size > MAX_ENTRIES) {
       const first = this.entries.keys().next();
@@ -219,8 +232,10 @@ export class SaveStash {
    * first: if it changed since the prompt was shown (a sync, another device), nothing is written and
    * `save_changed` tells the prompt to show the new state. A sensitive (D24) item is updated only
    * with `mp` (the popup's re-prompt); without it `reauth_required`, and nothing is written.
+   * `as_new` (D115, "Save as new" on an update prompt): a second login whatever the match says; it
+   * changes nothing of the saved one, so a sensitive one needs no MP either.
    */
-  async commit(tab: number, expect: "new" | "update", mp: number[] | null = null, vaultId: string | null = null): Promise<CommitResult> {
+  async commit(tab: number, expect: "new" | "update" | "as_new", mp: number[] | null = null, vaultId: string | null = null): Promise<CommitResult> {
     const e = this.live(tab);
     if (!e) throw new CodeError("no_pending_save");
     if (!this.d.vault.unlocked()) throw new CodeError("locked");
@@ -230,14 +245,14 @@ export class SaveStash {
       this.drop(tab);
       return { done: "same" };
     }
-    if (d.action !== expect) throw new CodeError("save_changed");
-    if (d.action === "new") {
+    if (expect !== "as_new" && d.action !== expect) throw new CodeError("save_changed");
+    if (d.action !== "update" || expect === "as_new") {
       // vaultId null = the account's only writable vault; `vault_choice_required` asks the popup (P4B-5).
       const r = await this.d.vault.saveLogin({ url: e.url, username: e.username, password: e.password, title: null, vaultId });
       this.drop(tab);
       const item = isObj(r) && isObj(r["item"]) ? r["item"] : null;
       const icon = e.top && item && isB64Url(item["vault_id"], 64) && isB64Url(item["item_id"], 64) ? { vaultId: item["vault_id"], itemId: item["item_id"], pageUrl: e.url } : null;
-      return { done: "saved", deviceState: isObj(r) ? r["deviceState"] : undefined, icon };
+      return { done: "saved", deviceState: isObj(r) ? r["deviceState"] : undefined, icon, host: e.host };
     }
     if (d.sensitive === true) {
       if (mp === null) throw new CodeError("reauth_required");
@@ -245,7 +260,17 @@ export class SaveStash {
     }
     const r = await this.d.vault.updatePassword({ vaultId: d.vault_id, itemId: d.item_id, url: e.url, password: e.password });
     this.drop(tab);
-    return { done: "updated", deviceState: isObj(r) ? r["deviceState"] : undefined, icon: e.top ? { vaultId: d.vault_id, itemId: d.item_id, pageUrl: e.url } : null };
+    return { done: "updated", deviceState: isObj(r) ? r["deviceState"] : undefined, icon: e.top ? { vaultId: d.vault_id, itemId: d.item_id, pageUrl: e.url } : null, host: e.host };
+  }
+
+  /** "Never here" (D115): the pending login's host goes on the account's list; the login is dropped. */
+  async never(tab: number): Promise<{ deviceState: unknown }> {
+    const e = this.live(tab);
+    if (!e) throw new CodeError("no_pending_save");
+    if (!this.d.vault.unlocked()) throw new CodeError("locked");
+    const r = await this.d.vault.setNeverSave({ url: e.url, on: true });
+    this.drop(tab);
+    return { deviceState: isObj(r) && r["changed"] === true ? r["deviceState"] : null };
   }
 
   /** RPC handlers for the service worker (`save.*`). */
@@ -259,13 +284,14 @@ export class SaveStash {
     "save.peek": async (p) => this.peek(tabId(params(p, ["tabId"])["tabId"])),
     "save.commit": async (p) => {
       const o = params(p, ["tabId", "expect", "mp", "vaultId"]);
-      if (o["expect"] !== "new" && o["expect"] !== "update") throw new CodeError("bad_request");
+      if (o["expect"] !== "new" && o["expect"] !== "update" && o["expect"] !== "as_new") throw new CodeError("bad_request");
       const mp = o["mp"];
       if (mp !== null && !isSecretBytes(mp, MAX.mpBytes)) throw new CodeError("bad_request");
       const vaultId = o["vaultId"];
       if (vaultId !== null && !isB64Url(vaultId, 64)) throw new CodeError("bad_request");
       return this.commit(tabId(o["tabId"]), o["expect"], mp, vaultId);
     },
+    "save.never": async (p) => this.never(tabId(params(p, ["tabId"])["tabId"])),
     "save.dismiss": async (p) => {
       this.drop(tabId(params(p, ["tabId"])["tabId"]));
       return null;
@@ -305,6 +331,7 @@ export function stashForHost(host: { readonly unlocked: boolean; readonly handle
       match: h("match"),
       saveLogin: h("saveLogin"),
       updatePassword: h("updatePassword"),
+      setNeverSave: h("setNeverSave"),
       reauthenticate: h("reauthenticate"),
     },
     now: () => Date.now(),

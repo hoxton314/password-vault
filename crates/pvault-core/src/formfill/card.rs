@@ -87,7 +87,7 @@ fn grouping(brand: &str, n: usize) -> Vec<usize> {
 }
 
 /// `2028` for a stored 2- or 4-digit year.
-fn full_year(y: u64) -> u64 {
+pub(crate) fn full_year(y: u64) -> u64 {
     if y < 100 { 2000 + y } else { y }
 }
 
@@ -105,6 +105,21 @@ pub fn year_month(now_ms: u64) -> (u64, u8) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
     (u64::try_from(y).unwrap_or(0), u8::try_from(m).unwrap_or(1))
+}
+
+/// The first moment (UTC, Unix milliseconds) of a month, the inverse of [`year_month`]. `None` before
+/// 1970, after the year 9999 or for a month that isn't 1–12.
+pub(crate) fn month_start_ms(year: u64, month: u8) -> Option<u64> {
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    // Howard Hinnant's days-from-civil, for day 1.
+    let m = u64::from(month);
+    let y = if m <= 2 { year - 1 } else { year };
+    let (era, yoe) = (y / 400, y % 400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * 86_400_000)
 }
 
 // --- the card as the preview and the fill see it ----------------------------------------------

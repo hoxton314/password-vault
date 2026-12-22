@@ -42,6 +42,8 @@ mod rotation;
 // Identity fill and save (form-fill.md §11, F3): more `Session` methods.
 mod card;
 mod identity;
+// Custom form recipes (form-fill.md §14, F5).
+mod recipe;
 #[cfg_attr(
     not(any(
         all(target_arch = "wasm32", feature = "extension"),
@@ -356,6 +358,23 @@ impl<T: Transport> Session<T> {
     pub(crate) async fn set_theme(&mut self, value: &str) -> Result<bool, Code> {
         let theme = pvault_core::theme::Theme::from_known(value).ok_or("unknown_value")?;
         Ok(self.client.set_theme(theme).await.map_err(ce)?.is_some())
+    }
+
+    /// `isNeverSave` (D115, form-fill §13.2): whether new logins on `url`'s host aren't offered for
+    /// saving. `false` for anything that isn't a web page.
+    pub(crate) fn is_never_save(&self, url: &str) -> bool {
+        self.client.is_never_save(url)
+    }
+
+    /// `setNeverSave`: puts `url`'s host on the account's list or takes it off (an ordinary commit).
+    /// `true` when it changed; `bad_url`, `too_many`.
+    pub(crate) async fn set_never_save(&mut self, url: &str, on: bool) -> Result<bool, Code> {
+        Ok(self
+            .client
+            .set_never_save(url, on)
+            .await
+            .map_err(ce)?
+            .is_some())
     }
 
     /// The item, checked to be in `vault_id` (`unknown_item` otherwise).
@@ -843,7 +862,8 @@ impl<T: Transport> Session<T> {
 
     /// What a submitted login means for the vault: `{"action":"same"}` when a login matching `url`
     /// already has this username and password, `{"action":"update", vault_id, item_id, sensitive}`
-    /// when the best such login in a writable vault has another password, else `{"action":"new"}`.
+    /// when the best such login in a writable vault has another password, `{"action":"never"}` when
+    /// the page's host is on the account's "Never here" list (D115), else `{"action":"new"}`.
     ///
     /// A **sensitive** login (D24) with this username is never compared (review P4B-2: the answer
     /// would be a password oracle for page script): it is an `update` candidate with `sensitive:
@@ -887,6 +907,7 @@ impl<T: Transport> Session<T> {
                 "item_id": i.to_b64url(),
                 "sensitive": sensitive,
             })),
+            None if self.client.is_never_save(url) => r#"{"action":"never"}"#.to_owned(),
             None => r#"{"action":"new"}"#.to_owned(),
         })
     }

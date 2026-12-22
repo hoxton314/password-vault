@@ -37,7 +37,8 @@ use pvault_core::model::{
     FieldKind, HistoryEntry, HistoryReason, HistoryVia, IdentityDetails, IdentityOverview,
     KEYRING_DEFAULT_CONTENT_TYPE, KeyringSecretDetails, KeyringSecretOverview, LoginDetails,
     LoginOverview, MAX_HISTORY, MAX_TAG_CHARS, MAX_TAGS, Otp, OtpAlg, OtpKind, Overview,
-    OverviewBody, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry, WebEntry, WebMode,
+    OverviewBody, RecipeValue, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry,
+    WebEntry, WebMode,
 };
 use pvault_core::otp::{
     Digits, OtpAlgorithm, OtpConfig, OtpSecret, Period, parse_otpauth_uri, totp,
@@ -63,6 +64,7 @@ pub(crate) fn kind_name(body: &OverviewBody) -> Option<&'static str> {
         OverviewBody::Identity(_) => Some(kinds::IDENTITY),
         OverviewBody::SshKey(_) => Some(kinds::SSH_KEY),
         OverviewBody::KeyringSecret(_) => Some(kinds::KEYRING_SECRET),
+        OverviewBody::FormRecipe(_) => Some(kinds::FORM_RECIPE),
         OverviewBody::Unknown(_) => Some("unknown"),
         OverviewBody::Folder(_) | OverviewBody::VaultSettings(_) | OverviewBody::RotationLog(_) => {
             None
@@ -137,6 +139,7 @@ pub(crate) fn summary(
             }
             OverviewBody::Identity(i) => i.display_name.clone().or_else(|| i.email.clone()),
             OverviewBody::SshKey(s) => Some(s.fingerprint.clone()),
+            OverviewBody::FormRecipe(r) => r.site.clone(),
             _ => None,
         },
         urls: web_urls(ov),
@@ -1176,6 +1179,23 @@ pub(crate) fn field_views(ov: &Overview, det: &Details) -> Vec<FieldView> {
                 "text",
             ));
         }
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            out.push(shown(
+                kinds::RECIPE_SITE,
+                "Fills on",
+                "text",
+                Some(ro.site.clone().unwrap_or_else(|| "Any site".into())),
+            ));
+            for f in rd.valid() {
+                let id = format!("row:{}", f.id.to_b64url());
+                out.push(match &f.value {
+                    RecipeValue::Text(_) => concealed(&id, f.title(), kinds::RECIPE_TEXT),
+                    RecipeValue::Link(l) => {
+                        shown(&id, f.title(), kinds::RECIPE_LINK, Some(l.describe()))
+                    }
+                });
+            }
+        }
         _ => {}
     }
     if det.common.notes.is_some() {
@@ -1368,6 +1388,18 @@ pub(crate) fn reveal_field(
             kinds::SSH_AGENT_ALLOW_FORWARDED => Ok(text(&so.agent.allow_forwarded.to_string())),
             _ => Err(none()),
         },
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            if field == kinds::RECIPE_SITE {
+                return pl(&ro.site);
+            }
+            rd.valid()
+                .find(|f| field.strip_prefix("row:") == Some(f.id.to_b64url().as_str()))
+                .map(|f| match &f.value {
+                    RecipeValue::Text(t) => t.clone_secret(),
+                    RecipeValue::Link(l) => text(&l.describe()),
+                })
+                .ok_or_else(none)
+        }
         (OverviewBody::KeyringSecret(ko), DetailsBody::KeyringSecret(kd)) => match field {
             kinds::KEYRING_SECRET_VALUE => utf8(&kd.secret),
             kinds::KEYRING_CONTENT_TYPE => Ok(text(&kd.content_type)),

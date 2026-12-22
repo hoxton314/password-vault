@@ -91,6 +91,10 @@ export interface VaultSession {
   theme(): string | undefined;
   /** Sets it: true when it changed. An ordinary commit, online only; `unknown_value` for another value. */
   setTheme(theme: string): Promise<boolean>;
+  /** "Never here" (D115, form-fill §13.2): new logins on this page's exact host aren't offered for saving. */
+  isNeverSave(url: string): boolean;
+  /** Puts the host on the account's list or takes it off: true when it changed. Online only; `bad_url`, `too_many`. */
+  setNeverSave(url: string, on: boolean): Promise<boolean>;
   /** SearchEntry[] JSON; each row's `icon` is its icon key (hex) or null (data-model §17). */
   search(query: string): string;
   /**
@@ -175,6 +179,15 @@ export interface VaultSession {
   /** `{vault_id, item_id}` JSON. */
   saveCard(capturedJson: string, saveCvv: boolean, vaultId: string | null | undefined): Promise<string>;
   updateCard(vaultId: string, itemId: string, capturedJson: string, acceptedJson: string): Promise<void>;
+  // F5 custom form recipes (docs/spec/form-fill.md §14).
+  /** `[{vault_id, item_id, title, site, field_count, sensitive}]` JSON; `not_https`. */
+  recipes(url: string, topUrl: string | null | undefined): string;
+  /** **Secret** the rows with their values, for `recipePlan`; D24 → `reauth_required` without a fresh grant. */
+  recipeValues(vaultId: string, itemId: string, url: string, topUrl: string | null | undefined): string;
+  /** `{record, values}` → per value `null` or `{vault_id, item_id, title, field}` JSON. */
+  recipeLinks(url: string, topUrl: string | null | undefined, formJson: string): string;
+  /** `{vault_id, item_id}` JSON. */
+  saveRecipe(url: string, topUrl: string | null | undefined, recipeJson: string, vaultId: string | null | undefined): Promise<string>;
   /** D49 confirm sheet: `frameUrl` is the frame document's full URL; the item must be copy_only there. */
   allowFrameOrigin(vaultId: string, itemId: string, frameUrl: string, topUrl: string): Promise<void>;
   /**
@@ -301,6 +314,10 @@ export interface WasmApi {
   identityCapture(requestJson: string): string;
   /** F3 (§11.6): `{record, group, kinds}` → how many identity fields of the group it fills. */
   identityCoverage(requestJson: string): number;
+  /** F5 (§14.2): `{record, values}` → the fields that may go into a recipe, JSON (they hold values). */
+  recipeDraft(requestJson: string): string;
+  /** F5 (§14.3): `{record, rows}` → the preview rows JSON (they hold values). */
+  recipePlan(requestJson: string): string;
   /** F4 (§12.4): `{record, group, card, now_ms}` → the preview JSON (no secret). */
   cardPreview(requestJson: string): string;
   /** F4 (§12.5): `{record, group, values, fields}` → `{rows}` or `{error}` JSON (holds card values). */

@@ -489,6 +489,28 @@ pub struct Prompt {
     /// and the same kind when this changes; a UI updates the note only (no new content).
     #[serde(default)]
     pub key_missing: bool,
+    // Added for D114 (additive, 2026-12-22).
+    /// The fingerprint reader works for this prompt beside the touch or the PIN: what it says now.
+    /// `None`: no fingerprint here, and the UI says nothing about one. The daemon re-sends the
+    /// prompt with the **same id** and kind when this changes, as for `key_missing`.
+    #[serde(default)]
+    pub fingerprint: Option<FingerprintState>,
+}
+
+/// What the fingerprint reader says on a prompt ([`Prompt::fingerprint`], D114).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FingerprintState {
+    /// It waits for a finger.
+    Ready,
+    /// It couldn't read the finger; it waits for it again.
+    ScanAgain,
+    /// The finger didn't match; it waits for another try.
+    NoMatch,
+    /// Too many fingers didn't match: it is off for this prompt.
+    Failed,
+    /// A state from a newer daemon: show nothing.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Who a prompt is for.
@@ -967,7 +989,7 @@ pub enum Request {
     },
     /// Reads an export file and plans the import (rotation-agent §1). → [`Reply::ImportPlan`].
     ImportPlan {
-        /// File format.
+        /// The format the file must have, or [`ImportFormat::Auto`].
         format: ImportFormat,
         /// Absolute path of the file (the daemon reads it; same user).
         path: String,
@@ -1272,7 +1294,8 @@ pub enum Request {
     /// Only the prompt's audience may send it, like [`Request::AnswerPrompt`]. A batched
     /// approval covers what joined it only once a UI confirmed showing it (for at least a second
     /// before the touch); a UI that never sends this keeps the old behaviour (the touch covers
-    /// what the prompt first showed). → [`Reply::Ok`] ([`ErrorCode::NotFound`] when the prompt
+    /// what the prompt first showed), and gets no fingerprint reader (D114: it starts only once the
+    /// prompt is on screen, [`confirms_shown`](super::prompt_ui::confirms_shown)). → [`Reply::Ok`] ([`ErrorCode::NotFound`] when the prompt
     /// is gone or not this connection's).
     PromptShown {
         /// The prompt.
@@ -3466,6 +3489,16 @@ pub mod kinds {
     pub const SSH_KEY: &str = "ssh_key";
     /// Item type `keyring_secret` (data-model §2.10).
     pub const KEYRING_SECRET: &str = "keyring_secret";
+    /// Item type `form_recipe` (data-model §22.2). Made in the browser only (form-fill §14.5): a draft
+    /// may rename it, change a literal and leave rows out (not all of them).
+    pub const FORM_RECIPE: &str = "form_recipe";
+    /// Form recipe: the host it fills on; absent for a profile. Ignored in drafts.
+    pub const RECIPE_SITE: &str = "site";
+    /// Form recipe row holding a literal (concealed). Field ids are `row:<id>`.
+    pub const RECIPE_TEXT: &str = "recipe_text";
+    /// Form recipe row taken from another item; the value says which part, in words. Kept or left out,
+    /// never changed.
+    pub const RECIPE_LINK: &str = "recipe_link";
     /// The common notes (details `notes`). Reported as a field (concealed) when the item has notes;
     /// written through [`super::ItemDraft::notes`] / `keep_notes`, never as a draft field.
     pub const NOTES: &str = "notes";
@@ -3583,15 +3616,46 @@ pub struct GeneratorOptions {
 }
 
 /// Export formats the importer reads (rotation-agent §1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ImportFormat {
     /// Microsoft Edge CSV.
     EdgeCsv,
     /// Apple Passwords CSV.
     AppleCsv,
-    /// A format from a newer client.
+    // Added for D117 (additive: an older peer reads these as `Unknown`).
+    /// In a request: any format, told from the file's header. Never in a plan.
+    Auto,
+    /// Bitwarden CSV.
+    BitwardenCsv,
+    /// 1Password 8 CSV.
+    OnePasswordCsv,
+    /// KeePassXC CSV.
+    KeePassXcCsv,
+    /// KeePass 2 "KeePass CSV (1.x)".
+    KeePass2Csv,
+    /// Firefox CSV.
+    FirefoxCsv,
+    /// A format from a newer peer, or none given (a plan from an older daemon).
+    #[default]
     #[serde(other)]
     Unknown,
+}
+
+impl ImportFormat {
+    /// The program's name, for people. `None` for [`Auto`](Self::Auto) and
+    /// [`Unknown`](Self::Unknown).
+    pub fn name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::EdgeCsv => "Microsoft Edge",
+            Self::AppleCsv => "Apple Passwords",
+            Self::BitwardenCsv => "Bitwarden",
+            Self::OnePasswordCsv => "1Password",
+            Self::KeePassXcCsv => "KeePassXC",
+            Self::KeePass2Csv => "KeePass 2",
+            Self::FirefoxCsv => "Firefox",
+            Self::Auto | Self::Unknown => return None,
+        })
+    }
 }
 
 /// An import plan (no secrets: titles, usernames, URLs and what will happen).
@@ -3608,9 +3672,12 @@ pub struct ImportPlanView {
     /// Rows not imported (core `NotImported`).
     #[serde(default)]
     pub not_imported: Vec<ImportSkippedRowView>,
-    /// Unknown columns, reported and ignored (rotation-agent §1.4).
+    /// Columns that aren't imported, reported and ignored (rotation-agent §1.4).
     #[serde(default)]
     pub extra_columns: Vec<String>,
+    /// The format found in the file's header (D117, additive; `Unknown` from an older daemon).
+    #[serde(default)]
+    pub format: ImportFormat,
 }
 
 /// A row the import leaves out (core `NotImported`).
@@ -3626,6 +3693,9 @@ pub struct ImportSkippedRowView {
     /// The row had a note, which is not imported either.
     #[serde(default)]
     pub had_notes: bool,
+    /// The row had custom fields, which are not imported either (D117, additive).
+    #[serde(default)]
+    pub had_fields: bool,
 }
 
 /// What to do with an entry whose key is in the vault with a different password (rotation-agent
@@ -3707,6 +3777,13 @@ pub struct ImportEntryView {
     /// Reuse group (same username and password on another registrable domain).
     #[serde(default)]
     pub reuse_group: Option<u32>,
+    // Added for D117 (additive).
+    /// The row has custom fields (stored as hidden ones).
+    #[serde(default)]
+    pub has_fields: bool,
+    /// Archived in the source: a new item is created archived.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// A device of the account.

@@ -2077,6 +2077,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         );
@@ -2116,6 +2117,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         );
@@ -2156,6 +2158,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         );

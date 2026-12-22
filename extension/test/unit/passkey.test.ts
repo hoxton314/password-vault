@@ -223,6 +223,7 @@ interface Harness {
   foreground: boolean;
   now: number;
   locks: number;
+  noPasskeys: boolean;
   fire(): void;
 }
 
@@ -245,6 +246,7 @@ function harness(serverOrigin: string | null = null): Harness {
     foreground: true,
     now: 1_000_000,
     locks: 0,
+    noPasskeys: false,
     fire: () => timers.splice(0).forEach((f) => f()),
     flow: null as unknown as PasskeyFlow,
   } as Harness;
@@ -281,6 +283,7 @@ function harness(serverOrigin: string | null = null): Harness {
     tabState: async () => ({ active: h.foreground, windowFocused: h.foreground, windowState: "normal" }),
     now: () => h.now,
     serverOrigin,
+    noPasskeys: () => h.noPasskeys,
   };
   (h as { flow: PasskeyFlow }).flow = new PasskeyFlow(deps);
   return h;
@@ -314,6 +317,18 @@ async function prompt(h: Harness): Promise<ReturnType<typeof parsePromptView>> {
 }
 
 describe("PasskeyFlow (service worker)", () => {
+  it("paired with a desktop app without passkeys (Windows, D103): always the browser's own, in every state", async () => {
+    const h = harness();
+    h.noPasskeys = true;
+    for (const state of ["unlocked", "locked"] as const) {
+      h.state = state;
+      assert.deepEqual(await outcome(h.flow.route(req("get"), content())), { action: "native" }, state);
+      assert.deepEqual(await outcome(h.flow.route(req("create"), content())), { action: "native" }, state);
+    }
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.opened, []);
+  });
+
   it("native only from vault-independent facts: no device, framed without delegation, no top URL, RP ID of another site", async () => {
     const h = harness();
     h.state = "no_device";

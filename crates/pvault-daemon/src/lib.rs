@@ -23,7 +23,8 @@
 //! - [`session_env`]: the graphical session's variables, read from the user manager at each GUI
 //!   start (the daemon may start before the session exists).
 //! - [`keyring_keep`]: D63, the Keyring kept open until reboot and the remembered apps.
-//! - [`nm`]: D65, the browser extension paired with the daemon (native-messaging protocol v2).
+//! - [`nm`]: D65, the browser extension paired with the daemon (native-messaging protocol
+//!   v2); D103: on Windows too.
 //! - [`nm_hook`]: where [`nm`] plugs into the daemon.
 //! - `paste`: D72, the paste service (socket, list, notifications, auto-copy, clipboard sync);
 //!   Linux only.
@@ -47,6 +48,8 @@ pub mod child_exe;
 pub mod daemon;
 #[cfg(unix)]
 pub mod fill;
+#[cfg(target_os = "linux")]
+pub mod fprintd;
 #[cfg(unix)]
 pub mod keyring_keep;
 /// Windows (Phase 9): D63 with nothing behind it (no Keyring); same API as on Linux.
@@ -58,7 +61,6 @@ pub mod listen;
 pub mod live_policy;
 #[cfg(unix)]
 pub mod logind;
-#[cfg(unix)]
 pub mod nm;
 pub mod nm_hook;
 #[cfg(unix)]

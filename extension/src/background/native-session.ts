@@ -118,6 +118,9 @@ export const PAIRED_REQUESTS = [
   "copy_value",
   "totp",
   "find_for_save",
+  // D115 "Never here" (form-fill.md §13.2): additive; an older daemon answers `unsupported`.
+  "never_save",
+  "set_never_save",
   "save_login",
   "update_password",
   "allow_frame_origin",
@@ -166,6 +169,11 @@ export const PAIRED_REQUESTS = [
   "card_save_offer",
   "save_card",
   "update_card",
+  // F5 custom form recipes (form-fill.md §14.4): additive; an older daemon answers `unsupported`.
+  "recipes",
+  "recipe_values",
+  "recipe_links",
+  "save_recipe",
   // D72 Paste (paste.md §8.5; crates/pvault-daemon/src/nm/pastes.rs): additive; an older daemon
   // answers `unsupported`.
   "paste_list",

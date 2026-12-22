@@ -170,6 +170,14 @@ text_enum!(
         Edge = "edge",
         /// Apple Passwords CSV.
         Apple = "apple",
+        /// Bitwarden CSV (D117).
+        Bitwarden = "bitwarden",
+        /// 1Password CSV (D117).
+        OnePassword = "onepassword",
+        /// KeePassXC or KeePass 2 CSV (D117).
+        KeePass = "keepass",
+        /// Firefox CSV (D117).
+        Firefox = "firefox",
         /// An `otpauth-migration://` export (data-model §21.4).
         Import = "import",
     }

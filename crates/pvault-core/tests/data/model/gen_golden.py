@@ -301,7 +301,7 @@ LOGIN_OVERVIEW_FUTURE = {
         "attempt_count": 0,
         "future": [1, -2, {"deep": True}],
     },
-    "source": {"kind": "bitwarden", "imported_at": 1, "file_hash": b"\x00"},
+    "source": {"kind": "future_app", "imported_at": 1, "file_hash": b"\x00"},
     "allowed_frame_origins": [
         {"origin": "https://f.example.test", "top": "example.test", "note": "x"},
         {"origin": "https://g.example.test"},  # missing top -> raw, inert

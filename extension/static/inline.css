@@ -43,3 +43,5 @@ body { background: var(--raised); }
 .inl-id-where { margin: 0; padding: 0 8px 2px; font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
 .inl-id-actions { display: flex; gap: 6px; padding: 4px 8px 0; }
 .inl-id-actions .c-btn.sm { height: 28px; }
+/* D115 (form-fill.md §13.4): the locked menu's Unlock. */
+.inl-actions { display: flex; padding: 0 8px 8px; }

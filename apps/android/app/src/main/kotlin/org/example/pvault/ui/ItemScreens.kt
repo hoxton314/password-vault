@@ -98,6 +98,7 @@ import kotlinx.coroutines.withContext
 private val KIND_LABELS = mapOf(
     "login" to "Login", "secure_note" to "Secure note", "card" to "Card", "identity" to "Identity",
     "ssh_key" to "SSH key", "keyring_secret" to "Keyring secret",
+    "form_recipe" to "Form recipe",
 )
 
 fun kindLabel(k: String) = KIND_LABELS[k] ?: k

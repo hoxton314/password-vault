@@ -580,23 +580,10 @@ impl FieldCorrectionEntry {
                 if !c.well_formed() {
                     return Err(invalid("field_corrections", "not a field correction"));
                 }
-                let a = &c.field;
-                let mut fw = MapW::new();
-                fw.put("label", cbor::text(&a.label));
-                fw.put("ordinal", cbor::uint(u64::from(a.ordinal)));
-                fw.put("count", cbor::uint(u64::from(a.count)));
-                fw.put("input_type", cbor::text(&a.input_type));
-                fw.put("intent", cbor::text(&a.intent));
-                if !a.name.is_empty() {
-                    fw.put("name", cbor::text(&a.name));
-                }
-                if !a.id.is_empty() {
-                    fw.put("id", cbor::text(&a.id));
-                }
                 let mut w = MapW::new();
                 w.put("id", cbor::id(&c.id));
                 w.put("host", cbor::text(&c.host));
-                w.put("field", fw.finish(&c.field_extra));
+                w.put("field", anchor_value(&c.field, &c.field_extra));
                 w.put("kind", cbor::text(&c.kind));
                 w.put("created_at", cbor::uint(c.created_at));
                 Ok(w.finish(&c.extra))
@@ -606,7 +593,24 @@ impl FieldCorrectionEntry {
     }
 }
 
-fn read_anchor(z: ZVal) -> Result<(crate::formfill::FieldAnchor, Extra)> {
+/// The CBOR map of an anchor (form-fill.md §10.1).
+pub(super) fn anchor_value(a: &crate::formfill::FieldAnchor, extra: &Extra) -> Value {
+    let mut fw = MapW::new();
+    fw.put("label", cbor::text(&a.label));
+    fw.put("ordinal", cbor::uint(u64::from(a.ordinal)));
+    fw.put("count", cbor::uint(u64::from(a.count)));
+    fw.put("input_type", cbor::text(&a.input_type));
+    fw.put("intent", cbor::text(&a.intent));
+    if !a.name.is_empty() {
+        fw.put("name", cbor::text(&a.name));
+    }
+    if !a.id.is_empty() {
+        fw.put("id", cbor::text(&a.id));
+    }
+    fw.finish(extra)
+}
+
+pub(super) fn read_anchor(z: ZVal) -> Result<(crate::formfill::FieldAnchor, Extra)> {
     let mut f = z.fields()?;
     let small = |z: ZVal| -> Result<u32> {
         u32::try_from(z.uint()?).map_err(|_| invalid("field", "out of range"))

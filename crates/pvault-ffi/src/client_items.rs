@@ -202,6 +202,30 @@ pub enum CsvFormat {
     Edge,
     /// Apple Passwords / Safari CSV.
     Apple,
+    /// Bitwarden CSV.
+    Bitwarden,
+    /// 1Password 8 CSV.
+    OnePassword,
+    /// KeePassXC CSV.
+    KeePassXc,
+    /// KeePass 2 "KeePass CSV (1.x)".
+    KeePass2,
+    /// Firefox CSV.
+    Firefox,
+}
+
+impl From<ImportFormat> for CsvFormat {
+    fn from(f: ImportFormat) -> Self {
+        match f {
+            ImportFormat::Edge => Self::Edge,
+            ImportFormat::Apple => Self::Apple,
+            ImportFormat::Bitwarden => Self::Bitwarden,
+            ImportFormat::OnePassword => Self::OnePassword,
+            ImportFormat::KeePassXc => Self::KeePassXc,
+            ImportFormat::KeePass2 => Self::KeePass2,
+            ImportFormat::Firefox => Self::Firefox,
+        }
+    }
 }
 
 /// How a conflicting row is resolved (rotation-agent §1.5).
@@ -250,6 +274,10 @@ pub struct ImportEntryInfo {
     pub export_conflict_group: Option<u32>,
     /// Rows sharing a password.
     pub reuse_group: Option<u32>,
+    /// The row has custom fields (stored as hidden ones).
+    pub has_fields: bool,
+    /// Archived in the source: a new item is created archived.
+    pub archived: bool,
 }
 
 /// A row not imported.
@@ -263,6 +291,8 @@ pub struct ImportSkippedRow {
     pub had_otp: bool,
     /// It had notes.
     pub had_notes: bool,
+    /// It had custom fields.
+    pub had_fields: bool,
 }
 
 /// A planned import (nothing written yet). The export file is plaintext: tell the user to delete it.
@@ -276,8 +306,10 @@ pub struct ImportPlanInfo {
     pub rows: u32,
     /// Rows not imported.
     pub not_imported: Vec<ImportSkippedRow>,
-    /// Unknown columns (ignored).
+    /// Columns that aren't imported.
     pub extra_columns: Vec<String>,
+    /// The format found in the file's header.
+    pub format: CsvFormat,
 }
 
 /// One conflict choice.
@@ -321,6 +353,9 @@ fn flag_text(k: FlagKind) -> &'static str {
         FlagKind::UrlUserinfoRemoved => {
             "the URL held a user name or password, which was removed (it was in the export too)"
         }
+        FlagKind::UrlsDropped => "some URLs were left out (too many for one login)",
+        FlagKind::TagsCut => "a tag was cut to 64 characters or left out (more than 32)",
+        FlagKind::FieldsDropped => "a custom field was dropped (too many)",
         _ => "flagged",
     }
 }
@@ -331,7 +366,14 @@ fn reason_text(r: NotImportedReason) -> String {
         NotImportedReason::PasskeyOrNoPassword => {
             "passkey or no password: re-create the passkey in Password Vault".into()
         }
-        NotImportedReason::CellTooLarge { column } => format!("{column:?} is too large"),
+        NotImportedReason::CellTooLarge { column } => format!("{column} is too large"),
+        NotImportedReason::NotALogin => {
+            "not a login (a note, card or identity): only logins are imported".into()
+        }
+        NotImportedReason::InRecycleBin => "in the recycle bin".into(),
+        NotImportedReason::BrowserInternal => {
+            "Firefox's own account entry, not a website login".into()
+        }
         _ => "not imported".into(),
     }
 }
@@ -396,6 +438,8 @@ fn plan_info(
                 add_urls,
                 export_conflict_group: p.export_conflict_group,
                 reuse_group: p.reuse_group,
+                has_fields: !p.fields.is_empty(),
+                archived: p.archived,
             }
         })
         .collect();
@@ -411,9 +455,11 @@ fn plan_info(
                 reason: reason_text(n.reason),
                 had_otp: n.had_otp,
                 had_notes: n.had_notes,
+                had_fields: n.had_fields,
             })
             .collect(),
         extra_columns: plan.extra_columns.clone(),
+        format: plan.format.into(),
     })
 }
 
@@ -888,14 +934,14 @@ impl VaultClient {
         .await
     }
 
-    /// Reads an Edge or Apple Passwords CSV export and plans its import into `vault_id`
-    /// (rotation-agent §1): nothing is written yet. `csv` is plaintext secrets: read the file into
-    /// memory, pass it, and have the user delete the file afterwards.
+    /// Reads a CSV export (any [`CsvFormat`]) and plans its import into `vault_id` (rotation-agent
+    /// §1): nothing is written yet. `format`: the one the file must have; `None` tells it from the
+    /// header. `csv` is plaintext secrets: read the file into memory, pass it, and have the user delete the file afterwards.
     pub async fn import_plan(
         &self,
         vault_id: String,
         csv: Vec<u8>,
-        format: CsvFormat,
+        format: Option<CsvFormat>,
     ) -> Result<ImportPlanInfo> {
         let v = self::vault_id(&vault_id)?;
         if csv.len() > MAX_IMPORT_BYTES {
@@ -905,13 +951,12 @@ impl VaultClient {
         let plan_id = self.next_plan.fetch_add(1, Ordering::Relaxed);
         self.op(move |mut g| async move {
             let parsed = parse_csv(bytes, TextEncoding::Utf8)
-                .map_err(|e| PvaultError::invalid(e.code(), "the export does not parse"))?;
-            let want = match format {
-                CsvFormat::Edge => ImportFormat::Edge,
-                CsvFormat::Apple => ImportFormat::Apple,
-            };
-            if parsed.format() != want {
-                return Err(PvaultError::bad("the file is not in the chosen format"));
+                .map_err(|e| PvaultError::invalid(e.code(), e.to_string()))?;
+            if format.is_some_and(|f| f != parsed.format().into()) {
+                return Err(PvaultError::bad(format!(
+                    "the file is not in the chosen format: it is a {} export",
+                    parsed.format().name()
+                )));
             }
             let plan = {
                 let c = &g.client;

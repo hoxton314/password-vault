@@ -114,7 +114,7 @@ pub enum Command {
     },
     /// Generate a password (or a passphrase with --words).
     Generate(GenerateArgs),
-    /// Import an Edge or Apple Passwords CSV export.
+    /// Import a CSV export of another password manager or browser.
     ///
     /// When another app unlocked the vault (this command isn't the connection that unlocked it),
     /// the daemon asks for a security key touch before it compares the file with the vault: the
@@ -554,16 +554,31 @@ pub struct GenerateArgs {
 /// Import formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ImportFormatArg {
-    /// Microsoft Edge "Export passwords" CSV.
+    /// Any of the formats below, told from the file's header.
+    Auto,
+    /// Microsoft Edge or Chrome "Export passwords" CSV.
     Edge,
     /// Apple Passwords CSV.
     Apple,
+    /// Bitwarden vault export, file format .csv (unencrypted).
+    Bitwarden,
+    /// 1Password 8 export, format CSV.
+    #[value(name = "1password")]
+    OnePassword,
+    /// KeePassXC "Export → CSV File".
+    #[value(name = "keepassxc")]
+    KeePassXc,
+    /// KeePass 2 export, format "KeePass CSV (1.x)".
+    #[value(name = "keepass")]
+    KeePass2,
+    /// Firefox "Export Passwords" CSV.
+    Firefox,
 }
 
 /// `import`.
 #[derive(Debug, Args)]
 pub struct ImportArgs {
-    /// Export format.
+    /// Export format (`auto`: from the file's header).
     pub format: ImportFormatArg,
     /// The CSV file.
     pub file: PathBuf,
@@ -995,7 +1010,18 @@ mod tests {
             parse(&["import", "edge", "/tmp/x.csv", "--skip", "1,4"]).unwrap().command,
             Command::Import(ImportArgs { format: ImportFormatArg::Edge, skip, .. }) if skip == vec![1, 4]
         ));
-        assert!(parse(&["import", "firefox", "x.csv"]).is_err());
+        for f in [
+            "auto",
+            "apple",
+            "bitwarden",
+            "1password",
+            "keepassxc",
+            "keepass",
+            "firefox",
+        ] {
+            assert!(parse(&["import", f, "x.csv"]).is_ok(), "{f}");
+        }
+        assert!(parse(&["import", "lastpass", "x.csv"]).is_err());
         assert!(matches!(
             parse(&["devices", "revoke", "dev1", "-y"]).unwrap().command,
             Command::Devices {

@@ -176,6 +176,9 @@ pub enum Error {
     /// hardware P-256 key (crypto.md §25).
     #[error("this device key can't be upgraded to that key")]
     DeviceKeyNotUpgradable,
+    /// "Never here" (D115) refused: `bad_url` (not a web page) or `too_many` (the list is full).
+    #[error("can't change the list: {0}")]
+    NeverSave(&'static str),
     /// This build doesn't allow keyless mode (`PVAULT_POLICY_ALLOW_KEYLESS = no`,
     /// install-policy.md §3.1): it refuses to sign up, recover or act into keyless mode, and
     /// refuses a server that claims the account is keyless.
@@ -232,6 +235,7 @@ impl Error {
             Self::ClaimInvalid => "claim_invalid",
             Self::RotationTooLarge => "rotation_too_large",
             Self::DeviceKeyNotUpgradable => "device_key_not_upgradable",
+            Self::NeverSave(code) => code,
             Self::KeylessNotAllowed => "keyless_not_allowed",
             Self::HardwareKeyRequired => "hardware_key_required",
             Self::DeviceKeySwapUnknown => "device_key_swap_unknown",
@@ -316,6 +320,7 @@ core_from!(
     crate::formfill::teach::CorrectionError,
     crate::formfill::identity::IdentitySaveError,
     crate::formfill::card::CardSaveError,
+    crate::formfill::recipe::RecipeError,
     crate::paste::PasteError,
 );
 

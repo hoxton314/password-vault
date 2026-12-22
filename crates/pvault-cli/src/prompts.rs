@@ -16,6 +16,7 @@
 
 use std::sync::Arc;
 
+use pvault_native::ipc::prompt_ui;
 use pvault_native::ipc::{
     ClientError, ErrorCode, Event, IpcClient, IpcError, Prompt, PromptAnswer, PromptKind,
     PromptUnlockMethod, Reply, Request, SecretField,
@@ -81,7 +82,14 @@ pub async fn handle_prompt(client: &IpcClient, ui: &Arc<dyn Ui>, p: Prompt) {
 pub async fn handle_prompt_with(client: &IpcClient, ui: &Arc<dyn Ui>, p: Prompt, mode: VerifyMode) {
     // An approval waiting for a key to be plugged in (the same prompt, re-sent).
     if p.key_missing {
-        ui.notice(pvault_native::ipc::prompt_ui::KEY_MISSING_NOTE);
+        ui.notice(prompt_ui::KEY_MISSING_NOTE);
+    }
+    // What the fingerprint reader says (D114), re-sent the same way.
+    let finger = prompt_ui::fingerprint_note(p.fingerprint);
+    if let Some(note) = finger {
+        ui.notice(note);
+    }
+    if p.key_missing || finger.is_some() {
         return;
     }
     let answer = match p.kind {

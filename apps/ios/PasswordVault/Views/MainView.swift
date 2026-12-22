@@ -297,6 +297,7 @@ enum ItemKinds {
         case "identity": return "Identity"
         case "ssh_key": return "SSH key"
         case "keyring_secret": return "Keyring secret"
+        case "form_recipe": return "Form recipe"
         default: return kind
         }
     }
@@ -309,6 +310,7 @@ enum ItemKinds {
         case "identity": return "Identities"
         case "ssh_key": return "SSH keys"
         case "keyring_secret": return "Keyring secrets"
+        case "form_recipe": return "Form recipes"
         default: return kind
         }
     }

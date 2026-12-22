@@ -11,6 +11,7 @@
 //! |---|---|
 //! | `notes` | the notes (reveal only; drafts carry them in `notes` / `keep_notes`) |
 //! | `cf:<id>` | a custom field |
+//! | `row:<id>` | a row of a form recipe: keep it, change its literal, or leave it out |
 //! | `history:<n>` | reveal only: password `n` of a login's history (0 = newest) |
 //! | `attachment:<id>` | reveal only: an attachment's name (the gate before a download) |
 //!
@@ -29,11 +30,11 @@ use std::collections::BTreeMap;
 use pvault_core::model::{
     Address, AgentPolicy, AllowedFrameOrigin, AndroidAppEntry, CardDetails, CardOverview,
     CommonDetails, CommonOverview, ConfirmMode, CustomField, CustomFieldId, Details, DetailsBody,
-    Extra, FieldKind, FrameOriginEntry, HistoryEntry, HistoryReason, HistoryVia, IdentityDetails,
-    IdentityOverview, KEYRING_DEFAULT_CONTENT_TYPE, KeyringSecretDetails, KeyringSecretOverview,
-    LoginDetails, LoginOverview, MAX_HISTORY, MAX_TAG_CHARS, MAX_TAGS, Otp, OtpAlg, OtpKind,
-    Overview, OverviewBody, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry, WebEntry,
-    WebMode,
+    Extra, FieldKind, FormRecipeDetails, FrameOriginEntry, HistoryEntry, HistoryReason, HistoryVia,
+    IdentityDetails, IdentityOverview, KEYRING_DEFAULT_CONTENT_TYPE, KeyringSecretDetails,
+    KeyringSecretOverview, LoginDetails, LoginOverview, MAX_HISTORY, MAX_RECIPE_TEXT,
+    MAX_TAG_CHARS, MAX_TAGS, Otp, OtpAlg, OtpKind, Overview, OverviewBody, RecipeFieldEntry,
+    RecipeValue, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry, WebEntry, WebMode,
 };
 use pvault_core::otp::{
     Digits, OtpAlgorithm, OtpConfig, OtpSecret, Period, parse_otpauth_uri, totp,
@@ -60,6 +61,7 @@ pub(crate) fn kind_name(body: &OverviewBody) -> Option<&'static str> {
         OverviewBody::Identity(_) => Some(kinds::IDENTITY),
         OverviewBody::SshKey(_) => Some(kinds::SSH_KEY),
         OverviewBody::KeyringSecret(_) => Some(kinds::KEYRING_SECRET),
+        OverviewBody::FormRecipe(_) => Some(kinds::FORM_RECIPE),
         OverviewBody::Unknown(_) => Some("unknown"),
         OverviewBody::Folder(_) | OverviewBody::VaultSettings(_) | OverviewBody::RotationLog(_) => {
             None
@@ -134,6 +136,7 @@ pub(crate) fn summary(
             }
             OverviewBody::Identity(i) => i.display_name.clone().or_else(|| i.email.clone()),
             OverviewBody::SshKey(s) => Some(s.fingerprint.clone()),
+            OverviewBody::FormRecipe(r) => r.site.clone(),
             _ => None,
         },
         urls: web_urls(ov),
@@ -713,11 +716,16 @@ pub(crate) fn apply_draft(
         return Err(bad("only logins have frame allowances"));
     }
 
+    let mut fields = draft.fields;
+    if let DetailsBody::FormRecipe(r) = &mut det.body {
+        fields = recipe_rows(r, fields)?;
+    }
+
     // Split the fields; kept built-ins are read back now, before anything changes.
     let mut builtins = Builtins(Vec::new());
     let mut old_custom: Vec<CustomField> = std::mem::take(&mut det.common.custom_fields);
     let mut custom = Vec::new();
-    for f in draft.fields {
+    for f in fields {
         match builtin_of(kind, &f)? {
             Some(name) if SSH_DERIVED.contains(&name.as_str()) => {}
             Some(name) => {
@@ -985,9 +993,64 @@ pub(crate) fn apply_draft(
             }
             ko.attributes = attrs;
         }
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            ro.field_count = rd.fields.len() as u64;
+        }
         _ => return Err(bad("items of this kind can't be edited here")),
     }
     builtins.finish()
+}
+
+/// Applies the `row:<id>` fields of a draft to a form recipe (form-fill §14.5) and gives back the
+/// other fields. A row the draft leaves out is removed; a link can only be kept; rows this version
+/// can't read stay. The host is not a draft's to change.
+fn recipe_rows(
+    r: &mut FormRecipeDetails,
+    fields: Vec<FieldDraft>,
+) -> Result<Vec<FieldDraft>, IpcError> {
+    let mut given: BTreeMap<String, FieldDraft> = BTreeMap::new();
+    let mut rest = Vec::new();
+    for f in fields {
+        match f.id.as_deref() {
+            Some(kinds::RECIPE_SITE) => {}
+            Some(id) if id.starts_with("row:") => {
+                if given.insert(id.to_owned(), f).is_some() {
+                    return Err(bad("a row is given twice"));
+                }
+            }
+            _ => rest.push(f),
+        }
+    }
+    let mut out = Vec::with_capacity(r.fields.len());
+    for e in std::mem::take(&mut r.fields) {
+        let RecipeFieldEntry::Valid(mut row) = e else {
+            out.push(e);
+            continue;
+        };
+        let Some(f) = given.remove(&format!("row:{}", row.id.to_b64url())) else {
+            continue;
+        };
+        if !f.keep {
+            let RecipeValue::Text(_) = row.value else {
+                return Err(bad("a linked row can only be kept or removed"));
+            };
+            let v = secret(f.value)?;
+            let n = v.expose_secret().chars().count();
+            if v.expose_secret().trim().is_empty() || n > MAX_RECIPE_TEXT {
+                return Err(bad("a row needs a value of at most 2048 characters"));
+            }
+            row.value = RecipeValue::Text(v);
+        }
+        out.push(RecipeFieldEntry::Valid(row));
+    }
+    if !given.is_empty() {
+        return Err(bad("unknown field id"));
+    }
+    if out.is_empty() {
+        return Err(bad("a recipe needs a row; move it to the trash instead"));
+    }
+    r.fields = out;
+    Ok(rest)
 }
 
 // --- views --------------------------------------------------------------------------------------
@@ -1313,6 +1376,23 @@ pub(crate) fn field_views(ov: &Overview, det: &Details) -> Vec<FieldView> {
                 "text",
             ));
         }
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            out.push(shown(
+                kinds::RECIPE_SITE,
+                "Fills on",
+                "text",
+                Some(ro.site.clone().unwrap_or_else(|| "Any site".into())),
+            ));
+            for f in rd.valid() {
+                let id = format!("row:{}", f.id.to_b64url());
+                out.push(match &f.value {
+                    RecipeValue::Text(_) => concealed(&id, f.title(), kinds::RECIPE_TEXT),
+                    RecipeValue::Link(l) => {
+                        shown(&id, f.title(), kinds::RECIPE_LINK, Some(l.describe()))
+                    }
+                });
+            }
+        }
         _ => {}
     }
     if det.common.notes.is_some() {
@@ -1505,6 +1585,18 @@ pub(crate) fn reveal_field(
             kinds::SSH_AGENT_ALLOW_FORWARDED => Ok(text(&so.agent.allow_forwarded.to_string())),
             _ => Err(none()),
         },
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            if field == kinds::RECIPE_SITE {
+                return pl(&ro.site);
+            }
+            rd.valid()
+                .find(|f| field.strip_prefix("row:") == Some(f.id.to_b64url().as_str()))
+                .map(|f| match &f.value {
+                    RecipeValue::Text(t) => t.clone_secret(),
+                    RecipeValue::Link(l) => text(&l.describe()),
+                })
+                .ok_or_else(none)
+        }
         (OverviewBody::KeyringSecret(ko), DetailsBody::KeyringSecret(kd)) => match field {
             kinds::KEYRING_SECRET_VALUE => utf8(&kd.secret),
             kinds::KEYRING_CONTENT_TYPE => Ok(text(&kd.content_type)),
@@ -2046,6 +2138,104 @@ mod tests {
             )
             .unwrap(),
         )
+    }
+
+    /// F5: in a recipe's edit a literal row is kept, changed or removed, a linked one kept or removed;
+    /// the site is only shown, and rows this version can't read stay.
+    #[test]
+    fn form_recipes() {
+        use pvault_core::encoding::VaultId;
+        use pvault_core::formfill::FieldAnchor;
+        use pvault_core::model::{
+            CommonDetails, CommonOverview, FormRecipeOverview, RecipeField, RecipeFieldId,
+            RecipeLink,
+        };
+        let row = |id: u8, label: &str, value| {
+            RecipeFieldEntry::Valid(RecipeField {
+                id: RecipeFieldId::from_bytes([id; 16]),
+                field: FieldAnchor {
+                    label: label.into(),
+                    count: 3,
+                    ..FieldAnchor::default()
+                },
+                field_extra: Extra::default(),
+                value,
+                extra: Extra::default(),
+            })
+        };
+        let text = |s: &str| RecipeValue::Text(SecretString::from_str_copy(s));
+        let mut ov = Overview::new(
+            CommonOverview::new("Parcel", 1),
+            OverviewBody::FormRecipe(FormRecipeOverview {
+                site: Some("shop.test".into()),
+                field_count: 3,
+            }),
+        );
+        let mut det = Details::new(
+            CommonDetails::default(),
+            DetailsBody::FormRecipe(FormRecipeDetails {
+                fields: vec![
+                    row(1, "Locker", text("WAW01A")),
+                    row(
+                        2,
+                        "City",
+                        RecipeValue::Link(RecipeLink {
+                            vault_id: VaultId::from_bytes([8; 16]),
+                            item_id: ItemId::from_bytes([9; 16]),
+                            field: "city".into(),
+                            extra: Extra::default(),
+                        }),
+                    ),
+                    row(3, "Gate", text("7")),
+                ],
+            }),
+        );
+        let views = field_views(&ov, &det);
+        assert_eq!(views[0].id, kinds::RECIPE_SITE);
+        assert_eq!(views[0].value.as_deref(), Some("shop.test"));
+        let id = |n: usize| views[n].id.clone();
+        assert!(views[1].concealed && views[1].value.is_none());
+        assert_eq!(rv(&ov, &det, &id(1)), "WAW01A");
+        assert_eq!(views[2].value.as_deref(), Some("city from another item"));
+
+        // Row 1 changed, the link kept, row 3 removed.
+        let edit = |fields| kind_draft(kinds::FORM_RECIPE, fields);
+        apply_draft(
+            &mut ov,
+            &mut det,
+            edit(vec![
+                keep("site", kinds::RECIPE_SITE),
+                f(Some(&id(1)), kinds::RECIPE_TEXT, "KRK02B"),
+                keep(&id(2), kinds::RECIPE_LINK),
+            ]),
+            2,
+        )
+        .unwrap();
+        assert_eq!(rv(&ov, &det, &id(1)), "KRK02B");
+        let OverviewBody::FormRecipe(r) = &ov.body else {
+            panic!()
+        };
+        assert_eq!((r.site.as_deref(), r.field_count), (Some("shop.test"), 2));
+
+        for (bad, why) in [
+            (vec![], "the last row"),
+            (
+                vec![f(Some(&id(2)), kinds::RECIPE_LINK, "Warszawa")],
+                "a link's value",
+            ),
+            (vec![f(Some(&id(1)), kinds::RECIPE_TEXT, " ")], "empty"),
+            (vec![keep(&id(3), kinds::RECIPE_TEXT)], "a removed row"),
+            (
+                vec![
+                    keep(&id(1), kinds::RECIPE_TEXT),
+                    keep(&id(1), kinds::RECIPE_TEXT),
+                ],
+                "twice",
+            ),
+        ] {
+            let (mut o, mut d) = dup(&ov, &det);
+            assert!(apply_draft(&mut o, &mut d, edit(bad), 3).is_err(), "{why}");
+        }
     }
 
     /// Audit run 1, C2: what an edit exposes is decided on the result of `apply_draft`.

@@ -128,7 +128,7 @@ export interface Badge {
 }
 
 /** Toolbar badge per state (internal development note: locked / unlocked / attention). Placeholder look. */
-export function badgeFor(s: SessionState, alert: string | null): Badge {
+export function badgeFor(s: SessionState, alert: string | null, missed = false): Badge {
   if (alert !== null) return { text: "!", color: "#F06464" };
   switch (s.name) {
     case "no_device":
@@ -138,6 +138,8 @@ export function badgeFor(s: SessionState, alert: string | null): Badge {
     case "unlocking":
       return { text: "…", color: "#46505E" };
     case "unlocked":
+      // A login submitted while locked wasn't saved: the popup says which site (form-fill.md §13.1).
+      if (missed) return { text: "save", color: "#3FC6D6" };
       return { text: "", color: "#3FC6D6" };
   }
 }

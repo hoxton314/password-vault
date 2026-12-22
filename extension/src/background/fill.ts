@@ -65,6 +65,11 @@ export interface FillDeps {
   readonly pure: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
   /** F2: every tab (`fill.reclassify` after a correction changes, unlock and lock). */
   readonly allTabIds: () => Promise<number[]>;
+  /**
+   * D115 (form-fill.md §13.4): the locked menu's Unlock: the desktop app's prompt (paired) or the toolbar
+   * popup; "none" where neither could be opened.
+   */
+  readonly requestUnlock?: () => Promise<"desktop" | "popup" | "none">;
   /** F3: identity fill (identity.ts); the inline iframe's `inline.identity*` messages go there. */
   readonly identity?: InlineIdentity;
   /** F4: card fill (card.ts); the inline iframe's `inline.card*` messages go there. */
@@ -321,6 +326,16 @@ export class FillService {
         if (ctx === null) return port.disconnect();
         if (msg.type === "inline.close") {
           await this.d.sendToDocument(ctx.tabId, ctx.documentId, { type: "fill.closeInline" }).catch(() => undefined);
+          return;
+        }
+        if (msg.type === "inline.unlock") {
+          if (busy || this.d.sessionState() === "unlocked") return;
+          busy = true;
+          try {
+            port.post({ type: "inline.unlock", where: (await this.d.requestUnlock?.().catch(() => "none" as const)) ?? "none" });
+          } finally {
+            busy = false;
+          }
           return;
         }
         if (msg.type === "inline.teach" && msg.vaultId && msg.itemId && msg.kind) {

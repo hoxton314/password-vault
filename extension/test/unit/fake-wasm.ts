@@ -89,7 +89,8 @@ export function fakeWasm(
 ): { api: WasmApi; log: FakeLog } {
   const log: FakeLog = { calls: [], mps: [], locked: 0, freed: 0, keys: [], cleaned: [] };
   // `null`: the vault doesn't know its theme yet (before the first sync), so `theme()` is undefined.
-  let theme: string | undefined = opts.theme === null ? undefined : (opts.theme ?? "graphite");
+  const never = new Set<string>();
+    let theme: string | undefined = opts.theme === null ? undefined : (opts.theme ?? "graphite");
   /** The one item's decoded icon (data-model §17), or null. */
   let icon: Uint8Array | null = opts.icon instanceof Uint8Array ? opts.icon : opts.icon ? new Uint8Array(16384).fill(9) : null;
   const dec = new TextDecoder();
@@ -143,6 +144,14 @@ export function fakeWasm(
         if (t !== "graphite" && t !== "signal" && t !== "kreatura") throw new Error("unknown_value");
         const changed = t !== theme;
         theme = t;
+        return changed;
+      },
+      isNeverSave: (u) => never.has(new URL(u).hostname),
+      setNeverSave: async (u, on) => {
+        const h = new URL(u).hostname;
+        const changed = never.has(h) !== on;
+        if (on) never.add(h);
+        else never.delete(h);
         return changed;
       },
       search: () => JSON.stringify([{ vault_id: VID, item_id: IID, title: "Example", username: "alice", hosts: ["login.example"], has_totp: false, icon: icon ? "ab".repeat(32) : null }]),
@@ -230,6 +239,10 @@ export function fakeWasm(
       identitySaveOffer: () => JSON.stringify({ kind: "new", new_title: "Jan Kowalski", needs_country: false }),
       saveIdentity: async () => JSON.stringify({ vault_id: VID, item_id: IID }),
       updateIdentity: async () => undefined,
+      recipes: () => "[]",
+      recipeValues: () => "[]",
+      recipeLinks: () => "[]",
+      saveRecipe: async () => JSON.stringify({ vault_id: VID, item_id: IID }),
       cards: () => "[]",
       cardValues: () => JSON.stringify({ number: "", exp_month: null, exp_year: null, cardholder: "", brand: "", cvv: "" }),
       cardSaveOffer: () => JSON.stringify({ kind: "new", new_title: "Visa •••• 4242", has_cvv: false, sensitive: false, changes: [] }),
@@ -259,6 +272,8 @@ export function fakeWasm(
     identityPlan: () => "[]",
     identityCapture: () => "null",
     identityCoverage: () => 0,
+    recipeDraft: () => "[]",
+    recipePlan: () => "[]",
     cardPreview: () => JSON.stringify({ rows: [], expired: false, fillable: false }),
     cardFill: () => JSON.stringify({ error: "page_changed" }),
     cardCapture: () => "null",

@@ -39,6 +39,9 @@ pub(crate) const PAIRED: &[&str] = &[
     "copy_value",
     "totp",
     "find_for_save",
+    // D115 "Never here".
+    "never_save",
+    "set_never_save",
     "save_login",
     "update_password",
     "allow_frame_origin",
@@ -62,6 +65,11 @@ pub(crate) const PAIRED: &[&str] = &[
     "identity_save_offer",
     "save_identity",
     "update_identity",
+    // F5 form recipes (`super::recipe`; the write is dispatched in `super` for the rate limit).
+    "recipes",
+    "recipe_values",
+    "recipe_links",
+    "save_recipe",
     // F4 cards (`super::card`; the two writes are dispatched in `super` for the rate limit).
     "cards",
     "card_values",
@@ -202,7 +210,7 @@ fn locked_or_internal() -> NmErr {
     NmErr::new("locked", "the vault can't be read now")
 }
 
-fn matcher() -> Matcher {
+pub(super) fn matcher() -> Matcher {
     // The account's own no-sibling hosts (url-matching.md §8) have no settings item yet (as WASM).
     Matcher::new(MatcherConfig::bundled())
 }
@@ -308,11 +316,31 @@ pub(crate) async fn handle<T: DaemonTransport>(
         "fill_values" => fill_values(d, vault, paired, m).await,
         "copy_value" | "totp" => scoped_value(d, vault, paired, m).await,
         "find_for_save" => find_for_save(d, vault, paired, m).await,
+        "never_save" => {
+            let url = m.need(&m.url, "url")?;
+            let never = vault.client().await.is_never_save(url);
+            Ok(plain(id, json!({ "never": never })))
+        }
+        "set_never_save" => {
+            let url = m.need(&m.url, "url")?;
+            let on =
+                m.on.ok_or_else(|| NmErr::new("bad_request", "missing \"on\""))?;
+            let changed = vault.set_never_save(url, on).await.map_err(|e| match e {
+                crate::backend::IconFail::Code(c) => {
+                    NmErr::new(c, "the \"Never here\" list can't take that")
+                }
+                crate::backend::IconFail::Ipc(e) => NmErr::from_ipc(&e),
+            })?;
+            Ok(plain(id, json!({ "changed": changed })))
+        }
         "save_login" => save_login(d, vault, paired, m).await,
         "identities" => super::identity::identities(vault, m).await,
         "identity_values" => super::identity::identity_values(d, vault, paired, m).await,
         "identity_id_value" => super::identity::identity_id_value(d, vault, paired, m).await,
         "identity_save_offer" => super::identity::identity_save_offer(vault, m).await,
+        "recipes" => super::recipe::recipes(vault, m).await,
+        "recipe_values" => super::recipe::recipe_values(d, vault, paired, m).await,
+        "recipe_links" => super::recipe::recipe_links(vault, m).await,
         "cards" => super::card::cards(vault, m).await,
         "card_values" => super::card::card_values(d, vault, paired, m).await,
         "card_save_offer" => super::card::card_save_offer_nm(vault, m).await,
@@ -422,10 +450,12 @@ async fn fill_values<T: DaemonTransport>(
 }
 
 /// `copy_value` / `totp`: only for an item that matches `url` by its own rules (a match, also a
-/// `copy_only` one; not a sibling), else `origin_mismatch`, logged.
+/// `copy_only` one; not a sibling), else `origin_mismatch`, logged. With `approve: true` (D116,
+/// form-fill §13.5: the owner said "copy anyway" in the popup) a login that doesn't match is served
+/// after the TM-R40 approval in the desktop's prompt; its username without one. Never a fill.
 async fn scoped_value<T: DaemonTransport>(
-    d: &D<T>,
-    vault: &Vault<T>,
+    d: &Arc<D<T>>,
+    vault: &Arc<Vault<T>>,
     paired: &Paired,
     m: &In,
 ) -> Result<Out, NmErr> {
@@ -433,15 +463,19 @@ async fn scoped_value<T: DaemonTransport>(
     let url = m.need(&m.url, "url")?;
     let rows = rows(d, vault, paired).await?;
     let item = i.to_b64url();
-    if !matches!(
+    let matches_page = matches!(
         view::use_of(&matcher(), &rows, &v, &i, url, top(m)),
         Use::Fill | Use::CopyOnly
-    ) {
+    );
+    let mismatch = || {
         paired.refused("origin_mismatch", &item, url);
-        return Err(NmErr::new(
+        NmErr::new(
             "origin_mismatch",
             "the item doesn't match this page: open the desktop app",
-        ));
+        )
+    };
+    if !matches_page && !m.approve {
+        return Err(mismatch());
     }
     let r = row(&rows, &v, &i).ok_or_else(|| NmErr::new("unknown_item", "no such item"))?;
     let OverviewBody::Login(login) = &r.overview.body else {
@@ -453,6 +487,27 @@ async fn scoped_value<T: DaemonTransport>(
     } else {
         m.need(&m.field, "field")?
     };
+    if !matches_page {
+        let what = match field {
+            "username" => None,
+            "password" => Some("the password (to copy; this login isn't for that page)"),
+            "totp" => Some("a TOTP code (to copy; this login isn't for that page)"),
+            _ => return Err(bad_field()),
+        };
+        if let Some(what) = what {
+            let release = crate::daemon::Release {
+                what: what.into(),
+                item: Some(item.clone()),
+                requester: paired.who(),
+            };
+            d.approve_release_to(paired.pid, vault, release)
+                .await
+                .map_err(|e| match e.code {
+                    ErrorCode::Locked => NmErr::from_ipc(&e),
+                    _ => mismatch(),
+                })?;
+        }
+    }
     match field {
         "username" => {
             let u = login.username.as_deref().unwrap_or_default();
@@ -512,11 +567,12 @@ async fn scoped_value<T: DaemonTransport>(
             paired.served("totp", &item);
             Ok(out)
         }
-        _ => Err(NmErr::new(
-            "bad_field",
-            "field is username, password or totp",
-        )),
+        _ => Err(bad_field()),
     }
+}
+
+fn bad_field() -> NmErr {
+    NmErr::new("bad_field", "field is username, password or totp")
 }
 
 /// The writable vaults (role `owner` or `write`) the request layer lists, with their names.
@@ -547,8 +603,8 @@ async fn writable<T: DaemonTransport>(
     Ok(out)
 }
 
-/// The WASM `findForSave`: `same`, `update` (best writable match with this username) or `new`. A
-/// sensitive login is never compared (P4B-2).
+/// The WASM `findForSave`: `same`, `update` (best writable match with this username), `never` (the
+/// host is on the "Never here" list, D115) or `new`. A sensitive login is never compared (P4B-2).
 async fn find_for_save<T: DaemonTransport>(
     d: &D<T>,
     vault: &Vault<T>,
@@ -591,6 +647,7 @@ async fn find_for_save<T: DaemonTransport>(
             update = Some((r.vault_id, r.item_id, sensitive));
         }
     }
+    let never = update.is_none() && vault.client().await.is_never_save(url);
     Ok(plain(
         &m.id,
         match update {
@@ -600,6 +657,7 @@ async fn find_for_save<T: DaemonTransport>(
                 "item_id": i.to_b64url(),
                 "sensitive": sensitive,
             }),
+            None if never => json!({ "action": "never" }),
             None => json!({ "action": "new" }),
         },
     ))

@@ -1310,7 +1310,7 @@ checks are policy, not crypto; the server-side 14-day check is the real one.
 | Linux, no TPM | none | — | — | — |
 | Web viewer | none | — | — | — |
 | Extension, standalone | none (no quick unlock; unlock needs `MP`) | — | — | — |
-| Extension, paired (Linux, D65) | none in the extension: it holds **no vault keys and no `KEK`**; it is unlocked exactly while the daemon is, over native messaging (§8.5), and the daemon's own row above applies | — | unlock happens in the daemon's prompt (D61) | — |
+| Extension, paired (Linux, D65; Windows, D103) | none in the extension: it holds **no vault keys and no `KEK`**; it is unlocked exactly while the daemon is, over native messaging (§8.5), and the daemon's own row above applies | — | unlock happens in the daemon's prompt (D61) | — |
 
 **Persistent variant (Linux, D64, per device, off by default).** With "Require the master password
 after a restart" turned off, the record is sealed with `boot_id = PERSISTENT_BOOT_ID`
@@ -1398,7 +1398,7 @@ the file or put back an older tagged one under the same `KEK` (a removed key's e
 server credential among the account's keys; an older copy only brings back older counters, which
 weakens the counter check for those keys); anything to the server.
 
-### 8.5 Native-messaging pairing keys (Linux, D65; TM-R42)
+### 8.5 Native-messaging pairing keys (Linux, D65; Windows, D103; TM-R42)
 
 The extension paired with the daemon (protocol 2 of `pvault-nm-host`) and the daemon authenticate each
 other end to end; the host only relays. Two keys, neither of them a vault key, and neither wraps
@@ -1408,6 +1408,10 @@ anything:
 |---|---|---|---|
 | Daemon NM key `D` | ECDSA P-256 | `$XDG_DATA_HOME/pvault/nm-daemon.key`, PKCS#8 DER, 0600, made by the daemon on first use and written atomically (a 0600 temporary file, fsynced, hard-linked into place, so an existing key is never overwritten; review D65A-4). A file that isn't a key is moved aside (`nm-daemon.key.corrupt-<ms>`) and replaced; existing pairings then fail authentication and the owner pairs again | Its public key is sent in `welcome` and pinned by the extension at pairing. Same-uid readable (X9) |
 | Extension pairing key `E` | ECDSA P-256, WebCrypto, `extractable: false` | The extension's IndexedDB (`pvault-nm` / `keys`, entries `active` and `pending:<attempt>`) | A pairing makes a `pending` key that becomes `active` only after a `paired` whose `daemon_sig` verifies **and** the daemon's `ok` to `pair_confirm` (v2.2: the owner typed code 2). Its public key is pinned by the daemon in `$XDG_DATA_HOME/pvault/paired-browsers.json` (0600). "Non-extractable" means the WebCrypto API won't export it; the key material still sits in the browser profile on disk, so a same-uid reader of the profile can copy it, and same-uid code can use it in place (X9, threat-model §15) |
+
+On Windows (D103) both daemon files are in `%LOCALAPPDATA%\PasswordVault\data\`. Instead of the mode
+0600, each is created with a protected DACL that allows only the user's SID (the temporary file too, so
+no wider DACL ever exists on it). Everything else in this section is the same code and the same bytes.
 
 Encodings: public keys are 65-byte uncompressed SEC1 (`0x04 ‖ X ‖ Y`); signatures are ECDSA P-256 /
 SHA-256 in the 64-byte IEEE P1363 form `r ‖ s` (WebCrypto's), high-S accepted by the daemon; binary
@@ -2512,7 +2516,7 @@ it and the reverse).
 
 | Platform | `ApprovalSignKP` | Local check per use | Notes |
 |---|---|---|---|
-| Linux, TPM 2.0 | TPM-resident P-256 signing key under the SRK with `authValue` = the device's **PIN**, the same PIN as quick unlock (§26.5.1; D90 (1), owner 2026-12-02, reverses IP-4 Q5), chosen when the key is made, changed only via `TPM2_ObjectChangeAuth`; authorised through `userWithAuth` by an HMAC session salted with the SRK (§26.11 checks `userWithAuth = 1`), `tss-esapi` | the PIN typed into the daemon's own prompt; the **TPM** checks it (DA lockout, D60's numbers) | One PIN for quick unlock and approvals, one "Change PIN" for both (§26.5.1). fprintd isn't used in v1 (roadmap D76, IP-4 Q4); it could only ever be an extra UI gate in front of the PIN prompt. |
+| Linux, TPM 2.0 | TPM-resident P-256 signing key under the SRK with `authValue` = the device's **PIN**, the same PIN as quick unlock (§26.5.1; D90 (1), owner 2026-12-02, reverses IP-4 Q5), chosen when the key is made, changed only via `TPM2_ObjectChangeAuth`; authorised through `userWithAuth` by an HMAC session salted with the SRK (§26.11 checks `userWithAuth = 1`), `tss-esapi` | the PIN typed into the daemon's own prompt; the **TPM** checks it (DA lockout, D60's numbers) | One PIN for quick unlock and approvals, one "Change PIN" for both (§26.5.1). fprintd isn't used for this key: D114's fingerprint approvals are for keyed accounts only (`fingerprint.md` §1); here it could only ever be an extra UI gate in front of the PIN prompt. |
 | Windows | Platform Crypto Provider key, P-256, with the quick-unlock PIN (`NCRYPT_PIN_PROPERTY`) | PIN in the app's own dialog; the TPM checks it (OC-2's ≥ 6 characters) | Windows Hello biometrics are roadmap (OC-3). |
 | iOS / iPadOS | Secure Enclave P-256, `.privateKeyUsage` + `.biometryCurrentSet` (`.userPresence` without biometrics), `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` | Face ID / Touch ID (or the passcode) **per use**: a fresh `LAContext`, `touchIDAuthenticationAllowableReuseDuration = 0`, never the unlock's shared context | The `DeviceSignKP`'s context reuse (§8.1) does not apply. |
 | Android | Keystore P-256 `PURPOSE_SIGN`, StrongBox if present, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG \| AUTH_DEVICE_CREDENTIAL)` | BiometricPrompt per use (`CryptoObject` with the `Signature`) | Unlike `DeviceSignKP`'s 900 s window (OC-10), timeout 0. |
@@ -2668,7 +2672,7 @@ none of these):
 | iOS / Android | No D46 approvals exist there; D24 re-auth is unchanged (crypto §10). |
 
 A click can still only deny. D66's passkey user verification (quick-unlock PIN through the TPM) is
-unchanged. On a keyed account the touch stays the method (owner: "Key touch stays the method whenever
+unchanged here (on keyed accounts D114 adds a fingerprint beside the PIN, `fingerprint.md` §3). On a keyed account the touch stays the method (owner: "Key touch stays the method whenever
 the account has a key"), with fingerprint/biometrics only where option 11 allows them.
 
 **Linux details (IP-9 review H1/M1/M2/L2, 2026-12-11).**

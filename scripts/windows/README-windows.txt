@@ -27,6 +27,15 @@ Browser extension
   edge://extensions (32 letters a-p) and run:
     & "$env:LOCALAPPDATA\Programs\PasswordVault\pvault-nm-host.exe" --register <id>
   This registers the host per user (HKCU) for both Edge and Chrome. Undo with --unregister.
+  Then pair the browser with the app:
+    1. Open Password Vault and unlock it. Keep the window open: the prompts show in it.
+    2. In the extension's setup page choose pairing with the desktop app. It shows a 6-character
+       code.
+    3. Type that code into the Password Vault window and approve with your security key
+       (Windows asks for its PIN and a touch).
+    4. The window shows a second code. Type it into the setup page.
+  If no window was open, the pairing is refused and Password Vault opens: unlock it and start
+  the pairing again. Paired browsers are listed in Settings, "Paired browsers"; remove them there.
 
 Where things live
   %LOCALAPPDATA%\Programs\PasswordVault   programs
@@ -39,6 +48,9 @@ Things that differ from Linux
     quick-unlock record is deleted when you sign out of Windows.
   - Security keys: Windows' own dialog asks for the YubiKey PIN and touch; the app never
     sees the PIN. Every approval asks for PIN + touch (no touch-only approvals on Windows).
+  - In a paired browser extension Paste and password rotation don't work, and passkeys are left
+    to the browser's own dialog. Filling a card or an ID number asks for the master password,
+    not the quick-unlock PIN.
   - Printing the recovery kit: Windows has no RAM-only temporary folder, so the printable page
     is written to disk under %LOCALAPPDATA%\PasswordVault\run (readable only by you). Delete it
     with the button in the app as soon as it has printed.

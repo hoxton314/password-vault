@@ -6,16 +6,19 @@ use subtle::ConstantTimeEq;
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
+use super::formats::{FormatSpec, Role};
 use super::reader::{ParsedCsv, Row};
 use super::{
-    Column, ImportFormat, MAX_HIDDEN_OTP_BYTES, MAX_MERGED_NOTES_BYTES, MAX_NOTES_BYTES,
-    MAX_OTP_BYTES, MAX_PASSWORD_BYTES, MAX_URL_BYTES_PER_ITEM, MAX_URLS_PER_ITEM,
-    MAX_USERNAME_BYTES,
+    Column, ImportFormat, MAX_FIELDS_BYTES, MAX_FIELDS_PER_ITEM, MAX_HIDDEN_OTP_BYTES,
+    MAX_MERGED_NOTES_BYTES, MAX_NOTES_BYTES, MAX_OTP_BYTES, MAX_PASSWORD_BYTES,
+    MAX_URL_BYTES_PER_ITEM, MAX_URLS_PER_ITEM, MAX_USERNAME_BYTES,
 };
 use crate::encoding::{Encoder, ItemId};
 use crate::matcher;
-use crate::model::{MAX_TITLE_CHARS, UrlEntry};
-use crate::otp::{OtpConfig, parse_otpauth_uri};
+use crate::model::{MAX_TAG_CHARS, MAX_TAGS, MAX_TITLE_CHARS, UrlEntry, casefold_tag};
+use crate::otp::{
+    Digits, OtpAlgorithm, OtpConfig, OtpKind, Period, parse_base32_secret, parse_otpauth_uri,
+};
 use crate::rng::{RngError, SecureRng};
 use crate::secret::{SecretKey, SecretString};
 
@@ -69,11 +72,11 @@ pub enum FlagKind {
     Untitled,
     /// The URL isn't a valid http(s) URL or Android app: imported with no URL, so never autofilled.
     InvalidUrl,
-    /// An `android://` URL: imported as an Android app entry with no pinned signing certificate (the
+    /// An `android://` or `androidapp://` URL: imported as an Android app entry with no pinned signing certificate (the
     /// export's hash is not the SHA-256 the matcher pins), so it needs a deliberate pin before use
     /// (url-matching.md §5).
     AndroidAppUnpinned,
-    /// The `OTPAuth` value didn't parse; it is kept in a hidden custom field "unparsed OTP" (§1.3).
+    /// The one-time-code value didn't parse (or is Steam's); it is kept in a hidden custom field "unparsed OTP" (§1.3).
     UnparsedOtp,
     /// Merged rows had different OTP seeds; the first is the item's OTP, the others hidden fields.
     OtpConflict,
@@ -87,6 +90,13 @@ pub enum FlagKind {
     /// overview, which is shown and searched) keeps only scheme, host, port, path, query and fragment.
     /// The preview should say so: a password in that position was in the export too.
     UrlUserinfoRemoved,
+    /// URLs were left out: the item reached [`MAX_URLS_PER_ITEM`] or [`MAX_URL_BYTES_PER_ITEM`].
+    UrlsDropped,
+    /// A tag was cut to 64 characters, or left out because the item had 32 (data-model.md §4.3).
+    TagsCut,
+    /// Custom fields of a merged row were dropped: the item reached [`MAX_FIELDS_PER_ITEM`] or
+    /// [`MAX_MERGED_NOTES_BYTES`].
+    FieldsDropped,
 }
 
 /// A flag on one source row.
@@ -107,6 +117,16 @@ pub struct HiddenOtp {
     pub value: SecretString,
 }
 
+/// A custom field of the export (Bitwarden `fields`), stored as a **hidden** one: the export doesn't
+/// say which were hidden (§1.3a).
+#[derive(Debug)]
+pub struct ImportedField {
+    /// The field's name; may be empty.
+    pub label: String,
+    /// The value, as in the file.
+    pub value: SecretString,
+}
+
 /// One login the import would create or merge into the vault: one row, or several merged (§1.5).
 #[derive(Debug)]
 pub struct PlannedLogin {
@@ -114,11 +134,12 @@ pub struct PlannedLogin {
     pub format: ImportFormat,
     /// Source rows, in file order (header = 1).
     pub rows: Vec<u32>,
-    /// Apple `Title` (without a trailing ` (username)`), else Edge `name`, else the host, else
-    /// [`UNTITLED`]. NFC, at most 256 characters.
+    /// The file's title (Apple: without a trailing ` (username)`), else the host, else [`UNTITLED`].
+    /// NFC, at most 256 characters.
     pub title: String,
-    /// URL entries, `host` mode (D7), values as in the file; one per site. Android rows give an
-    /// unpinned Android app entry.
+    /// URL entries, `host` mode (D7), values as in the file (a Bitwarden URI without a scheme gets
+    /// `https://`): every URI of the first row, and one per further site of merged rows. Android apps
+    /// give an unpinned Android app entry.
     pub urls: Vec<UrlEntry>,
     /// Username as in the file (not trimmed); `None` if empty.
     pub username: Option<String>,
@@ -133,6 +154,13 @@ pub struct PlannedLogin {
     pub otp_uri: Option<SecretString>,
     /// Hidden custom fields: unparsed OTP values and further OTP seeds.
     pub hidden_otps: Vec<HiddenOtp>,
+    /// The export's custom fields (Bitwarden), unique by name and value.
+    pub fields: Vec<ImportedField>,
+    /// Tags: 1Password `Tags`, KeePassXC `Group`. Valid as stored (data-model.md §4.3).
+    pub tags: Vec<String>,
+    /// Archived in the source (1Password): a new item is created archived. With merged rows, only
+    /// when every row was archived.
+    pub archived: bool,
     /// Flags, by row.
     pub flags: Vec<RowFlag>,
     /// Set when another planned login has the same key (host, username) with a different password:
@@ -149,9 +177,9 @@ impl PlannedLogin {
         self.otp.is_some() || !self.hidden_otps.is_empty()
     }
 
-    /// Notes were in the plaintext file: review them (§2.7).
+    /// Notes or custom fields were in the plaintext file: review them (§2.7).
     pub fn notes_review(&self) -> bool {
-        self.notes.is_some()
+        self.notes.is_some() || !self.fields.is_empty()
     }
 }
 
@@ -197,11 +225,17 @@ pub enum NotImportedReason {
     /// Empty password (Edge: "no password in export", likely passkey-only or federated sign-in;
     /// Apple: a row with no title and no URL either).
     NoPassword,
-    /// Apple row with an empty password and a title or URL: "passkey or no password — re-create the
-    /// passkey in Password Vault" (§1.3).
+    /// A row (any format but Edge) with an empty password and a title or URL: "passkey or no password
+    /// — re-create the passkey in Password Vault" (§1.3).
     PasskeyOrNoPassword,
+    /// Not a login: a Bitwarden note, card or identity (§1.3a: logins only).
+    NotALogin,
+    /// In KeePassXC's recycle bin (§1.3a).
+    InRecycleBin,
+    /// Firefox's own account entry, `chrome://FirefoxAccounts` (§1.3a).
+    BrowserInternal,
     /// A cell is over its limit ([`MAX_USERNAME_BYTES`], [`MAX_PASSWORD_BYTES`],
-    /// [`MAX_NOTES_BYTES`], [`MAX_OTP_BYTES`]).
+    /// [`MAX_NOTES_BYTES`], [`MAX_OTP_BYTES`], [`MAX_FIELDS_BYTES`]).
     CellTooLarge {
         /// The cell's column.
         column: Column,
@@ -219,6 +253,8 @@ pub struct NotImported {
     pub had_otp: bool,
     /// The row had a note, which is not imported either.
     pub had_notes: bool,
+    /// The row had custom fields, which are not imported either.
+    pub had_fields: bool,
 }
 
 /// Counts per outcome, for the preview (§1.5).
@@ -255,7 +291,7 @@ pub struct ImportPlan {
     pub entries: Vec<PlanEntry>,
     /// Rows not imported, in file order.
     pub not_imported: Vec<NotImported>,
-    /// Unknown columns, reported and ignored (§1.4).
+    /// Columns that aren't imported, reported and ignored (§1.4).
     pub extra_columns: Vec<String>,
 }
 
@@ -336,18 +372,20 @@ pub(super) enum ParsedUrl {
     },
 }
 
-/// Classifies a URL value: `android://<hash>@<package>/` (Chromium's form for app credentials) or an
-/// http(s) URL normalised by the matcher (url-matching.md §4; scheme-less values read as https).
+/// Classifies a URL value: `android://<hash>@<package>/` (Chromium's form for app credentials),
+/// `androidapp://<package>` (Bitwarden's) or an http(s) URL normalised by the matcher (url-matching.md
+/// §4; scheme-less values read as https).
 pub(super) fn classify_url(raw: &str) -> ParsedUrl {
-    const ANDROID: &str = "android://";
     let v = raw.trim();
     if v.is_empty() {
         return ParsedUrl::Empty;
     }
-    if v.get(..ANDROID.len())
-        .is_some_and(|p| p.eq_ignore_ascii_case(ANDROID))
-    {
-        let rest = &v[ANDROID.len()..];
+    let android = ["android://", "androidapp://"].into_iter().find_map(|p| {
+        v.get(..p.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(p))
+            .then(|| &v[p.len()..])
+    });
+    if let Some(rest) = android {
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let package = authority.rsplit_once('@').map_or(authority, |(_, p)| p);
         return if matcher::is_valid_package(package) {
@@ -435,17 +473,23 @@ pub(super) fn normalise_notes(s: &str) -> Zeroizing<String> {
 struct Proto {
     rows: Vec<u32>,
     title: String,
-    /// Each site with its URL entry (none for a `NoUrl` site), unique by site.
+    /// Each site with its URL entry (none for a `NoUrl` site), never empty. One row's URIs may share a
+    /// site (every URI is kept); merging adds only new sites.
     sites: Vec<(Site, Option<UrlEntry>)>,
     url_bytes: usize,
-    reg: Option<String>,
+    /// Registrable domains of the web sites, unique.
+    regs: Vec<String>,
     user: String,
     username: Option<String>,
     password: SecretString,
     digest: [u8; 32],
     notes: Vec<(u32, SecretString)>,
     notes_bytes: usize,
+    fields: Vec<(u32, ImportedField)>,
+    fields_bytes: usize,
     otps: Vec<(u32, SecretString)>,
+    tags: Vec<String>,
+    archived: bool,
     flags: Vec<RowFlag>,
 }
 
@@ -456,19 +500,24 @@ impl Proto {
 
     /// Folds `other` (same key or same registrable domain, same password) into `self`.
     fn absorb(&mut self, other: Proto) {
+        let row = other.rows[0];
         self.rows.extend(other.rows);
         for (site, url) in other.sites {
             if self.sites.iter().any(|(s, _)| *s == site) {
                 continue;
             }
-            self.url_bytes += url.as_ref().map_or(0, url_len);
-            self.sites.push((site, url));
+            self.add_site(row, site, url);
+        }
+        for reg in other.regs {
+            if !self.regs.contains(&reg) {
+                self.regs.push(reg);
+            }
         }
         for (row, note) in other.notes {
             if self.notes.iter().any(|(_, n)| bool::from(n.ct_eq(&note))) {
                 continue;
             }
-            if self.notes_bytes + note.len() > MAX_MERGED_NOTES_BYTES {
+            if self.notes_bytes + self.fields_bytes + note.len() > MAX_MERGED_NOTES_BYTES {
                 self.flags.push(RowFlag {
                     row,
                     kind: FlagKind::NotesTruncated,
@@ -478,12 +527,98 @@ impl Proto {
             self.notes_bytes += note.len();
             self.notes.push((row, note));
         }
+        for (row, field) in other.fields {
+            if self
+                .fields
+                .iter()
+                .any(|(_, f)| f.label == field.label && bool::from(f.value.ct_eq(&field.value)))
+            {
+                continue;
+            }
+            let len = field_len(&field);
+            if self.fields.len() >= MAX_FIELDS_PER_ITEM
+                || self.notes_bytes + self.fields_bytes + len > MAX_MERGED_NOTES_BYTES
+            {
+                self.flags.push(RowFlag {
+                    row,
+                    kind: FlagKind::FieldsDropped,
+                });
+                continue;
+            }
+            self.fields_bytes += len;
+            self.fields.push((row, field));
+        }
         for (row, otp) in other.otps {
             if !self.otps.iter().any(|(_, o)| bool::from(o.ct_eq(&otp))) {
                 self.otps.push((row, otp));
             }
         }
+        for tag in other.tags {
+            add_tag(&mut self.tags, &tag, row, &mut self.flags);
+        }
+        self.archived &= other.archived;
         self.flags.extend(other.flags);
+    }
+
+    /// Adds one URL of the proto's own row. Unusable ones were flagged by the caller.
+    fn add_url(&mut self, row: u32, raw: String, parsed: ParsedUrl) {
+        let (site, entry, reg) = match parsed {
+            ParsedUrl::Web { site, reg, .. } => {
+                let value = match matcher::strip_stored_userinfo(&raw) {
+                    Some(stripped) => {
+                        self.flags.push(RowFlag {
+                            row,
+                            kind: FlagKind::UrlUserinfoRemoved,
+                        });
+                        stripped
+                    }
+                    None => raw,
+                };
+                (Site::Web(site), UrlEntry::web(value), reg)
+            }
+            ParsedUrl::Android { package } => {
+                self.flags.push(RowFlag {
+                    row,
+                    kind: FlagKind::AndroidAppUnpinned,
+                });
+                let entry = UrlEntry::AndroidApp(crate::model::AndroidAppEntry {
+                    package: package.clone(),
+                    cert_sha256: Vec::new(),
+                    extra: crate::model::Extra::default(),
+                });
+                (Site::Android(package), entry, None)
+            }
+            ParsedUrl::Empty | ParsedUrl::Invalid => return,
+        };
+        if self.sites.iter().any(|(_, e)| e.as_ref() == Some(&entry)) {
+            return;
+        }
+        let before = self.sites.len();
+        self.add_site(row, site, Some(entry));
+        if self.sites.len() > before
+            && let Some(reg) = reg
+            && !self.regs.contains(&reg)
+        {
+            self.regs.push(reg);
+        }
+    }
+
+    /// Adds a site and its URL entry, or flags it when the item has no room for another URL.
+    fn add_site(&mut self, row: u32, site: Site, url: Option<UrlEntry>) {
+        let len = url.as_ref().map_or(0, url_len);
+        if url.is_some()
+            && !self.sites.is_empty()
+            && (self.url_count() >= MAX_URLS_PER_ITEM
+                || self.url_bytes + len > MAX_URL_BYTES_PER_ITEM)
+        {
+            self.flags.push(RowFlag {
+                row,
+                kind: FlagKind::UrlsDropped,
+            });
+            return;
+        }
+        self.url_bytes += len;
+        self.sites.push((site, url));
     }
 
     fn url_count(&self) -> usize {
@@ -499,6 +634,154 @@ fn url_len(u: &UrlEntry) -> usize {
     }
 }
 
+fn field_len(f: &ImportedField) -> usize {
+    f.label.len() + f.value.len()
+}
+
+/// Adds a tag as the model stores it (data-model.md §4.3): NFC, trimmed, no case-insensitive
+/// duplicates, at most 64 characters and 32 tags (flagged when that changes something).
+fn add_tag(tags: &mut Vec<String>, tag: &str, row: u32, flags: &mut Vec<RowFlag>) {
+    let full: String = tag.trim().nfc().collect();
+    let cut: String = full.chars().take(MAX_TAG_CHARS).collect();
+    let cut = cut.trim_end().to_owned();
+    if cut.is_empty() || tags.iter().any(|t| casefold_tag(t) == casefold_tag(&cut)) {
+        return;
+    }
+    let full_list = tags.len() >= MAX_TAGS;
+    if full_list || cut != full {
+        flags.push(RowFlag {
+            row,
+            kind: FlagKind::TagsCut,
+        });
+    }
+    if !full_list {
+        tags.push(cut);
+    }
+}
+
+/// Splits Bitwarden's `login_uri`, its URIs joined by commas: a comma separates only where a new
+/// `scheme://` follows, so commas inside a URI survive (§1.3a).
+fn split_uris(cell: &str) -> Vec<&str> {
+    // Only up to the next comma (no scheme has one): the whole cell is read once.
+    let starts_uri = |s: &str| {
+        s.split(',')
+            .next()
+            .unwrap_or(s)
+            .split_once("://")
+            .is_some_and(|(scheme, _)| {
+                scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && scheme
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            })
+    };
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, _) in cell.match_indices(',') {
+        if starts_uri(cell[i + 1..].trim_start()) {
+            out.push(&cell[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&cell[start..]);
+    out.into_iter()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .collect()
+}
+
+/// Bitwarden's `fields`: one `name: value` per line, split at the first `: `. A line without one
+/// continues the value above it (or, as the first line, is a value without a name), so nothing of the
+/// cell is lost; the same goes for lines past [`MAX_FIELDS_PER_ITEM`].
+fn parse_fields(cell: &str) -> Vec<ImportedField> {
+    // Name, and the byte range of the value in the cell (continuation lines only extend it).
+    let mut out: Vec<(&str, core::ops::Range<usize>)> = Vec::new();
+    let mut start = 0;
+    for line in cell.split_inclusive('\n') {
+        let end = start + line.len();
+        let text = line.trim_end_matches(['\r', '\n']);
+        let pair = match text.split_once(": ") {
+            Some((name, value)) => Some((name, value.len())),
+            None => text.strip_suffix(':').map(|name| (name, 0)),
+        };
+        let room = out.len() < MAX_FIELDS_PER_ITEM;
+        match (pair, out.last_mut()) {
+            (Some((name, len)), _) if room => {
+                let value_end = start + text.len();
+                out.push((name, value_end - len..end));
+            }
+            (_, Some((_, value))) => value.end = end,
+            (_, None) if text.trim().is_empty() => {}
+            (_, None) => out.push(("", start..end)),
+        }
+        start = end;
+    }
+    out.into_iter()
+        .map(|(name, value)| ImportedField {
+            label: name.trim().nfc().collect(),
+            value: SecretString::from_str_copy(cell[value].trim_end_matches(['\r', '\n'])),
+        })
+        .filter(|f| !(f.label.is_empty() && f.value.is_empty()))
+        .collect()
+}
+
+/// The tags of a row (§1.3a): 1Password's list, or KeePassXC's group path without the root group.
+fn row_tags(row: &Row, flags: &mut Vec<RowFlag>) -> Vec<String> {
+    let mut tags = Vec::new();
+    for t in row.tags.split([';', ',']) {
+        add_tag(&mut tags, t, row.row, flags);
+    }
+    if let Some((_root, path)) = row.group.split_once('/') {
+        add_tag(&mut tags, path, row.row, flags);
+    }
+    tags
+}
+
+/// A row that isn't a login to import, whatever it holds (§1.3a).
+fn skipped_kind(row: &Row, format: ImportFormat) -> Option<NotImportedReason> {
+    match format {
+        ImportFormat::Bitwarden if !row.kind.trim().eq_ignore_ascii_case("login") => {
+            Some(NotImportedReason::NotALogin)
+        }
+        ImportFormat::KeePassXc
+            if row
+                .group
+                .split('/')
+                .any(|p| p.trim().eq_ignore_ascii_case("Recycle Bin")) =>
+        {
+            Some(NotImportedReason::InRecycleBin)
+        }
+        ImportFormat::Firefox
+            if row
+                .url
+                .trim()
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case("chrome://FirefoxAccounts") =>
+        {
+            Some(NotImportedReason::BrowserInternal)
+        }
+        _ => None,
+    }
+}
+
+/// A one-time-code cell: an `otpauth://` URI, or in a Bitwarden file a bare Base32 seed (SHA-1, 6
+/// digits, 30 s; §1.3a). `None` = keep it as "unparsed OTP" (`steam://` too).
+fn parse_otp(text: &str, format: ImportFormat) -> Option<OtpConfig> {
+    if format != ImportFormat::Bitwarden || text.contains("://") {
+        return parse_otpauth_uri(text).ok();
+    }
+    Some(OtpConfig {
+        kind: OtpKind::Totp {
+            period: Period::default(),
+        },
+        secret: parse_base32_secret(text).ok()?,
+        algorithm: OtpAlgorithm::Sha1,
+        digits: Digits::default(),
+        issuer: None,
+        label: None,
+    })
+}
+
 fn digest(key: &SecretKey, password: &SecretString) -> [u8; 32] {
     let mut e = Encoder::hmac_sha256(key);
     e.var(password.expose_secret().as_bytes());
@@ -507,26 +790,43 @@ fn digest(key: &SecretKey, password: &SecretString) -> [u8; 32] {
     e.finish().unwrap_or([0; 32])
 }
 
-/// Column names per format, for `CellTooLarge`.
-fn col(format: ImportFormat, edge: &'static str, apple: &'static str) -> Column {
-    Column::Named(match format {
-        ImportFormat::Edge => edge,
-        ImportFormat::Apple => apple,
-    })
-}
-
 fn not_imported(row: &Row, reason: NotImportedReason) -> NotImported {
     NotImported {
         row: row.row,
         reason,
         had_otp: !row.otp_uri.expose_secret().trim().is_empty(),
         had_notes: !row.notes.expose_secret().trim().is_empty(),
+        had_fields: !row.fields.expose_secret().trim().is_empty(),
     }
 }
 
-/// Title rule (§1.3, §1.5): Apple `Title` without a trailing ` (username)`, Edge `name`, else the host
-/// (or package), else "Untitled". NFC, cut to 256 characters.
-fn title_for(row: &Row, format: ImportFormat, url: &ParsedUrl, flags: &mut Vec<RowFlag>) -> String {
+/// `scheme://host:port` of a URL that can't be stored (`ftp://`, Firefox's `moz-proxy://`), or its text
+/// up to the path when it has no scheme. Never its user name, password, path or query.
+fn url_place(raw: &str) -> String {
+    let (scheme, rest) = match raw.trim().split_once("://") {
+        Some((s, r)) => (Some(s), r),
+        None => (None, raw.trim()),
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or(rest);
+    let host = authority.rsplit('@').next().unwrap_or(authority).trim();
+    match scheme {
+        _ if host.is_empty() => String::new(),
+        Some(s) => format!("{s}://{host}"),
+        None => host.to_owned(),
+    }
+}
+
+/// Title rule (§1.3, §1.5): the file's title (Apple's without a trailing ` (username)`), else the host
+/// (or package) of the first usable URL, else what `unusable` (a URL that isn't stored) points at, so
+/// that the login can still be told apart, else "Untitled". NFC, cut to 256 characters.
+fn title_for(
+    row: &Row,
+    format: ImportFormat,
+    url: &ParsedUrl,
+    unusable: Option<&str>,
+    flags: &mut Vec<RowFlag>,
+) -> String {
+    let place = unusable.map(url_place).unwrap_or_default();
     let mut t = row.title.trim();
     if format == ImportFormat::Apple {
         let user = row.username.trim();
@@ -545,6 +845,7 @@ fn title_for(row: &Row, format: ImportFormat, url: &ParsedUrl, flags: &mut Vec<R
         match url {
             ParsedUrl::Web { host, .. } => host.as_str(),
             ParsedUrl::Android { package } => package.as_str(),
+            ParsedUrl::Empty | ParsedUrl::Invalid if !place.is_empty() => place.as_str(),
             ParsedUrl::Empty | ParsedUrl::Invalid => {
                 flags.push(RowFlag {
                     row: row.row,
@@ -567,8 +868,11 @@ fn title_for(row: &Row, format: ImportFormat, url: &ParsedUrl, flags: &mut Vec<R
 }
 
 fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto, NotImported> {
+    if let Some(reason) = skipped_kind(&row, format) {
+        return Err(not_imported(&row, reason));
+    }
     if row.password.is_empty() {
-        let reason = if format == ImportFormat::Apple
+        let reason = if format != ImportFormat::Edge
             && (!row.title.trim().is_empty() || !row.url.trim().is_empty())
         {
             NotImportedReason::PasskeyOrNoPassword
@@ -577,25 +881,15 @@ fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto
         };
         return Err(not_imported(&row, reason));
     }
-    for (len, max, column) in [
-        (
-            row.username.len(),
-            MAX_USERNAME_BYTES,
-            col(format, "username", "Username"),
-        ),
-        (
-            row.password.len(),
-            MAX_PASSWORD_BYTES,
-            col(format, "password", "Password"),
-        ),
-        (
-            row.notes.len(),
-            MAX_NOTES_BYTES,
-            col(format, "note", "Notes"),
-        ),
-        (row.otp_uri.len(), MAX_OTP_BYTES, col(format, "", "OTPAuth")),
+    for (len, max, role) in [
+        (row.username.len(), MAX_USERNAME_BYTES, Role::Username),
+        (row.password.len(), MAX_PASSWORD_BYTES, Role::Password),
+        (row.notes.len(), MAX_NOTES_BYTES, Role::Notes),
+        (row.otp_uri.len(), MAX_OTP_BYTES, Role::Otp),
+        (row.fields.len(), MAX_FIELDS_BYTES, Role::Fields),
     ] {
         if len > max {
+            let column = FormatSpec::of(format).column(role);
             return Err(not_imported(
                 &row,
                 NotImportedReason::CellTooLarge { column },
@@ -604,49 +898,44 @@ fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto
     }
 
     let mut flags = Vec::new();
-    let url = classify_url(&row.url);
-    let title = title_for(&row, format, &url, &mut flags);
-    let (site, entry, reg) = match &url {
-        ParsedUrl::Web { site, reg, .. } => {
-            let raw = row.url.trim();
-            let value = match matcher::strip_stored_userinfo(raw) {
-                Some(stripped) => {
-                    flags.push(RowFlag {
-                        row: row.row,
-                        kind: FlagKind::UrlUserinfoRemoved,
-                    });
-                    stripped
+    let raw_urls: Vec<String> = if format == ImportFormat::Bitwarden {
+        split_uris(&row.url)
+            .into_iter()
+            .map(|u| {
+                if u.contains("://") {
+                    u.to_owned()
+                } else {
+                    format!("https://{u}")
                 }
-                None => raw.to_owned(),
-            };
-            (
-                Site::Web(site.clone()),
-                Some(UrlEntry::web(value)),
-                reg.clone(),
-            )
-        }
-        ParsedUrl::Android { package } => {
-            flags.push(RowFlag {
-                row: row.row,
-                kind: FlagKind::AndroidAppUnpinned,
-            });
-            let entry = UrlEntry::AndroidApp(crate::model::AndroidAppEntry {
-                package: package.clone(),
-                cert_sha256: Vec::new(),
-                extra: crate::model::Extra::default(),
-            });
-            (Site::Android(package.clone()), Some(entry), None)
-        }
-        ParsedUrl::Invalid | ParsedUrl::Empty => {
-            if matches!(url, ParsedUrl::Invalid) {
-                flags.push(RowFlag {
-                    row: row.row,
-                    kind: FlagKind::InvalidUrl,
-                });
-            }
-            (Site::NoUrl(title.clone()), None, None)
-        }
+            })
+            .collect()
+    } else {
+        vec![row.url.trim().to_owned()]
     };
+    let urls: Vec<(String, ParsedUrl)> = raw_urls
+        .into_iter()
+        .map(|u| {
+            let parsed = classify_url(&u);
+            (u, parsed)
+        })
+        .collect();
+    if urls.iter().any(|(_, u)| matches!(u, ParsedUrl::Invalid)) {
+        flags.push(RowFlag {
+            row: row.row,
+            kind: FlagKind::InvalidUrl,
+        });
+    }
+    let first_usable = urls
+        .iter()
+        .map(|(_, u)| u)
+        .find(|u| matches!(u, ParsedUrl::Web { .. } | ParsedUrl::Android { .. }))
+        .unwrap_or(&ParsedUrl::Empty);
+    let unusable = urls
+        .iter()
+        .find(|(_, u)| matches!(u, ParsedUrl::Invalid))
+        .map(|(raw, _)| raw.as_str());
+    let title = title_for(&row, format, first_usable, unusable, &mut flags);
+    let tags = row_tags(&row, &mut flags);
 
     let notes = normalise_notes(row.notes.expose_secret());
     let notes: Vec<(u32, SecretString)> = if notes.is_empty() {
@@ -660,22 +949,37 @@ fn row_to_proto(row: Row, format: ImportFormat, key: &SecretKey) -> Result<Proto
     } else {
         vec![(row.row, SecretString::from_str_copy(otp))]
     };
+    let fields: Vec<(u32, ImportedField)> = parse_fields(row.fields.expose_secret())
+        .into_iter()
+        .map(|f| (row.row, f))
+        .collect();
     let username = (!row.username.is_empty()).then(|| row.username.as_str().to_owned());
-    Ok(Proto {
+    let mut proto = Proto {
         rows: vec![row.row],
         title,
-        url_bytes: entry.as_ref().map_or(0, url_len),
-        sites: vec![(site, entry)],
-        reg,
+        url_bytes: 0,
+        sites: Vec::new(),
+        regs: Vec::new(),
         user: user_key(&row.username),
         username,
         digest: digest(key, &row.password),
         notes_bytes: notes.iter().map(|(_, n)| n.len()).sum(),
         notes,
+        fields_bytes: fields.iter().map(|(_, f)| field_len(f)).sum(),
+        fields,
         otps,
+        tags,
+        archived: row.archived.trim().eq_ignore_ascii_case("true"),
         flags,
         password: row.password,
-    })
+    };
+    for (raw, parsed) in urls {
+        proto.add_url(row.row, raw, parsed);
+    }
+    if proto.sites.is_empty() {
+        proto.sites.push((Site::NoUrl(proto.title.clone()), None));
+    }
+    Ok(proto)
 }
 
 /// Minimal union-find over proto indices.
@@ -687,14 +991,64 @@ fn find(parent: &mut [usize], mut i: usize) -> usize {
     i
 }
 
+/// Merges protos that share one of their `keys` and the password, when `fits` allows it. A row with
+/// several URLs has several keys, so it can join protos that were separate until then: all go into the
+/// first. Protos merged away become `None`.
+fn merge_pass<K: Eq + std::hash::Hash>(
+    protos: &mut [Option<Proto>],
+    keys: impl Fn(&Proto) -> Vec<K>,
+    fits: impl Fn(&Proto, &Proto) -> bool,
+) {
+    let mut by_key: HashMap<K, Vec<usize>> = HashMap::new();
+    for i in 0..protos.len() {
+        let Some(p) = protos[i].as_ref() else {
+            continue;
+        };
+        let mut candidates: Vec<usize> = keys(p)
+            .iter()
+            .filter_map(|k| by_key.get(k))
+            .flatten()
+            .copied()
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        // The first proto that takes row i, then every other one the two now share a key with.
+        let mut target: Option<usize> = None;
+        for j in candidates {
+            let (into, from) = match target {
+                None => (j, i),
+                Some(t) => (t, j),
+            };
+            let ok = matches!((&protos[into], &protos[from]), (Some(q), Some(p))
+                if q.same_password(p) && fits(q, p));
+            if ok && let Some(p) = protos[from].take() {
+                if let Some(q) = protos[into].as_mut() {
+                    q.absorb(p);
+                }
+                target = Some(into);
+            }
+        }
+        let at = target.unwrap_or(i);
+        if let Some(p) = protos[at].as_ref() {
+            for k in keys(p) {
+                let list = by_key.entry(k).or_default();
+                if !list.contains(&at) {
+                    list.push(at);
+                }
+            }
+        }
+    }
+}
+
 /// Builds the import plan from a parsed file and the vault's current logins (rotation-agent.md §1.5).
 ///
 /// Rules, in order:
 ///
-/// 1. Each row with a password becomes a login (rows without one are listed in
+/// 1. Each login row with a password becomes a login (the other rows are listed in
 ///    [`ImportPlan::not_imported`]). Key = (site, username): the site is the host the matcher
 ///    normalises the URL to (with the port on port-strict hosts, where `host` mode compares ports),
-///    the Android package for `android://` rows, or the title when there is no usable URL.
+///    the Android package for an Android app, or the title when there is no usable URL. A Bitwarden
+///    row with several URIs has a key for each.
 /// 2. Same key and same password → one item (notes unioned, OTPs kept).
 /// 3. Same username and password on hosts with the same registrable domain → one item with several
 ///    `host`-mode URLs (up to [`MAX_URLS_PER_ITEM`] / [`MAX_URL_BYTES_PER_ITEM`]).
@@ -729,57 +1083,31 @@ pub fn build_plan<R: SecureRng + ?Sized>(
     }
 
     // 2. Same key, same password.
-    let mut by_key: HashMap<(Site, String), Vec<usize>> = HashMap::new();
-    for i in 0..protos.len() {
-        let Some(p) = protos[i].as_ref() else {
-            continue;
-        };
-        let k = (p.sites[0].0.clone(), p.user.clone());
-        let list = by_key.entry(k).or_default();
-        let target = list
-            .iter()
-            .copied()
-            .find(|&j| protos[j].as_ref().is_some_and(|q| q.same_password(p)));
-        match target {
-            Some(j) => {
-                if let Some(p) = protos[i].take()
-                    && let Some(q) = protos[j].as_mut()
-                {
-                    q.absorb(p);
-                }
-            }
-            None => list.push(i),
-        }
-    }
+    merge_pass(
+        &mut protos,
+        |p| {
+            p.sites
+                .iter()
+                .map(|(s, _)| (s.clone(), p.user.clone()))
+                .collect()
+        },
+        |_, _| true,
+    );
 
     // 3. Same username + password, same registrable domain.
-    let mut by_domain: HashMap<(String, String, [u8; 32]), Vec<usize>> = HashMap::new();
-    for i in 0..protos.len() {
-        let Some(p) = protos[i].as_ref() else {
-            continue;
-        };
-        let Some(reg) = p.reg.clone() else { continue };
-        let list = by_domain
-            .entry((p.user.clone(), reg, p.digest))
-            .or_default();
-        let target = list.iter().copied().find(|&j| {
-            protos[j].as_ref().is_some_and(|q| {
-                q.same_password(p)
-                    && q.url_count() + p.url_count() <= MAX_URLS_PER_ITEM
-                    && q.url_bytes + p.url_bytes <= MAX_URL_BYTES_PER_ITEM
-            })
-        });
-        match target {
-            Some(j) => {
-                if let Some(p) = protos[i].take()
-                    && let Some(q) = protos[j].as_mut()
-                {
-                    q.absorb(p);
-                }
-            }
-            None => list.push(i),
-        }
-    }
+    merge_pass(
+        &mut protos,
+        |p| {
+            p.regs
+                .iter()
+                .map(|r| (r.clone(), p.user.clone(), p.digest))
+                .collect()
+        },
+        |q, p| {
+            q.url_count() + p.url_count() <= MAX_URLS_PER_ITEM
+                && q.url_bytes + p.url_bytes <= MAX_URL_BYTES_PER_ITEM
+        },
+    );
     let mut protos: Vec<Proto> = protos.into_iter().flatten().collect();
     // Order by first row (merges keep the target's first row, which is the earliest).
     protos.sort_by_key(|p| p.rows[0]);
@@ -932,8 +1260,8 @@ fn finish(
     let mut hidden = Vec::new();
     let mut hidden_bytes = 0usize;
     for (row, uri) in p.otps {
-        let label = match parse_otpauth_uri(uri.expose_secret()) {
-            Ok(cfg) => match &otp {
+        let label = match parse_otp(uri.expose_secret(), format) {
+            Some(cfg) => match &otp {
                 None => {
                     otp = Some(cfg);
                     otp_uri = Some(uri);
@@ -948,7 +1276,7 @@ fn finish(
                     EXTRA_OTP_LABEL
                 }
             },
-            Err(_) => {
+            None => {
                 flags.push(RowFlag {
                     row,
                     kind: FlagKind::UnparsedOtp,
@@ -982,6 +1310,9 @@ fn finish(
         otp,
         otp_uri,
         hidden_otps: hidden,
+        fields: p.fields.into_iter().map(|(_, f)| f).collect(),
+        tags: p.tags,
+        archived: p.archived,
         flags,
         export_conflict_group,
         reuse_group,
@@ -1026,6 +1357,118 @@ mod tests {
         ));
         assert!(matches!(classify_url("  "), ParsedUrl::Empty));
         assert!(matches!(classify_url("example.org"), ParsedUrl::Web { .. }));
+    }
+
+    #[test]
+    fn a_url_that_is_not_stored_still_names_the_login() {
+        for (raw, place) in [
+            (
+                "moz-proxy://proxy.example.com:8080",
+                "moz-proxy://proxy.example.com:8080",
+            ),
+            (
+                "ftp://user:synthetic@files.example.com/a?b#c",
+                "ftp://files.example.com",
+            ),
+            ("ftp://a@b@files.example.com", "ftp://files.example.com"),
+            ("user:synthetic@host.example.com/x", "host.example.com"),
+            ("ftp:///x", ""),
+            ("  ", ""),
+        ] {
+            assert_eq!(url_place(raw), place, "{raw}");
+        }
+    }
+
+    /// Every comma looks at its own part only: a cell of a crafted file is read in linear time.
+    #[test]
+    fn a_cell_full_of_commas_is_split_quickly() {
+        let cell = format!("https://a.example.com/{}", ",x".repeat(1_000_000));
+        let t = std::time::Instant::now();
+        assert_eq!(split_uris(&cell).len(), 1);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn uris_split_only_before_a_scheme() {
+        for (cell, uris) in [
+            ("", &[][..]),
+            ("a.example.com", &["a.example.com"]),
+            (
+                "https://a.example.com/x,y?q=1,2,androidapp://com.example.app",
+                &[
+                    "https://a.example.com/x,y?q=1,2",
+                    "androidapp://com.example.app",
+                ],
+            ),
+            (
+                "https://a.example.com, http://b.example.com",
+                &["https://a.example.com", "http://b.example.com"],
+            ),
+            (",https://a.example.com", &["https://a.example.com"]),
+            // What follows the comma is not a scheme.
+            (
+                "https://a.example.com/x,1y://z,/p?u=https://b.example.com",
+                &["https://a.example.com/x,1y://z,/p?u=https://b.example.com"],
+            ),
+        ] {
+            assert_eq!(split_uris(cell), uris, "{cell}");
+        }
+    }
+
+    #[test]
+    fn field_lines() {
+        let of = |cell: &str| -> Vec<(String, String)> {
+            parse_fields(cell)
+                .into_iter()
+                .map(|f| (f.label, f.value.expose_secret().to_owned()))
+                .collect()
+        };
+        let own = |l: &[(&str, &str)]| -> Vec<(String, String)> {
+            l.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        assert_eq!(of(""), []);
+        assert_eq!(
+            of("PIN: 0000\r\nHint: a: b\nEmpty: "),
+            own(&[("PIN", "0000"), ("Hint", "a: b"), ("Empty", "")])
+        );
+        assert_eq!(
+            of("no name\nKey: one\ntwo\n\nthree"),
+            own(&[("", "no name"), ("Key", "one\ntwo\n\nthree")])
+        );
+        // Lines past the limit stay in the last field.
+        let many: String = (0..MAX_FIELDS_PER_ITEM + 2)
+            .map(|i| format!("n{i}: v{i}\n"))
+            .collect();
+        let got = of(&many);
+        assert_eq!(got.len(), MAX_FIELDS_PER_ITEM);
+        assert_eq!(got[255].1, "v255\nn256: v256\nn257: v257");
+    }
+
+    #[test]
+    fn tags_fit_the_model() {
+        let mut flags = Vec::new();
+        let mut tags = Vec::new();
+        for t in [" Work ", "work", "", "e\u{301}"] {
+            add_tag(&mut tags, t, 2, &mut flags);
+        }
+        assert_eq!(tags, ["Work", "\u{e9}"]);
+        assert!(flags.is_empty());
+        add_tag(&mut tags, &"x".repeat(65), 3, &mut flags);
+        assert_eq!(tags[2].len(), 64);
+        for i in 0..40 {
+            add_tag(&mut tags, &format!("t{i}"), 4, &mut flags);
+        }
+        assert_eq!(tags.len(), MAX_TAGS);
+        assert_eq!(
+            flags[0],
+            RowFlag {
+                row: 3,
+                kind: FlagKind::TagsCut
+            }
+        );
+        assert!(flags[1..].iter().all(|f| f.row == 4));
     }
 
     #[test]

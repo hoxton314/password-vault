@@ -91,7 +91,8 @@ fn edge_basic_plan() {
             row: 6,
             reason: NotImportedReason::NoPassword,
             had_otp: false,
-            had_notes: false
+            had_notes: false,
+            had_fields: false
         }]
     );
 
@@ -206,13 +207,15 @@ fn apple_basic_plan() {
                 row: 4,
                 reason: NotImportedReason::PasskeyOrNoPassword,
                 had_otp: false,
-                had_notes: false
+                had_notes: false,
+                had_fields: false
             },
             NotImported {
                 row: 8,
                 reason: NotImportedReason::NoPassword,
                 had_otp: false,
-                had_notes: false
+                had_notes: false,
+                had_fields: false
             },
         ]
     );

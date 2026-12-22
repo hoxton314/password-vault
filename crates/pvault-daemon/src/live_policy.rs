@@ -9,7 +9,7 @@
 //! today's maximum; a record value (or a non-Strict compiled value) lowers it.
 
 use pvault_core::policy::{
-    AccountPolicy, CompiledPolicy, EffectivePolicy, Permit, QuickUnlock, ServerAccount,
+    AccountPolicy, Approval, CompiledPolicy, EffectivePolicy, Permit, QuickUnlock, ServerAccount,
     ServerPolicy,
 };
 use pvault_native::config::LockPolicy;
@@ -31,6 +31,8 @@ pub struct LivePolicy {
     pub quick_unlock: QuickUnlock,
     /// Option 9.
     pub persistent_quick_unlock: Permit,
+    /// Option 11: whether a fingerprint counts beside a key touch (D114).
+    pub approval: Approval,
     /// Option 12.
     pub keyring_until_reboot: Permit,
     /// Option 13.
@@ -86,6 +88,7 @@ impl LivePolicy {
             pin_tries: e.pin_tries,
             quick_unlock: e.quick_unlock,
             persistent_quick_unlock: e.persistent_quick_unlock,
+            approval: e.approval,
             keyring_until_reboot: e.keyring_until_reboot,
             ssh_session_confirm: e.ssh_session_confirm,
             ssh_agent: e.ssh_agent,
@@ -174,6 +177,34 @@ mod tests {
         let kept = u.remember.map_or(rem.values.clone(), |r| r.values);
         let l = LivePolicy::from_sources(&CompiledPolicy::STRICT, Some(&kept), None, None);
         assert_eq!(l.clamp(LockPolicy::default()).idle_minutes, 5);
+    }
+
+    /// D114: a fingerprint counts only where the build allows it and the account doesn't refuse it.
+    #[test]
+    fn the_strictest_approval_option_wins() {
+        let loose = CompiledPolicy {
+            approval: Approval::TouchOrBiometric,
+            ..CompiledPolicy::STRICT
+        };
+        let says = |a| record(|p| p.approval = Some(a));
+        for (compiled, rec, want) in [
+            (&CompiledPolicy::STRICT, None, Approval::Touch),
+            (
+                &CompiledPolicy::STRICT,
+                Some(Approval::TouchOrBiometric),
+                Approval::Touch,
+            ),
+            (&loose, None, Approval::TouchOrBiometric),
+            (
+                &loose,
+                Some(Approval::TouchOrBiometric),
+                Approval::TouchOrBiometric,
+            ),
+            (&loose, Some(Approval::Touch), Approval::Touch),
+        ] {
+            let l = LivePolicy::from_sources(compiled, rec.map(says).as_ref(), None, None);
+            assert_eq!(l.approval, want, "{rec:?}");
+        }
     }
 
     #[test]

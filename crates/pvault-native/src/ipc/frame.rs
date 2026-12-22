@@ -190,6 +190,88 @@ mod tests {
         decode(&payload).unwrap()
     }
 
+    /// D117: the new import formats and fields between peers of different versions.
+    #[tokio::test]
+    async fn import_formats_and_older_peers() {
+        #[derive(Debug, PartialEq, Serialize, serde::Deserialize)]
+        enum OldFormat {
+            EdgeCsv,
+            AppleCsv,
+            #[serde(other)]
+            Unknown,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct OldRow {
+            row: u32,
+            reason: String,
+            had_otp: bool,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct OldPlan {
+            plan_id: u64,
+            entries: Vec<OldEntry>,
+            not_imported: Vec<OldRow>,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct OldEntry {
+            index: u32,
+            title: String,
+            username: Option<String>,
+            url: Option<String>,
+            action: String,
+            warnings: Vec<String>,
+        }
+        fn recode<A: Serialize, B: DeserializeOwned>(a: &A) -> B {
+            let frame = encode(a).unwrap();
+            decode(&frame[4..]).unwrap()
+        }
+
+        for f in [
+            ImportFormat::Auto,
+            ImportFormat::BitwardenCsv,
+            ImportFormat::OnePasswordCsv,
+            ImportFormat::KeePassXcCsv,
+            ImportFormat::KeePass2Csv,
+            ImportFormat::FirefoxCsv,
+        ] {
+            assert_eq!(roundtrip(&f).await, f);
+            assert_eq!(recode::<_, OldFormat>(&f), OldFormat::Unknown);
+        }
+        assert_eq!(
+            recode::<_, OldFormat>(&ImportFormat::EdgeCsv),
+            OldFormat::EdgeCsv
+        );
+        assert_eq!(
+            recode::<_, ImportFormat>(&OldFormat::AppleCsv),
+            ImportFormat::AppleCsv
+        );
+
+        // A new daemon's plan at an older client, and the other way round.
+        let new = ImportPlanView {
+            plan_id: 3,
+            entries: vec![ImportEntryView {
+                title: "Mail".into(),
+                has_fields: true,
+                archived: true,
+                ..ImportEntryView::default()
+            }],
+            not_imported: vec![ImportSkippedRowView {
+                row: 4,
+                had_fields: true,
+                ..ImportSkippedRowView::default()
+            }],
+            format: ImportFormat::FirefoxCsv,
+            ..ImportPlanView::default()
+        };
+        let old: OldPlan = recode(&new);
+        assert_eq!((old.plan_id, old.not_imported[0].row), (3, 4));
+        let back: ImportPlanView = recode(&old);
+        assert_eq!(back.format, ImportFormat::Unknown);
+        assert_eq!(back.format.name(), None);
+        assert!(!back.entries[0].has_fields && !back.entries[0].archived);
+        assert!(!back.not_imported[0].had_fields);
+    }
+
     #[tokio::test]
     async fn request_roundtrip_keeps_secret_and_hides_it() {
         let msg = ClientMsg::Request(RequestFrame {

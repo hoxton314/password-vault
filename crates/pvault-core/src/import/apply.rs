@@ -10,8 +10,8 @@ use crate::encoding::ItemId;
 use crate::model::{
     CommonDetails, CommonOverview, CustomField, CustomFieldId, Details, DetailsBody, Extra,
     FieldKind, HistoryEntry, HistoryReason, HistoryVia, ImportSource, LoginDetails, LoginOverview,
-    MAX_HISTORY, Ms, Otp, OtpAlg, OtpKind, Overview, OverviewBody, RotationOverview,
-    RotationReason, RotationState, RotationSubtasks,
+    MAX_HISTORY, MAX_TAGS, Ms, Otp, OtpAlg, OtpKind, Overview, OverviewBody, RotationOverview,
+    RotationReason, RotationState, RotationSubtasks, casefold_tag,
 };
 use crate::otp::{OtpAlgorithm, OtpConfig};
 use crate::rng::{RngError, SecureRng};
@@ -105,8 +105,10 @@ fn subtasks(p: &PlannedLogin) -> Option<RotationSubtasks> {
 impl PlannedLogin {
     /// The overview and details of the new login this planned login becomes (§1.5):
     ///
-    /// - title, `host`-mode URLs, username, password, notes, OTP as planned; hidden custom fields for
-    ///   unparsed or extra OTP values (ids drawn from `rng`, in order);
+    /// - title, `host`-mode URLs, username, password, notes, OTP and tags as planned; hidden custom
+    ///   fields for unparsed or extra OTP values and the export's own custom fields (ids drawn from
+    ///   `rng`, in order);
+    /// - archived (`archived_at` = `imported_at`) when it was in the source;
     /// - `rotation`: queued, reason `imported`, state `pending` (D12: every imported item, no
     ///   exception), with the §2.7 sub-tasks `totp_seed_exposed` / `notes_review` when an OTP or
     ///   notes were in the file;
@@ -138,7 +140,9 @@ impl PlannedLogin {
         let custom_fields = self
             .hidden_otps
             .iter()
-            .map(|h| hidden_field(h.label, &h.value, rng))
+            .map(|h| (h.label, &h.value))
+            .chain(self.fields.iter().map(|f| (f.label.as_str(), &f.value)))
+            .map(|(label, value)| hidden_field(label, value, rng))
             .collect::<Result<Vec<_>, _>>()?;
         let common_det = CommonDetails {
             notes: self.notes.as_ref().map(SecretString::clone_secret),
@@ -150,11 +154,11 @@ impl PlannedLogin {
             otp: self.otp.as_ref().map(model_otp),
             ..LoginDetails::default()
         };
+        let mut common_ov = CommonOverview::new(self.title.clone(), imported_at);
+        common_ov.tags = self.tags.clone();
+        common_ov.archived_at = self.archived.then_some(imported_at);
         Ok((
-            Overview::new(
-                CommonOverview::new(self.title.clone(), imported_at),
-                OverviewBody::Login(login_ov),
-            ),
+            Overview::new(common_ov, OverviewBody::Login(login_ov)),
             Details::new(common_det, DetailsBody::Login(login_det)),
         ))
     }
@@ -276,6 +280,39 @@ fn add_otps<R: SecureRng + ?Sized>(
     Ok(changed)
 }
 
+/// Adds the export's custom fields the item doesn't have yet (by name and value), as hidden ones.
+fn add_fields<R: SecureRng + ?Sized>(
+    common: &mut CommonDetails,
+    p: &PlannedLogin,
+    rng: &mut R,
+) -> Result<bool, RngError> {
+    let mut changed = false;
+    for f in &p.fields {
+        let present = common
+            .custom_fields
+            .iter()
+            .any(|c| c.label == f.label && bool::from(c.value.ct_eq(&f.value)));
+        if !present {
+            common
+                .custom_fields
+                .push(hidden_field(&f.label, &f.value, rng)?);
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+/// Adds the file's tags the item doesn't have yet, up to the model's 32.
+fn add_tags(tags: &mut Vec<String>, p: &PlannedLogin) -> bool {
+    let before = tags.len();
+    for t in &p.tags {
+        if tags.len() < MAX_TAGS && !tags.iter().any(|x| casefold_tag(x) == casefold_tag(t)) {
+            tags.push(t.clone());
+        }
+    }
+    tags.len() > before
+}
+
 impl PlanEntry {
     /// What the file had for this entry.
     pub fn incoming(&self) -> &PlannedLogin {
@@ -317,13 +354,14 @@ impl PlanEntry {
     /// this account leaked, whichever value the vault keeps). Then:
     ///
     /// - **Duplicate**: adds the file's URLs for sites the item lacks, its notes (unless already
-    ///   there) and its OTP (if the item has none; a different one is kept as a hidden field).
+    ///   there), its OTP (if the item has none; a different one is kept as a hidden field), and the
+    ///   custom fields and tags the item lacks. An archived row doesn't archive the vault item.
     /// - **Conflict, keep vault** (default): the imported password goes to `history` (reason
-    ///   `imported_conflict`, via `import`), unless already there; then notes and OTP as above. The
+    ///   `imported_conflict`, via `import`), unless already there; then all but the URLs as above. The
     ///   file's URLs are added only when the entry's `add_urls` is set (an explicit choice in the
     ///   preview): they came with a different password.
     /// - **Conflict, replace**: the vault password goes to `history` (`imported_conflict`, `import`)
-    ///   and the imported one becomes the password; then URLs, notes and OTP as above.
+    ///   and the imported one becomes the password; then everything as for a duplicate.
     /// - **Conflict, keep both**: only the queueing; the row becomes its own item ([`new_item`]).
     ///
     /// `updated_at` is set to `now` when something changed. `rng` draws custom field ids.
@@ -404,6 +442,8 @@ impl PlanEntry {
         }
         changed |= add_notes(&mut det.common, incoming);
         changed |= add_otps(lov, ldet, &mut det.common, incoming, rng)?;
+        changed |= add_fields(&mut det.common, incoming, rng)?;
+        changed |= add_tags(&mut ov.common.tags, incoming);
         if changed {
             ov.common.updated_at = now;
         }

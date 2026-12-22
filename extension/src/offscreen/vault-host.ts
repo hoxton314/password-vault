@@ -9,7 +9,7 @@ import { b64ToBytes, bytesToB64 } from "../shared/b64.js";
 import { MAX, isApprovalId, isSecretBytes } from "../shared/messages.js";
 import { isThemeId } from "../shared/theme.js";
 import { CodeError, type RpcHandler } from "../shared/port-rpc.js";
-import { hasExactly, isB64Url, isInt, isObj, isStr, type Obj } from "../shared/validate.js";
+import { hasExactly, isB64Url, isBool, isInt, isObj, isStr, type Obj } from "../shared/validate.js";
 import { type FirstHead, parseWasmHead } from "../shared/first-head.js";
 import { parseDevices } from "../shared/paste.js";
 import {
@@ -511,6 +511,21 @@ export class VaultHost {
       return { changed, deviceState: bytesToB64(s.deviceState()) };
     },
 
+    // D115 "Never here" (form-fill §13.2): the account's list, applied by the core in `findForSave`.
+    neverSave: async (p) => {
+      const o = params(p, ["url"]);
+      return { never: this.need().isNeverSave(str(o["url"], 8192, 1)) };
+    },
+
+    setNeverSave: async (p) => {
+      const o = params(p, ["url", "on"]);
+      if (!isBool(o["on"])) throw new CodeError("bad_request");
+      const s = this.need();
+      await s.ensureFresh();
+      const changed = await s.setNeverSave(str(o["url"], 8192, 1), o["on"]);
+      return { changed, deviceState: bytesToB64(s.deviceState()) };
+    },
+
     match: async (p) => {
       const o = params(p, ["url", "topUrl"]);
       return parsed(parseMatchResult(this.need().matchWeb(str(o["url"], 8192, 1), strOrNull(o["topUrl"], 8192))));
@@ -790,6 +805,58 @@ export class VaultHost {
       await s.ensureFresh();
       await s.updateIdentity(id(o["vaultId"]), id(o["itemId"]), JSON.stringify(o["captured"]), JSON.stringify(o["accepted"]));
       return { deviceState: bytesToB64(s.deviceState()) };
+    },
+
+    // F5 (form-fill.md §14): the draft and the plan are pure like `classify`; they hold form values, never logged.
+    recipeDraft: async (p) => {
+      const o = params(p, ["record", "values"]);
+      if (!isObj(o["record"]) || !Array.isArray(o["values"])) throw new CodeError("bad_request");
+      const wasm = await this.d.wasm();
+      let out: string;
+      try {
+        out = wasm.recipeDraft(JSON.stringify(o));
+      } catch {
+        throw new CodeError("bad_request");
+      }
+      return JSON.parse(out) as unknown;
+    },
+
+    recipePlan: async (p) => {
+      const o = params(p, ["record", "rows"]);
+      if (!isObj(o["record"]) || !Array.isArray(o["rows"])) throw new CodeError("bad_request");
+      const wasm = await this.d.wasm();
+      let out: string;
+      try {
+        out = wasm.recipePlan(JSON.stringify(o));
+      } catch {
+        throw new CodeError("bad_request");
+      }
+      return JSON.parse(out) as unknown;
+    },
+
+    recipes: async (p) => {
+      const o = params(p, ["url", "topUrl"]);
+      return JSON.parse(this.need().recipes(str(o["url"], 8192, 1), strOrNull(o["topUrl"], 8192))) as unknown;
+    },
+
+    recipeValues: async (p) => {
+      const o = params(p, ["vaultId", "itemId", "url", "topUrl"]);
+      return JSON.parse(this.need().recipeValues(id(o["vaultId"]), id(o["itemId"]), str(o["url"], 8192, 1), strOrNull(o["topUrl"], 8192))) as unknown;
+    },
+
+    recipeLinks: async (p) => {
+      const o = params(p, ["url", "topUrl", "form"]);
+      if (!isObj(o["form"])) throw new CodeError("bad_request");
+      return JSON.parse(this.need().recipeLinks(str(o["url"], 8192, 1), strOrNull(o["topUrl"], 8192), JSON.stringify(o["form"]))) as unknown;
+    },
+
+    saveRecipe: async (p) => {
+      const o = params(p, ["url", "topUrl", "recipe", "vaultId"]);
+      if (!isObj(o["recipe"])) throw new CodeError("bad_request");
+      const s = this.need();
+      await s.ensureFresh();
+      const r = await s.saveRecipe(str(o["url"], 8192, 1), strOrNull(o["topUrl"], 8192), JSON.stringify(o["recipe"]), o["vaultId"] === null ? null : id(o["vaultId"]));
+      return { item: JSON.parse(r) as unknown, deviceState: bytesToB64(s.deviceState()) };
     },
 
     // F4 (form-fill.md §12): the preview, fill and capture are pure like `classify`; card values come in

@@ -6,6 +6,7 @@
 
 use serde_json::{Value, json};
 
+use super::cards::ExpiringCard;
 use super::report::{HealthCounts, HealthReport, ItemHealth};
 use crate::encoding::{ItemId, VaultId};
 use crate::matcher::normalise;
@@ -115,13 +116,15 @@ fn item_json(vault_id: &VaultId, h: &ItemHealth, it: Option<&HealthViewItem<'_>>
 }
 
 /// The health view of one vault (desktop `Health`, WASM `healthReport`), PHASE6-IPC §6.4:
-/// `{vault_id, counts, items, reuse_groups, checked_at, check}`. `items` are the report's items
+/// `{vault_id, counts, items, reuse_groups, cards, checked_at, check}`. `cards` are
+/// [`expiring_cards`](super::expiring_cards) of the vault. `items` are the report's items
 /// (sorted by item id) with title / host / revision / `in_queue` from `items`; `checked_at` is when
 /// the last full HIBP check finished (`null`: none since unlock).
 pub fn health_json(
     vault_id: &VaultId,
     report: &HealthReport,
     items: &[HealthViewItem<'_>],
+    cards: &[ExpiringCard],
     checked_at: Option<Ms>,
     check: CheckState,
 ) -> String {
@@ -140,6 +143,17 @@ pub fn health_json(
             .map(|g| json!({
                 "id": g.id,
                 "members": g.members.iter().map(ItemId::to_b64url).collect::<Vec<_>>(),
+            }))
+            .collect::<Vec<_>>(),
+        "cards": cards
+            .iter()
+            .map(|c| json!({
+                "item_id": c.item_id.to_b64url(),
+                "title": c.title,
+                "last4": c.last4,
+                "exp_month": c.exp_month,
+                "exp_year": c.exp_year,
+                "expired": c.expired,
             }))
             .collect::<Vec<_>>(),
         "checked_at": checked_at,
@@ -212,6 +226,14 @@ mod tests {
             &VaultId::from_bytes([9; 16]),
             &report,
             &items,
+            &[ExpiringCard {
+                item_id: ids[1],
+                title: "Bank".into(),
+                last4: "4242".into(),
+                exp_month: 8,
+                exp_year: 2028,
+                expired: false,
+            }],
             None,
             CheckState::Running { done: 1, total: 2 },
         );
@@ -231,6 +253,11 @@ mod tests {
                 .contains(&json!("reused"))
         );
         assert_eq!(v["reuse_groups"][0]["members"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            v["cards"],
+            json!([{"item_id": ids[1].to_b64url(), "title": "Bank", "last4": "4242",
+                    "exp_month": 8, "exp_year": 2028, "expired": false}])
+        );
         assert_eq!(v["checked_at"], Value::Null);
         assert_eq!(
             v["check"],

@@ -1,17 +1,19 @@
-//! The paired browsers (D65): `$XDG_DATA_HOME/pvault/paired-browsers.json`, 0600, written
-//! atomically (temporary file, fsync, rename). Same-uid writable: the accepted X9 residual (a
+//! The paired browsers (D65): `$XDG_DATA_HOME/pvault/paired-browsers.json`, 0600 (Windows, D103:
+//! `%LOCALAPPDATA%\PasswordVault\data\paired-browsers.json`, a DACL for the user only; `private`),
+//! written atomically (temporary file, fsync, rename). Same-uid writable: the accepted X9 residual (a
 //! same-uid process can add its own key, as it can read the extension's key from the browser
 //! profile).
 //!
 //! The file is read again for every lookup, so a removal (here or by editing the file) takes
 //! effect at the next request.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use pvault_core::encoding::{decode_b64url, encode_b64url};
 use serde::{Deserialize, Serialize};
+
+use super::private;
 
 /// The file name in the data directory.
 pub const FILE: &str = "paired-browsers.json";
@@ -98,24 +100,12 @@ impl PairingStore {
             ".{FILE}.{}.tmp",
             hex::encode(super::crypto::random::<8>().ok_or_else(|| self.err("rng"))?)
         ));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.mode(0o600);
-        }
-        let r = opts.open(&tmp).and_then(|mut file| {
-            file.write_all(&bytes)?;
-            file.sync_all()
-        });
-        if let Err(e) = r.and_then(|()| std::fs::rename(&tmp, &self.path)) {
+        private::write_new(&tmp, &bytes).map_err(|e| self.err(e))?;
+        if let Err(e) = std::fs::rename(&tmp, &self.path) {
             let _ = std::fs::remove_file(&tmp);
             return Err(self.err(e));
         }
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
+        private::sync_dir(dir);
         Ok(())
     }
 
@@ -208,19 +198,13 @@ mod tests {
         assert!(s.list().unwrap().is_empty());
         s.add(p(1, None)).unwrap();
         s.add(p(2, Some(50))).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(dir.path().join(FILE))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
+        private::tests::assert_owner_only(&dir.path().join(FILE));
         assert_eq!(s.get(&[1; 16]).unwrap().unwrap().label, "b1");
         assert_eq!(s.list().unwrap()[0].label, "b2");
         s.touch(&[1; 16], 99).unwrap();
         assert_eq!(s.list().unwrap()[0].label, "b1");
+        // Replacing the file keeps it owner-only.
+        private::tests::assert_owner_only(&dir.path().join(FILE));
         assert!(s.remove(&encode_b64url(&[1; 16])).unwrap());
         assert!(!s.remove(&encode_b64url(&[1; 16])).unwrap());
         assert!(s.get(&[1; 16]).unwrap().is_none());

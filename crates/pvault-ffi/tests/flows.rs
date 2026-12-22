@@ -20,9 +20,9 @@ use p256::ecdsa::{Signature, SigningKey};
 use pvault_core::encoding::encode_b64url;
 use pvault_core::rng::{OsRng, SecureRng as _};
 use pvault_ffi::{
-    AppPlatform, ClientInfo, DeviceKey, Endpoint, FieldDraft, ItemDraft, ItemFilter, KeyError,
-    LocalKeyWrapper, PvaultError, QuickUnlockSeal, QuickUnlockSink, RouteCheck, SetupSession,
-    StepUpPurpose, TAILSCALE_NOT_CONNECTED, UrlRule, VaultClient, android_boot_id,
+    AppPlatform, ClientInfo, CsvFormat, DeviceKey, Endpoint, FieldDraft, ItemDraft, ItemFilter,
+    KeyError, LocalKeyWrapper, PvaultError, QuickUnlockSeal, QuickUnlockSink, RouteCheck,
+    SetupSession, StepUpPurpose, TAILSCALE_NOT_CONNECTED, UrlRule, VaultClient, android_boot_id,
     check_local_unlock,
 };
 use serde_json::Value;
@@ -277,6 +277,22 @@ async fn signup_unlock_items_quick_unlock_lock() {
     assert_eq!(vaults.len(), 1);
     assert_eq!(vaults[0].name, "Personal");
     let vid = vaults[0].vault_id.clone();
+    // An import plan (D117); nothing is written.
+    let csv = b"Group,Title,Username,Password,URL,Notes,TOTP,Icon,Last Modified,Created\n\
+        Root/Mail,Mail,alice,pw-synthetic,https://mail.example.com/,,,0,,\n\
+        Root/Recycle Bin,Old,alice,pw-synthetic-2,https://old.example.com/,,,0,,\n";
+    let plan = client
+        .import_plan(vid.clone(), csv.to_vec(), None)
+        .await
+        .unwrap();
+    assert_eq!(plan.format, CsvFormat::KeePassXc);
+    assert_eq!((plan.entries.len(), plan.not_imported.len()), (1, 1));
+    assert_eq!(plan.not_imported[0].reason, "in the recycle bin");
+    let e = client
+        .import_plan(vid.clone(), csv.to_vec(), Some(CsvFormat::Bitwarden))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code(), "bad_request");
     let saved = client
         .create_item(vid.clone(), login_draft("Git", "alice", "pw-one-synthetic"))
         .await

@@ -202,6 +202,7 @@ fn own_prompts_touch_reauth_and_elsewhere() {
         requester_pid: None,
         fallback_reason: None,
         key_missing: false,
+        fingerprint: None,
     };
     let _ = p.update(Message::Daemon(Some(Event::Prompt(prompt(
         7,

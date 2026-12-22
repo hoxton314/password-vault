@@ -1,5 +1,6 @@
-//! Import from an Edge or Apple Passwords CSV (rotation-agent §1): pick the file → the daemon plans
-//! it (nothing is uploaded) → preview with duplicates, conflicts and the per-row choices → apply →
+//! Import from another password manager's or browser's CSV export (rotation-agent §1): pick the
+//! program for its export instructions, then the file → the daemon tells the format from the file's
+//! header and plans it (nothing is uploaded) → preview with duplicates, conflicts and the per-row choices → apply →
 //! the reminder to delete the CSV, with "Delete the file now" (not a secure erase, §1.6).
 //!
 //! The file never leaves this machine as plaintext: the daemon reads it, the core plans it, and
@@ -26,24 +27,56 @@ use pvault_ui::widget::ButtonSize;
 use pvault_ui::{Glyph, Icon, icons};
 use pvault_ui::{Tone, color, size, space};
 
-/// A format in the picker.
+/// A program in the picker. It selects the instructions; the file's own header decides the format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatChoice(pub ImportFormat);
 
 impl std::fmt::Display for FormatChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0 {
-            ImportFormat::EdgeCsv => "Microsoft Edge (CSV)",
-            ImportFormat::AppleCsv => "Apple Passwords (CSV)",
-            ImportFormat::Unknown => "?",
-        })
+        f.write_str(self.0.name().unwrap_or("?"))
     }
 }
 
-const FORMATS: [FormatChoice; 2] = [
+const FORMATS: [FormatChoice; 7] = [
     FormatChoice(ImportFormat::EdgeCsv),
     FormatChoice(ImportFormat::AppleCsv),
+    FormatChoice(ImportFormat::BitwardenCsv),
+    FormatChoice(ImportFormat::OnePasswordCsv),
+    FormatChoice(ImportFormat::KeePassXcCsv),
+    FormatChoice(ImportFormat::KeePass2Csv),
+    FormatChoice(ImportFormat::FirefoxCsv),
 ];
+
+/// How to export from each program.
+fn how_to_export(f: ImportFormat) -> &'static str {
+    match f {
+        ImportFormat::AppleCsv => {
+            "In Apple Passwords: File → Export Passwords. Copy the file to this machine over the \
+             tailnet (scp) or a USB stick, never through a synced folder, chat or a NAS share."
+        }
+        ImportFormat::BitwardenCsv => {
+            "In Bitwarden: export the vault with the file format .csv (not the .json ones). Only \
+             logins are imported; the preview lists the notes it leaves out."
+        }
+        ImportFormat::OnePasswordCsv => {
+            "In 1Password 8: File → Export (on Windows and Linux in the ⋮ menu), pick the account, \
+             then the format CSV."
+        }
+        ImportFormat::KeePassXcCsv => {
+            "In KeePassXC: Database → Export → CSV File. The file also holds the recycle bin's \
+             entries. They are left out if that group is called Recycle Bin; if it has another \
+             name, untick them in the preview."
+        }
+        ImportFormat::KeePass2Csv => {
+            "In KeePass 2: File → Export → KeePass CSV (1.x). The file also holds the recycle bin's \
+             entries, with nothing to mark them as deleted: untick them in the preview."
+        }
+        ImportFormat::FirefoxCsv => {
+            "In Firefox: open the Passwords page (about:logins), then Export Passwords in its menu."
+        }
+        _ => "In Edge: Settings → Passwords → Export passwords.",
+    }
+}
 
 /// A vault in the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,8 +145,10 @@ pub struct Choice {
 
 /// State.
 pub struct State {
-    /// Format.
+    /// The program whose instructions are shown.
     pub format: ImportFormat,
+    /// The format the daemon found in the file.
+    pub detected: Option<ImportFormat>,
     /// Path as typed.
     pub path: String,
     /// The expanded path the plan was made from (for "Delete the file now").
@@ -137,7 +172,7 @@ pub struct State {
 /// Messages.
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Format.
+    /// Program.
     Format(FormatChoice),
     /// Path text.
     Path(String),
@@ -180,6 +215,7 @@ impl State {
     pub fn new(vault: Option<String>) -> Self {
         Self {
             format: ImportFormat::EdgeCsv,
+            detected: None,
             path: String::new(),
             planned_path: None,
             vault,
@@ -258,10 +294,11 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
             };
             s.busy = true;
             s.error = None;
+            s.detected = None;
             s.planned_path = Some(path.clone());
             return Effect::call(
                 Request::ImportPlan {
-                    format: s.format,
+                    format: ImportFormat::Auto,
                     path,
                     vault,
                 },
@@ -275,6 +312,7 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
                 Ok(Reply::ImportPlan(p)) => {
                     s.skip.clear();
                     s.choices.clear();
+                    s.detected = Some(p.format).filter(|f| f.name().is_some());
                     s.step = Step::Plan(p.clone());
                 }
                 Ok(_) => {}
@@ -424,11 +462,13 @@ fn field_error(e: &str) -> bool {
     e.starts_with("Type the full path") || e.starts_with("Pick the vault")
 }
 
-fn format_name(f: ImportFormat) -> &'static str {
-    match f {
-        ImportFormat::AppleCsv => "Apple Passwords",
-        _ => "Microsoft Edge",
-    }
+/// The program the file is from: the detected one once there's a plan, before that the picked one.
+fn source_name(s: &State) -> &'static str {
+    let f = match s.step {
+        Step::Source | Step::Choose => Some(s.format),
+        Step::Plan(_) | Step::Done { .. } => s.detected,
+    };
+    f.and_then(ImportFormat::name).unwrap_or("a file")
 }
 
 /// The resolutions' short names on the segmented control.
@@ -484,6 +524,12 @@ fn entry_view<'a>(s: &'a State, e: &'a ImportEntryView) -> Element<'a, Msg> {
     }
     if e.has_notes {
         marks.push("note");
+    }
+    if e.has_fields {
+        marks.push("custom fields");
+    }
+    if e.archived {
+        marks.push("archived");
     }
     let fg = if skipped {
         color::text_disabled()
@@ -616,8 +662,8 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
         .and_then(|id| vaults.iter().find(|v| v.id == id))
         .map(|v| v.name.as_str());
     let meta = match vault_name {
-        Some(v) => format!("From {} (CSV) · into {v}", format_name(s.format)),
-        None => format!("From {} (CSV)", format_name(s.format)),
+        Some(v) => format!("From {} (CSV) · into {v}", source_name(s)),
+        None => format!("From {} (CSV)", source_name(s)),
     };
     let cancel = |label: &'static str| -> Element<'a, Msg> {
         ui::button(
@@ -643,14 +689,6 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
     let banner_err = s.error.as_deref().filter(|e| !field_error(e));
     let (actions, body): (Vec<Element<'a, Msg>>, Element<'a, Msg>) = match &s.step {
         Step::Source => {
-            let how = match s.format {
-                ImportFormat::AppleCsv => {
-                    "In Apple Passwords: File → Export Passwords. Copy the file to this machine \
-                     over the tailnet (scp) or a USB stick, never through a synced folder, chat \
-                     or a NAS share."
-                }
-                _ => "In Edge: Settings → Passwords → Export passwords.",
-            };
             let choices: Vec<VaultChoice> = vaults
                 .iter()
                 .map(|v| VaultChoice {
@@ -668,10 +706,17 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
                     None,
                     ui::card(
                         column![
-                            ui::segmented(FORMATS.iter().map(|f| {
-                                (format_name(f.0), f.0 == s.format, Some(Msg::Format(*f)))
-                            })),
-                            ui::small(how).color(color::text_muted()),
+                            ui::field(
+                                "Program",
+                                pick_list(FORMATS, Some(FormatChoice(s.format)), Msg::Format)
+                                    .text_size(size::BODY)
+                                    .font(pvault_ui::fonts::ui())
+                                    .padding(Padding::from([7.0, 10.0]))
+                                    .width(Length::Fill)
+                                    .style(pvault_ui::style::pick_list),
+                                None,
+                            ),
+                            ui::small(how_to_export(s.format)).color(color::text_muted()),
                         ]
                         .spacing(space::M)
                     )
@@ -807,8 +852,12 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
                 ]
                 .spacing(space::S),
                 ui::hint(format!(
-                    "{} rows in the file · {out} left out. Rows show host, username and whether \
+                    "{}{} rows in the file · {out} left out. Rows show host, username and whether \
                      a password is present, never the password. Untick a row to leave it out.",
+                    s.detected
+                        .and_then(ImportFormat::name)
+                        .map(|f| format!("Read as a {f} export · "))
+                        .unwrap_or_default(),
                     p.rows
                 )),
             ]
@@ -899,6 +948,9 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
                     if r.had_notes {
                         t.push_str(" (its note isn't imported either)");
                     }
+                    if r.had_fields {
+                        t.push_str(" (its custom fields aren't imported either)");
+                    }
                     ni = ni.push(
                         row![
                             icons::glyph(Glyph::Danger, 12.0, color::danger()),
@@ -986,13 +1038,16 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
                     .align_y(Alignment::Center),
                 );
             }
-            details = details.push(ui::small(
+            let from = s
+                .detected
+                .and_then(ImportFormat::name)
+                .unwrap_or("the program you exported from");
+            details = details.push(ui::small(format!(
                 "Deleting unlinks the file. It is not a secure erase: SSDs, btrfs snapshots and \
                  backups may still hold the bytes. Check Downloads, empty the trash, and \
                  remember any synced folder (OneDrive, iCloud Drive, Syncthing, a NAS \
-                 share) has a copy too. Then delete the passwords from Edge or Apple Passwords \
-                 as well.",
-            )
+                 share) has a copy too. Then delete the passwords from {from} as well.",
+            ))
             .color(color::text_muted()));
             body = body.push(section("The CSV file", None, ui::card(details)));
             body = body.push(ui::banner(
@@ -1060,7 +1115,7 @@ mod tests {
                     vault,
                 },
             ] => {
-                assert_eq!(*format, ImportFormat::EdgeCsv);
+                assert_eq!(*format, ImportFormat::Auto, "the header decides");
                 assert_eq!(path, "/tmp/synthetic-export.csv");
                 assert_eq!(vault, "v1");
             }
@@ -1076,6 +1131,7 @@ mod tests {
                     entry(3, "conflict"),
                 ],
                 rows: 5,
+                format: ImportFormat::BitwardenCsv,
                 ..ImportPlanView::default()
             })))
             .unwrap();
@@ -1190,6 +1246,32 @@ mod tests {
         let _ = view(&s, &[]);
         update(&mut s, Msg::Back);
         assert!(matches!(s.step, Step::Source));
+    }
+
+    #[test]
+    fn detected_format_replaces_the_picked_one() {
+        let mut s = State::new(Some("v1".into()));
+        assert_eq!(source_name(&s), "Microsoft Edge");
+        for f in FORMATS {
+            update(&mut s, Msg::Format(f));
+            assert_eq!(Some(source_name(&s)), f.0.name());
+            let _ = view(&s, &[]);
+        }
+        let mut s = planned();
+        assert_eq!(source_name(&s), "Bitwarden");
+        // A second file that doesn't parse doesn't keep the first one's name.
+        update(&mut s, Msg::Back);
+        update(&mut s, Msg::Plan);
+        assert_eq!(s.detected, None);
+        // An older daemon names no format.
+        s.busy = false;
+        let e = update(&mut s, Msg::Plan);
+        let m = e
+            .answer(ok(Reply::ImportPlan(ImportPlanView::default())))
+            .unwrap();
+        update(&mut s, m);
+        assert_eq!(source_name(&s), "a file");
+        let _ = view(&s, &[]);
     }
 
     #[test]

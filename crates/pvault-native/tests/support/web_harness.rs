@@ -19,7 +19,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
-use pvault_core::client::{Client, ItemEdit, Platform, Setup, SoftwareSigner};
+use pvault_core::client::{
+    Client, ItemEdit, PasskeyCreate, PasskeyTarget, Platform, Setup, SoftwareSigner,
+};
 use pvault_core::encoding::{DeviceId, ItemId, VaultId, encode_b64url};
 use pvault_core::generator::{PassphraseOptions, generate_passphrase};
 use pvault_core::kdf::derive_auth_key_and_kek;
@@ -358,6 +360,50 @@ pub async fn start(opts: Options) -> Result<Harness, String> {
         .commit(vault, edits, vec![])
         .await
         .map_err(|e| format!("seed commit: {e}"))?;
+    // Two passkeys in the login with the custom field: a renamed one with a sign-in recorded, and one
+    // as the site made it. The viewer shows them read only (AP-D4).
+    let forum = items
+        .get("login_custom_field")
+        .and_then(|i| ItemId::from_b64url(i["item_id"].as_str()?).ok())
+        .ok_or("the forum login's id")?;
+    let mut passkeys = Vec::new();
+    for (handle, user, label) in [
+        (b"synthetic-user-1", "alice", Some("Work laptop")),
+        (b"synthetic-user-2", "alice-admin", None),
+    ] {
+        let made = client
+            .passkey_create(PasskeyCreate {
+                rp_id: "example.test",
+                user_handle: handle,
+                user_name: user,
+                display_name: None,
+                client_data_hash: &[7; 32],
+                algs: &[],
+                exclude: &[],
+                target: PasskeyTarget::Item(vault, forum),
+                uv: true,
+                reauth: false,
+                login_url: None,
+                title: None,
+            })
+            .await
+            .map_err(|e| format!("seed passkey: {e}"))?;
+        if let Some(label) = label {
+            client
+                .passkey_rename(vault, forum, &made.credential_id, label, false)
+                .await
+                .map_err(|e| format!("seed passkey label: {e}"))?;
+            client
+                .passkey_record_use(vault, forum, &made.credential_id)
+                .await
+                .map_err(|e| format!("seed passkey use: {e}"))?;
+        }
+        passkeys.push(json!({
+            "credential_id": encode_b64url(&made.credential_id), "rp_id": "example.test",
+            "user_name": user, "label": label,
+        }));
+    }
+    items["login_custom_field"]["passkeys"] = json!(passkeys);
     client.lock().await;
 
     // The TCP front (loopback only).

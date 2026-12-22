@@ -291,6 +291,85 @@ async fn lifecycle(key: (u8, Vec<u8>, SignCallback)) {
     assert_eq!(crate::theme_from_cache(Some("<b>".into())), "graphite");
     assert_eq!(crate::theme_from_cache(None), "graphite");
 
+    // "Never here" (D115): a new login isn't offered there, an update still is; other hosts too.
+    let new = "https://signup.test/join";
+    let pw = SecretString::from_str_copy("synthetic-new-1");
+    macro_rules! action {
+        ($url:expr, $user:expr) => {
+            json(&s.find_for_save($url, $user, &pw).unwrap())["action"].clone()
+        };
+    }
+    assert_eq!(action!(new, "alex"), "new");
+    assert_eq!(s.set_never_save("about:blank", true).await, Err("bad_url"));
+    assert_eq!(s.set_never_save(new, true).await, Ok(true));
+    assert_eq!(s.set_never_save(new, true).await, Ok(false));
+    assert!(s.is_never_save("http://signup.test/"));
+    assert!(!s.is_never_save("https://www.signup.test/"));
+    assert_eq!(action!(new, "alex"), "never");
+    assert_eq!(
+        s.set_never_save("https://example.test/", true).await,
+        Ok(true)
+    );
+    assert_eq!(action!("https://example.test/", "alex"), "update");
+    assert_eq!(action!("https://example.test/", "someone"), "never");
+    laptop.sync().await.unwrap();
+    assert!(laptop.is_never_save(new));
+    assert_eq!(s.set_never_save(new, false).await, Ok(true));
+    assert_eq!(
+        s.set_never_save("https://example.test/", false).await,
+        Ok(true)
+    );
+    assert_eq!(action!(new, "alex"), "new");
+
+    // F5 recipes (form-fill.md §14): made from a form on one host, offered there only, filled with the
+    // login's user name as it is now.
+    let page = "https://example.test/visit";
+    let form = r#"{"record":{"groups":[{"form":true,"headings":["Wizyta"],"fields":[
+        {"input_type":"text","label":"Numer pacjenta","label_source":"label_for","visible":true,"name":"pat"},
+        {"input_type":"text","label":"Konto","label_source":"label_for","visible":true,"name":"acc"}]}],"buttons":[]},
+        "values":[{"group":0,"field":0,"value":"P-77"},{"group":0,"field":1,"value":"alex"}]}"#;
+    let draft = json(&pvault_core::formfill::recipe::recipe_draft_json(form).unwrap());
+    assert_eq!(draft.as_array().map(Vec::len), Some(2));
+    // A label that reads like a card number is cut, even when it is a clinic's.
+    let card = form.replace("Numer pacjenta", "Nr karty pacjenta");
+    let cut = json(&pvault_core::formfill::recipe::recipe_draft_json(&card).unwrap());
+    assert_eq!(cut.as_array().map(Vec::len), Some(1));
+    let links = json(&s.recipe_links(page, None, form).unwrap());
+    assert_eq!(links[0], Value::Null);
+    assert_eq!(links[1]["field"], "username");
+    assert_eq!(links[1]["item_id"], is);
+    let recipe = serde_json::json!({"title":"","site_only":true,"fields":[
+        {"field":draft[0]["anchor"],"value":{"text":draft[0]["value"]}},
+        {"field":draft[1]["anchor"],"value":{"link":{"vault_id":vs,"item_id":is,"field":"username"}}},
+    ]})
+    .to_string();
+    assert_eq!(
+        s.save_recipe("http://example.test/visit", None, &recipe, None)
+            .await
+            .err(),
+        Some("not_https")
+    );
+    let saved = json(&s.save_recipe(page, None, &recipe, None).await.unwrap());
+    let r = json(&s.recipes(page, None).unwrap());
+    assert_eq!(r[0]["title"], "Form on example.test");
+    assert_eq!(r[0]["item_id"], saved["item_id"]);
+    assert_eq!(
+        json(&s.recipes("https://www.example.test/", None).unwrap()),
+        serde_json::json!([])
+    );
+    let rid = ItemId::from_b64url(saved["item_id"].as_str().unwrap()).unwrap();
+    let rows = json(&s.recipe_values(v, rid, page, None).unwrap());
+    assert_eq!(
+        (&rows[0]["text"], &rows[1]["text"]),
+        (&"P-77".into(), &"alex".into())
+    );
+    assert_eq!(
+        s.recipe_values(v, rid, "https://other.test/", None).err(),
+        Some("origin_mismatch")
+    );
+    laptop.sync().await.unwrap();
+    assert_eq!(laptop.recipe_rows(page, None).unwrap().len(), 1);
+
     // Item icons (data-model §17): the extension writes one after a fill, rate-limited in Rust.
     let page = "https://example.test/inbox";
     assert!(s.icon_wanted(&v, &item, page));

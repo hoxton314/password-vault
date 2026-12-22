@@ -21,9 +21,10 @@ import { type ItemRef, focusSelected, renderMatches, runSelected, searchBox, set
 import { dropIcons } from "./icons.js";
 import { notRecognised, pairedLine, pairedLocked, switchOffer, unpairButton } from "./paired.js";
 import { rotationEntry } from "./rotation.js";
-import { pendingSavePanel } from "./save.js";
+import { missedPanel, neverPanel, pendingSavePanel } from "./save.js";
 import { identityPanels } from "./identities.js";
 import { cardPanels } from "./cards.js";
+import { recipePanels } from "./recipes.js";
 import { themeRow } from "./theme.js";
 import { pasteView } from "./paste.js";
 import { STORAGE } from "../shared/constants.js";
@@ -434,7 +435,7 @@ function renderHome(): void {
     themeRow(),
     v.mode === "paired" ? unpairButton(rerender) : switchOffer(),
   );
-  frame({ state: "unlocked", attrs: { "data-view": "home" }, body: [tabBar("logins"), actionBanners(), rotationEntry(), pendingSavePanel(), ...identityPanels(), ...cardPanels(), matchesBox, el("div", { class: "p-search-wrap" }, s.field), s.results, meta] });
+  frame({ state: "unlocked", attrs: { "data-view": "home" }, body: [tabBar("logins"), actionBanners(), rotationEntry(), pendingSavePanel(), missedPanel(), neverPanel(), ...identityPanels(), ...cardPanels(), ...recipePanels(), matchesBox, el("div", { class: "p-search-wrap" }, s.field), s.results, meta] });
   if (nativeLine) {
     // The native host answers a moment after an unlock: look again once.
     setTimeout(() => {

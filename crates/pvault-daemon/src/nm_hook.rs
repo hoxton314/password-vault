@@ -1,7 +1,7 @@
 //! D65: where the paired browser extension's requests plug into [`Daemon`](crate::daemon::Daemon).
 //!
 //! The daemon is generic over its [`Backend`](crate::daemon::Backend); the native-messaging service
-//! ([`crate::nm`], Linux) works on the real backend, so it is installed as this type-erased hook
+//! ([`crate::nm`]) works on the real backend, so it is installed as this type-erased hook
 //! (like the keyring import and the tray panel's hooks). Without one, the D65 requests answer
 //! `Unsupported`.
 

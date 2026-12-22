@@ -108,6 +108,11 @@ export interface PasskeyDeps {
   /** Paired with the desktop app (D65): it verifies the owner, the extension asks for no MP. */
   readonly paired?: () => boolean;
   /**
+   * Paired with a desktop app that serves no passkeys (Windows, D103): every request goes to the
+   * browser's own WebAuthn. Vault-independent, like the other "native" facts (review P4C-1).
+   */
+  readonly noPasskeys?: () => boolean;
+  /**
    * The vault server's own origin (shared/server-origin.ts `serverOrigin`): a request from it, or for its host as
    * the RP ID, always goes to the browser (lead, 2026-11-18). Absent/null: no such origin.
    */
@@ -349,7 +354,7 @@ export class PasskeyFlow {
 
   private async request(op: PasskeyOp, optionsJson: string, delegated: boolean, ancestors: readonly string[], c: ContentCaller): Promise<Outcome> {
     // Only vault-independent facts below (review P4C-1).
-    if (this.d.sessionState() === "no_device") return NATIVE;
+    if (this.d.sessionState() === "no_device" || (this.d.noPasskeys?.() ?? false)) return NATIVE;
     const frameUrl = c.url;
     const topUrl = c.frameId === 0 ? null : (c.topUrl ?? null);
     if (c.frameId !== 0 && topUrl === null) return NATIVE;

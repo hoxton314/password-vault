@@ -324,6 +324,7 @@ impl SecretService {
         }
         let this = Self { inner, tasks };
 
+        wait_listening(conn).await;
         let reply = conn
             .request_name_with_flags(BUS_NAME, RequestNameFlags::DO_NOT_QUEUE)
             .await;
@@ -361,6 +362,30 @@ impl Drop for SecretService {
             t.abort();
         }
     }
+}
+
+/// Waits until this connection answers method calls. zbus subscribes to them in a task that the first
+/// `object_server()` starts; a call that arrives before that is dropped without a reply, and the
+/// caller waits for good. So the name isn't taken before a call to ourselves came back.
+async fn wait_listening(conn: &Connection) {
+    let Some(us) = conn.unique_name() else { return };
+    // A dropped ping never answers: ask again. 100 × 100 ms, far beyond any real start.
+    for _ in 0..100 {
+        let ping = conn.call_method(
+            Some(us),
+            SERVICE_PATH,
+            Some("org.freedesktop.DBus.Peer"),
+            "Ping",
+            &(),
+        );
+        if let Ok(r) = tokio::time::timeout(std::time::Duration::from_millis(100), ping).await {
+            if let Err(e) = r {
+                tracing::warn!(error = %e, "secret service: the self-check call failed");
+            }
+            return;
+        }
+    }
+    tracing::warn!("secret service: no answer to the self-check call");
 }
 
 async fn watch_store(inner: Arc<Inner>) {

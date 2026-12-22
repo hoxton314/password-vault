@@ -18,7 +18,10 @@ The daemon serves the vault's `ssh_key` items as an ssh-agent (D11, TM-R22). Cod
 - The stored key may have its own passphrase (`openssh-key-v1` with bcrypt-pbkdf + aes256-ctr); the
   item's `passphrase` decrypts it.
 - Refuses adding, removing and locking keys: keys come from the vault only.
-- Every signature needs an approval with a YubiKey touch (D46). Per key (`agent.confirm`):
+- Every signature needs an approval with a YubiKey touch (D46). In a build whose policy says
+  `PVAULT_POLICY_APPROVAL=touch_or_biometric` (the default is `touch`), an account with a security key
+  can use a fingerprint through `fprintd` instead (D114, `docs/spec/fingerprint.md`); the prompt says
+  so when the reader works. Per key (`agent.confirm`):
   - `each_use` (default): approve every signature. The private key is decrypted for one signature
     and wiped at once.
   - `per_session` ("once per unlock"): approve once; the decrypted key stays in memory until the

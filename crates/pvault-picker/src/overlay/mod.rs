@@ -51,6 +51,7 @@
 //! XXXXXX", with Cancel only (which abandons the pairing); an unknown stage offers Cancel only.
 
 mod view;
+pub(crate) use view::fingerprint_tone;
 
 use std::collections::VecDeque;
 use std::os::fd::AsFd;
@@ -258,7 +259,7 @@ impl Open {
     /// required, or more apps waiting. The typed text and the chosen way in stay unless the
     /// daemon now takes only the master password.
     fn replace(&mut self, prompt: Prompt) {
-        // Only the "insert your key" note changed: nothing new to show or confirm.
+        // Only the key or fingerprint note changed: nothing new to show or confirm.
         if prompt_ui::only_notes_changed(&self.prompt, &prompt) {
             self.prompt = prompt;
             return;
@@ -569,10 +570,11 @@ impl Overlay {
         iced::widget::operation::focus(PIN_ID)
     }
 
-    /// Tells the daemon what the window shows, once per content (D62): only a keyring approval,
-    /// the exact `kind` rendered, only the front prompt (the ones queued behind it aren't on
-    /// screen) and only once the window is open. A touch covers what joined a batch only once a
-    /// UI confirmed showing it.
+    /// Tells the daemon what the window shows, once per content: only the kinds of
+    /// [`prompt_ui::confirms_shown`], the exact `kind` rendered, only the front prompt (the ones
+    /// queued behind it aren't on screen) and only once the window is open. A touch covers what
+    /// joined a batch only once a UI confirmed showing it (D62), and the fingerprint reader starts
+    /// only then (D114).
     fn confirm_front(&mut self) -> Task<Message> {
         let Some(conn) = self.conn.clone() else {
             return Task::none();
@@ -597,10 +599,7 @@ impl Overlay {
             return None;
         }
         let o = self.queue.front_mut()?;
-        if o.confirmed
-            || o.answered()
-            || !matches!(o.prompt.kind, PromptKind::ApproveSecretAccess { .. })
-        {
+        if o.confirmed || o.answered() || !prompt_ui::confirms_shown(&o.prompt.kind) {
             return None;
         }
         o.confirmed = true;
@@ -635,7 +634,7 @@ impl Overlay {
                 let again = self.conn.as_ref().map_or_else(Task::none, next_event);
                 let t = match ev {
                     Event::Prompt(p) => {
-                        let front = self.front_id() == Some(p.prompt_id);
+                        let mut front = self.front_id() == Some(p.prompt_id);
                         if let Some(o) = self
                             .queue
                             .iter_mut()
@@ -643,6 +642,8 @@ impl Overlay {
                         {
                             // An update in place (the unlock prompt).
                             let unlock = matches!(p.kind, PromptKind::UnlockVault { .. });
+                            // Only a note changed: keys typed meanwhile count.
+                            front &= !prompt_ui::only_notes_changed(&o.prompt, &p);
                             o.replace(p);
                             if front {
                                 self.armed_at_ms = now_ms();
@@ -869,6 +870,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         ));
@@ -887,6 +889,7 @@ mod tests {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         }
     }
 
@@ -1007,6 +1010,43 @@ mod tests {
         assert_eq!(o.queue[0].revisions, 0);
     }
 
+    /// D114: the reader's note changes while the owner types the PIN. The field keeps its text and
+    /// still takes keys, and there is nothing new to confirm.
+    #[test]
+    fn the_fingerprint_note_keeps_the_typed_pin() {
+        let verify = |fingerprint| Prompt {
+            prompt_id: 5,
+            kind: PromptKind::VerifyUser {
+                purpose: "sign in to example.com with a passkey".into(),
+                method: PromptUnlockMethod::QuickUnlockPin,
+                attempts_left: Some(5),
+                error: None,
+            },
+            timeout_seconds: 60,
+            audience: Default::default(),
+            requester_pid: None,
+            fallback_reason: None,
+            key_missing: false,
+            fingerprint,
+        };
+        let mut o = Overlay::empty(0);
+        let _ = o.handle(Message::Daemon(Some(Event::Prompt(verify(None)))));
+        o.mapped = true;
+        o.armed_at_ms = 0;
+        let _ = o.handle(Message::Pin(Typed(Zeroizing::new("47".into()))));
+        for state in [
+            pvault_native::ipc::FingerprintState::Ready,
+            pvault_native::ipc::FingerprintState::NoMatch,
+        ] {
+            let _ = o.handle(Message::Daemon(Some(Event::Prompt(verify(Some(state))))));
+            assert_eq!(o.queue[0].prompt.fingerprint, Some(state));
+            assert_eq!(o.queue.len(), 1);
+            assert_eq!(o.queue[0].pin.as_str(), "47");
+            assert_eq!(o.armed_at_ms, 0, "the input guard doesn't start again");
+            let _ = view::view(o.queue.front(), 1, 0, false);
+        }
+    }
+
     #[test]
     fn confirms_what_it_shows() {
         let mut o = Overlay::empty(0);
@@ -1043,6 +1083,32 @@ mod tests {
         let _ = o.handle(Message::Daemon(Some(Event::PromptClosed { prompt_id: 1 })));
         o.mapped = true;
         assert_eq!(shown_title(o.shown_request()), Some((2, "read “z”".into())));
+        // What a fingerprint may answer is confirmed too (D114), also only at the front.
+        let ssh = |id| Prompt {
+            kind: PromptKind::ApproveSshUse {
+                key_name: "Synthetic key".into(),
+                client: "ssh".into(),
+                fingerprint: String::new(),
+                purpose: String::new(),
+                forwarded: false,
+                once_per_unlock: false,
+            },
+            ..access(id, "")
+        };
+        let mut s = Overlay::empty(0);
+        s.mapped = true;
+        let _ = s.handle(Message::Daemon(Some(Event::Prompt(ssh(7)))));
+        let _ = s.handle(Message::Daemon(Some(Event::Prompt(ssh(8)))));
+        s.mapped = true;
+        let id = |r: Option<Request>| match r {
+            Some(Request::PromptShown { prompt_id, .. }) => Some(prompt_id),
+            _ => None,
+        };
+        assert_eq!(id(s.shown_request()), Some(7));
+        assert_eq!(id(s.shown_request()), None);
+        let _ = s.handle(Message::Daemon(Some(Event::PromptClosed { prompt_id: 7 })));
+        s.mapped = true;
+        assert_eq!(id(s.shown_request()), Some(8));
         // Other kinds are never confirmed.
         let mut p = queued(PromptKind::SecurityKeyPin {
             attempts_left: None,
@@ -1208,6 +1274,7 @@ mod tests {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         };
         let _ = o.handle(Message::Daemon(Some(Event::Prompt(p(1, None, 3)))));
         let _ = o.handle(Message::Daemon(Some(Event::PromptClosed { prompt_id: 1 })));
@@ -1367,6 +1434,7 @@ mod tests {
             requester_pid: None,
             fallback_reason: None,
             key_missing: false,
+            fingerprint: None,
         };
         o.queue[0].replace(p);
     }
@@ -1468,6 +1536,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         ));
@@ -1516,6 +1585,7 @@ mod tests {
                 requester_pid: None,
                 fallback_reason: None,
                 key_missing: false,
+                fingerprint: None,
             },
             0,
         ));

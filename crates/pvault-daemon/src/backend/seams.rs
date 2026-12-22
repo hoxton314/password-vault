@@ -5,6 +5,7 @@
 //! | [`SignerFactory`] (`DeviceSignKP`, crypto §8.1) | [`SoftwareSigners`]: Ed25519 wrapped by `KEK` | the `tpm` agent's TPM P-256 signer |
 //! | [`QuickUnlock`] (`DeviceUnlockKey`, crypto §8.3) | [`NoQuickUnlock`] | TPM sealed object with `PolicyAuthValue` = PIN |
 //! | [`SecurityKeys`] (CTAP2, D52) | [`NoSecurityKeys`]; with feature `ctap`, `backend::ctap::CtapKeys` (libfido2) | Windows: `pvault-winsvc`'s `keys.rs` (webauthn.dll) |
+//! | [`FingerprintReader`] (D114, `docs/spec/fingerprint.md`) | none unless [`set_fingerprint_reader`](super::DaemonBackend::set_fingerprint_reader): Linux's `fprintd` module | |
 //!
 //! The core does the crypto around each seam (the `KEK`-wrapped seed, the local blob, the ceremony
 //! checks); a seam only does what needs the hardware.
@@ -444,10 +445,17 @@ pub trait SecurityKeys: Send + Sync + 'static {
     }
 
     /// The daemon gave up on the blocking call now running (timeout, the user cancelled in the
-    /// UI, the requester went away): stop it if the platform can (Windows closes its dialog).
-    /// Called from an async thread; must not block. The default does nothing (Linux: the CTAP
-    /// call runs into its own timeout).
+    /// UI, the requester went away): stop it if the platform can (Windows closes its dialog,
+    /// Linux tells the key: `pvault_native::ctap::Ctap::cancel`), so that it doesn't take the touch
+    /// of a later request. Called from an async thread; must not block. The default does nothing.
     fn cancel(&self) {}
+
+    /// These keys for one blocking call, so that [`cancel`](Self::cancel) on the result ends that
+    /// call only and no other caller's (a sign-in waiting for its touch while an approval is
+    /// denied). `None` (the default): the platform has one cancel for all.
+    fn for_one(&self) -> Option<Arc<dyn SecurityKeys>> {
+        None
+    }
 }
 
 /// No CTAP support built in yet: every ceremony fails with a clear message.
@@ -476,6 +484,31 @@ impl SecurityKeys for NoSecurityKeys {
             "security key support is not built in yet".into(),
         ))
     }
+}
+
+// --- fingerprint reader (D114) -------------------------------------------------------------------
+
+/// What a fingerprint verification reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FingerprintEvent {
+    /// The reader is claimed and waits for a finger (once per verification).
+    Ready,
+    /// The scan wasn't usable; it waits for the finger again. Not a try.
+    ScanAgain,
+    /// The finger didn't match; it waits for another one.
+    NoMatch,
+    /// The finger matched, at this instant. The verification is over.
+    Match(std::time::Instant),
+}
+
+/// The platform's fingerprint reader, for one prompt at a time (`docs/spec/fingerprint.md` §4). It
+/// answers match or no match for the user this daemon runs as; whether a match counts is the
+/// daemon's decision (§1), made before it is started.
+pub trait FingerprintReader: Send + Sync + 'static {
+    /// Starts a verification and returns at once. The events arrive on the receiver, which ends
+    /// when there is no usable reader (any more). **Dropping the receiver** ends the
+    /// verification and releases the reader.
+    fn start(&self) -> tokio::sync::mpsc::UnboundedReceiver<FingerprintEvent>;
 }
 
 // --- approval key (crypto §26.5) -----------------------------------------------------------------

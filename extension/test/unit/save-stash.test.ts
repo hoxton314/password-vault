@@ -32,6 +32,10 @@ function setup(o: { unlocked?: boolean; decision?: unknown; matches?: unknown[] 
         calls.push(["updatePassword", p]);
         return { deviceState: "AQID" };
       },
+      setNeverSave: async (p) => {
+        calls.push(["setNeverSave", p]);
+        return { changed: true, deviceState: "BAUG" };
+      },
       reauthenticate: async (p) => {
         calls.push(["reauthenticate", p]);
         return null;
@@ -68,7 +72,7 @@ describe("SaveStash", () => {
     const s = setup();
     assert.deepEqual(await s.stash.capture(1, URL1, "alice", "pw-1", false), { action: "new" });
     assert.deepEqual(await s.stash.peek(1), { host: "login.example.test", username: "alice", action: "new", generated: false, sensitive: false });
-    assert.deepEqual(await s.stash.commit(1, "new"), { done: "saved", deviceState: "AQID", icon: null });
+    assert.deepEqual(await s.stash.commit(1, "new"), { done: "saved", deviceState: "AQID", icon: null, host: "login.example.test" });
     assert.deepEqual(s.calls.at(-1), ["saveLogin", { url: URL1, username: "alice", password: "pw-1", title: null, vaultId: null }]);
     assert.equal(await s.stash.peek(1), null);
     assert.equal(s.timers.size, 0);
@@ -77,7 +81,7 @@ describe("SaveStash", () => {
   it("update uses the decision's item ids", async () => {
     const s = setup({ decision: { action: "update", vault_id: V, item_id: I } });
     assert.deepEqual(await s.stash.capture(1, URL1, "alice", "pw-2", false), { action: "update" });
-    assert.deepEqual(await s.stash.commit(1, "update"), { done: "updated", deviceState: "AQID", icon: null });
+    assert.deepEqual(await s.stash.commit(1, "update"), { done: "updated", deviceState: "AQID", icon: null, host: "login.example.test" });
     assert.deepEqual(s.calls.at(-1), ["updatePassword", { vaultId: V, itemId: I, url: URL1, password: "pw-2" }]);
   });
 
@@ -180,5 +184,48 @@ describe("SaveStash", () => {
 
   it("shows IDN hosts as punycode", () => {
     assert.equal(displayHost("https://bücher.example/login"), "xn--bcher-kva.example");
+  });
+});
+
+describe("D115: Never here, Save as new", () => {
+  it("a listed host: nothing is offered or kept for a submitted login; an update still is", async () => {
+    const s = setup({ decision: { action: "never" } });
+    assert.deepEqual(await s.stash.capture(1, URL1, "alice", "pw-1", false), { action: "same" });
+    assert.equal(s.stash.size, 0);
+    s.setDecision({ action: "update", vault_id: V, item_id: I, sensitive: false });
+    assert.deepEqual(await s.stash.capture(1, URL1, "alice", "pw-1", false), { action: "update" });
+  });
+
+  it("a generated password is still offered there, also after the site's own submit", async () => {
+    const s = setup({ decision: { action: "never" } });
+    assert.deepEqual(await s.stash.capture(1, URL1, "", "gen-1", true), { action: "new" });
+    assert.deepEqual(await s.stash.capture(1, URL1, "alice", "gen-1", false), { action: "new" });
+    assert.equal((await s.stash.peek(1))?.username, "alice");
+    assert.deepEqual(await s.stash.capture(1, URL1, "alice", "another", false), { action: "same" });
+  });
+
+  it("never() lists the captured page and drops the login", async () => {
+    const s = setup();
+    await assert.rejects(s.stash.never(1), { message: "no_pending_save" });
+    await s.stash.capture(1, URL1, "alice", "pw-1", false);
+    assert.deepEqual(await s.stash.never(1), { deviceState: "BAUG" });
+    assert.deepEqual(s.calls.at(-1), ["setNeverSave", { url: URL1, on: true }]);
+    assert.equal(await s.stash.peek(1), null);
+  });
+
+  it("as_new saves a second login next to a sensitive one without an MP; never writes over it", async () => {
+    const s = setup({ decision: { action: "update", vault_id: V, item_id: I, sensitive: true } });
+    await s.stash.capture(1, URL1, "alice", "pw-2", false);
+    const r = await s.stash.commit(1, "as_new");
+    assert.equal(r.done, "saved");
+    assert.deepEqual(s.calls.filter(([m]) => m !== "findForSave" && m !== "match").map(([m]) => m), ["saveLogin"]);
+  });
+
+  it("as_new writes nothing when the login is already saved as typed", async () => {
+    const s = setup({ decision: { action: "update", vault_id: V, item_id: I, sensitive: false } });
+    await s.stash.capture(1, URL1, "alice", "pw-2", false);
+    s.setDecision({ action: "same" });
+    assert.deepEqual(await s.stash.commit(1, "as_new"), { done: "same" });
+    assert.equal(s.calls.some(([m]) => m === "saveLogin"), false);
   });
 });

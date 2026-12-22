@@ -10,7 +10,8 @@
 // - renders with textContent only (Trusted Types 'none');
 // - ignores clicks unless the frame has been fully visible for ≥ 500 ms (IntersectionObserver v2
 //   `trackVisibility`, visibility.ts) and the click is trusted; nothing fills before such a click;
-// - never asks for the master password: when locked it says to unlock from the toolbar button;
+// - never asks for the master password: when locked its Unlock asks for the desktop app's prompt or the toolbar
+//   popup (D115, form-fill.md §13.4);
 // - Phase 6 (rotation-agent §2.6 step 8): an item whose password change is unconfirmed comes as two
 //   rows, "Current" and "New (unconfirmed)"; the second asks the worker for `which: "candidate"`.
 
@@ -106,6 +107,30 @@ function avatar(title: string): HTMLElement {
 function message(host: string, text: string, testid: string): void {
   replace(root, header(host), el("p", { class: "inl-msg c-muted", text, attrs: { "data-testid": testid } }));
 }
+
+/** D115 (form-fill.md §13.4): locked, with an Unlock that opens the prompt elsewhere, never a field here. */
+function lockedView(host: string): void {
+  const text = el("p", { class: "inl-msg c-muted", text: "Locked.", attrs: { role: "status", "data-testid": "inline-locked" } });
+  const b = el("button", { class: "c-btn sm pri inl-unlock", text: "Unlock", attrs: { type: "button", "data-testid": "inline-unlock" } });
+  b.addEventListener("click", (e) => {
+    if (!e.isTrusted || !port || b.disabled) return;
+    if (!gate.interactive(Date.now())) {
+      text.textContent = "Not ready. Try again in a moment.";
+      return;
+    }
+    b.disabled = true;
+    port.post({ type: "inline.unlock" });
+  });
+  unlockNote = (where) => {
+    b.disabled = false;
+    text.textContent = where === "desktop" ? "Unlock in the desktop app's prompt." : where === "popup" ? "Unlock in the toolbar popup." : "Unlock from the toolbar button.";
+    if (where === "none") b.remove();
+  };
+  replace(root, header(host), text, el("div", { class: "inl-actions" }, b));
+}
+
+/** Set while the locked view shows: what the worker's answer to its Unlock says. */
+let unlockNote: ((where: string) => void) | null = null;
 
 const SVG = "http://www.w3.org/2000/svg";
 const RING_R = 8;
@@ -284,7 +309,12 @@ function render(msg: unknown): void {
     }
     return;
   }
+  if (msg["type"] === "inline.unlock") {
+    unlockNote?.(isStr(msg["where"], 16) ? msg["where"] : "none");
+    return;
+  }
   if (msg["type"] === "inline.context" || msg["type"] === "inline.error") {
+    unlockNote = null;
     if (ringTimer !== null) clearInterval(ringTimer);
     ringTimer = null;
   }
@@ -320,7 +350,7 @@ function render(msg: unknown): void {
   const cc: CardContext | null = msg["card"] === undefined ? null : parseCardContext(msg["card"]);
   if (msg["state"] !== "unlocked") {
     // DC-7: no master-password field in page-embedded UI.
-    message(host, "Locked. Unlock from the toolbar button.", "inline-locked");
+    lockedView(host);
     return;
   }
   // F2 pick mode: straight to the teach view for the popup's login.

@@ -141,6 +141,26 @@ pub(crate) fn score(a: &FieldAnchor, b: &FieldAnchor) -> (i32, bool) {
     (s, strong)
 }
 
+/// The one candidate an anchor names, with its score (§10.2): at least [`APPLY_AT`], a strong anchor
+/// agreeing, ahead of the next one by [`MARGIN`].
+pub(crate) fn best_field(cands: &[Candidate], a: &FieldAnchor) -> Option<(i32, usize)> {
+    if !a.is_valid() {
+        return None;
+    }
+    let mut scored: Vec<(i32, bool, usize)> = cands
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let (s, strong) = score(a, &f.anchor);
+            (s, strong, i)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.cmp(&b.2)));
+    let &(top, strong, i) = scored.first()?;
+    let next = scored.get(1).map_or(i32::MIN, |x| x.0);
+    (top >= APPLY_AT && strong && top.saturating_sub(next) >= MARGIN).then_some((top, i))
+}
+
 /// Places one item's corrections on the page: per candidate, the kind placed there.
 fn place(cands: &[Candidate], set: &[Correction]) -> Vec<Option<CorrectionKind>> {
     let mut best: Vec<(i32, usize, usize, CorrectionKind)> = Vec::new();
@@ -148,23 +168,7 @@ fn place(cands: &[Candidate], set: &[Correction]) -> Vec<Option<CorrectionKind>>
         let Some(kind) = CorrectionKind::parse(&c.kind) else {
             continue;
         };
-        if !c.field.is_valid() {
-            continue;
-        }
-        let mut scored: Vec<(i32, bool, usize)> = cands
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                let (s, strong) = score(&c.field, &f.anchor);
-                (s, strong, i)
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.cmp(&b.2)));
-        let Some(&(top, strong, i)) = scored.first() else {
-            continue;
-        };
-        let next = scored.get(1).map_or(i32::MIN, |x| x.0);
-        if top >= APPLY_AT && strong && top.saturating_sub(next) >= MARGIN {
+        if let Some((top, i)) = best_field(cands, &c.field) {
             best.push((top, ci, i, kind));
         }
     }

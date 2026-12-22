@@ -1004,7 +1004,7 @@ fn new_menu<'a>(sel: usize) -> Element<'a, Msg> {
             icon: *icon,
             label: match k {
                 Some(k) => list::type_label(k),
-                None => "Import from a browser…",
+                None => "Import from another app…",
             },
             // Import has no letter (I is Identity); it shows its own chord.
             key: Some(if letter.is_empty() {
@@ -1190,8 +1190,9 @@ fn empty_pane(s: &State) -> Element<'_, Msg> {
     match empty_pane_kind(s) {
         EmptyPane::EmptyVault => pane_empty(
             "Your vault is empty",
-            "Add logins one by one, or bring them all in from a Microsoft Edge or Apple \
-             Passwords export. Imported passwords are queued for rotation.",
+            "Add logins one by one, or bring them all in from a CSV export of Microsoft \
+             Edge, Apple Passwords, Bitwarden, 1Password, KeePass or Firefox. Imported passwords \
+             are queued for rotation.",
             vec![
                 ui::button(
                     "New login",
@@ -1202,7 +1203,7 @@ fn empty_pane(s: &State) -> Element<'_, Msg> {
                 )
                 .into(),
                 ui::button(
-                    "Import from a browser",
+                    "Import from another app",
                     UiKind::Secondary,
                     ButtonSize::Regular,
                     None,

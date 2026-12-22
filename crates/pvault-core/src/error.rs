@@ -11,6 +11,7 @@ use crate::encoding::EncodingError;
 use crate::envelope::EnvelopeError;
 use crate::formfill::card::CardSaveError;
 use crate::formfill::identity::IdentitySaveError;
+use crate::formfill::recipe::RecipeError;
 use crate::formfill::teach::CorrectionError;
 use crate::generator::{GeneratorError, PolicyError};
 use crate::health::HibpError;
@@ -148,6 +149,9 @@ pub enum Error {
     /// [`crate::formfill::card`]: a card save or update.
     #[error(transparent)]
     CardSave(#[from] CardSaveError),
+    /// [`crate::formfill::recipe`]: a form recipe read or save.
+    #[error(transparent)]
+    Recipe(#[from] RecipeError),
     /// Pastes (crypto.md §23).
     #[error(transparent)]
     Paste(#[from] PasteError),
@@ -194,6 +198,7 @@ impl Error {
             Self::Correction(e) => e.code(),
             Self::IdentitySave(e) => e.code(),
             Self::CardSave(e) => e.code(),
+            Self::Recipe(e) => e.code(),
             Self::Paste(e) => e.code(),
         }
     }
@@ -235,7 +240,7 @@ impl Error {
             Self::Rotation(_) => "rotation",
             Self::Icon(_) => "icon",
             Self::Correction(_) => "formfill",
-            Self::IdentitySave(_) | Self::CardSave(_) => "formfill",
+            Self::IdentitySave(_) | Self::CardSave(_) | Self::Recipe(_) => "formfill",
             Self::Paste(_) => "paste",
         }
     }

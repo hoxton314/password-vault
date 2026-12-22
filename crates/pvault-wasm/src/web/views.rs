@@ -17,7 +17,9 @@
 use pvault_core::client::OtpListEntry;
 use pvault_core::encoding::{ItemId, VaultId, encode_b64url};
 use pvault_core::matcher::normalise;
-use pvault_core::model::{CustomFieldId, Details, DetailsBody, OtpKind, Overview, OverviewBody};
+use pvault_core::model::{
+    CustomFieldId, Details, DetailsBody, OtpKind, Overview, OverviewBody, RecipeValue,
+};
 use pvault_core::passkey::PasskeyInfo;
 use pvault_core::secret::{SecretBytes, SecretString};
 use serde::Serialize;
@@ -32,6 +34,7 @@ pub(crate) mod kinds {
     pub const IDENTITY: &str = "identity";
     pub const SSH_KEY: &str = "ssh_key";
     pub const KEYRING_SECRET: &str = "keyring_secret";
+    pub const FORM_RECIPE: &str = "form_recipe";
     pub const UNKNOWN: &str = "unknown";
     pub const USERNAME: &str = "username";
     pub const PASSWORD: &str = "password";
@@ -73,6 +76,9 @@ pub(crate) mod kinds {
     pub const KEYRING_SECRET_VALUE: &str = "secret";
     pub const KEYRING_ATTRIBUTE: &str = "attribute";
     pub const KEYRING_CONTENT_TYPE: &str = "content_type";
+    pub const RECIPE_SITE: &str = "site";
+    pub const RECIPE_TEXT: &str = "recipe_text";
+    pub const RECIPE_LINK: &str = "recipe_link";
 }
 
 /// The kind name of an item the viewer lists; `None` for folders, the vault settings and the rotation
@@ -85,6 +91,7 @@ pub(crate) fn kind_name(body: &OverviewBody) -> Option<&'static str> {
         OverviewBody::Identity(_) => Some(kinds::IDENTITY),
         OverviewBody::SshKey(_) => Some(kinds::SSH_KEY),
         OverviewBody::KeyringSecret(_) => Some(kinds::KEYRING_SECRET),
+        OverviewBody::FormRecipe(_) => Some(kinds::FORM_RECIPE),
         OverviewBody::Unknown(_) => Some(kinds::UNKNOWN),
         OverviewBody::Folder(_) | OverviewBody::VaultSettings(_) | OverviewBody::RotationLog(_) => {
             None
@@ -102,6 +109,7 @@ fn subtitle(ov: &Overview) -> Option<String> {
         OverviewBody::Card(c) if !c.brand.is_empty() => Some(c.brand.clone()),
         OverviewBody::Identity(i) => i.display_name.clone().or_else(|| i.email.clone()),
         OverviewBody::SshKey(s) => Some(s.fingerprint.clone()),
+        OverviewBody::FormRecipe(r) => r.site.clone(),
         _ => None,
     }
 }
@@ -425,6 +433,27 @@ pub(crate) fn field_views(ov: &Overview, det: &Details) -> Vec<FieldOut> {
                 "text",
             ));
         }
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            out.push(shown(
+                kinds::RECIPE_SITE,
+                "Fills on",
+                ro.site.clone().unwrap_or_else(|| "Any site".into()),
+            ));
+            for f in rd.valid() {
+                let id = format!("row:{}", f.id.to_b64url());
+                out.push(match &f.value {
+                    RecipeValue::Text(_) => concealed(&id, f.title(), kinds::RECIPE_TEXT),
+                    RecipeValue::Link(l) => FieldOut {
+                        id,
+                        label: f.title().to_owned(),
+                        kind: kinds::RECIPE_LINK.into(),
+                        concealed: false,
+                        copyable: false,
+                        value: Some(l.describe()),
+                    },
+                });
+            }
+        }
         _ => {}
     }
     if det.common.notes.is_some() {
@@ -604,6 +633,18 @@ pub(crate) fn reveal_field(
             kinds::SSH_COMMENT => pl(&so.comment),
             _ => Err(NONE),
         },
+        (OverviewBody::FormRecipe(ro), DetailsBody::FormRecipe(rd)) => {
+            if field == kinds::RECIPE_SITE {
+                return pl(&ro.site);
+            }
+            rd.valid()
+                .find(|f| field.strip_prefix("row:") == Some(f.id.to_b64url().as_str()))
+                .map(|f| match &f.value {
+                    RecipeValue::Text(t) => t.clone_secret(),
+                    RecipeValue::Link(l) => text(&l.describe()),
+                })
+                .ok_or(NONE)
+        }
         (OverviewBody::KeyringSecret(ko), DetailsBody::KeyringSecret(kd)) => match field {
             kinds::KEYRING_SECRET_VALUE => utf8(&kd.secret),
             kinds::KEYRING_CONTENT_TYPE => Ok(text(&kd.content_type)),

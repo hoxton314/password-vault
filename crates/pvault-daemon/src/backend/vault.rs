@@ -1305,7 +1305,6 @@ impl<T: Transport> Vault<T> {
 }
 
 /// What a paired `set_item_icon` did ([`Vault::set_item_icon_from_page`]).
-#[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IconSet {
     /// The icon was written.
@@ -1316,7 +1315,6 @@ pub(crate) enum IconSet {
     Same,
 }
 
-#[cfg(unix)]
 impl IconSet {
     /// The reason code logged for a write that didn't happen (never a host or URL).
     pub(crate) fn skip_code(&self) -> Option<&'static str> {
@@ -1328,7 +1326,7 @@ impl IconSet {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod icon_set_tests {
     use super::IconSet;
 
@@ -1344,7 +1342,6 @@ mod icon_set_tests {
 /// Why a page's icon wasn't set ([`Vault::set_item_icon_from_page`]): a stable code (an
 /// `icon_*` code of the core, `unknown_item`, `locked`, `read_only_item`), or a request-layer error
 /// (network, server, conflict). Never a host or URL.
-#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) enum IconFail {
     /// A refusal code.
@@ -1521,12 +1518,30 @@ impl<T: Transport> Vault<T> {
         Ok(())
     }
 
+    /// The paired extension's `set_never_save` (D115, form-fill §13.2): `url`'s host on the account's
+    /// list or off it, committed through the core. `true` when it changed.
+    pub(crate) async fn set_never_save(&self, url: &str, on: bool) -> Result<bool, IconFail> {
+        let mut c = self.client.lock().await;
+        if self.is_dead() {
+            return Err(IconFail::Code("locked"));
+        }
+        match c.set_never_save(url, on).await {
+            Ok(None) => Ok(false),
+            Ok(Some(_)) => {
+                self.save(&c).map_err(IconFail::Ipc)?;
+                self.changed(&c);
+                Ok(true)
+            }
+            Err(ClientError::NeverSave(code)) => Err(IconFail::Code(code)),
+            Err(e) => Err(IconFail::Ipc(self.note_error(&c, &e).await)),
+        }
+    }
+
     /// The paired extension's `set_item_icon` (D65): `vault_id` / `item` as the extension names
     /// them, `page_url` the tab's top-level page, `png` the untrusted favicon bytes. The core
     /// checks the host rule, the item and the PNG ([`pvault_core::client::Client::
     /// set_item_icon_prepare`]); `limiter` (the connection's) is checked before anything is
-    /// decoded and counts only a write that will go out. [`IconSet::Fresh`] / [`IconSet::Same`]: nothing to write. Never prompts. Linux only (the paired extension).
-    #[cfg(unix)]
+    /// decoded and counts only a write that will go out. [`IconSet::Fresh`] / [`IconSet::Same`]: nothing to write. Never prompts.
     pub(crate) async fn set_item_icon_from_page(
         &self,
         vault_id: &VaultId,
@@ -1583,7 +1598,6 @@ impl<T: Transport> Vault<T> {
     /// `url`, a login this reader may edit, not trashed or archived, a writable vault, a valid anchor
     /// and a fitting kind, ≤ 32), then the connection's `limiter` (counted only for a write that goes
     /// out). Never prompts, D24 items included. Refusals are codes ([`IconFail::Code`]).
-    #[cfg(unix)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn add_field_correction_from_page(
         &self,

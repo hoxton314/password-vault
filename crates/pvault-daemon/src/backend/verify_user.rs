@@ -14,6 +14,10 @@
 //! - **Nothing else changes**: the session stays unlocked, the owner connection stays as it is, the
 //!   record is not resealed.
 //!
+//! - **A fingerprint** (D114, `docs/spec/fingerprint.md` §3), for passkeys only
+//!   ([`VerifyFor::Passkey`]) and only where §1 allows it: a match beside the PIN (or master
+//!   password) field verifies. It doesn't read, count on or reset the PIN record.
+//!
 //! Platform-neutral: it uses only the backend's seams. Callers wire it per platform (passkeys:
 //! Linux only for now, D66).
 
@@ -23,6 +27,7 @@ use pvault_core::device::StoredLocalUnlock;
 use pvault_native::ipc::{ErrorCode, IpcError, PromptAnswer, PromptKind, PromptUnlockMethod};
 
 use super::errors::bad;
+use super::fingerprint::Finger;
 use super::vault::Vault;
 use super::{DaemonBackend, DaemonTransport, MAX_WRONG_PINS, wall_clock_ms};
 use crate::daemon::{Backend as _, Prompter};
@@ -34,6 +39,60 @@ const MP_TRIES: u32 = 3;
 /// Prompts per verification at most (PIN tries, then master-password tries, and a few answers
 /// that named a credential not accepted any more).
 const MAX_ROUNDS: u32 = MAX_WRONG_PINS + MP_TRIES + 2;
+
+/// How one verify prompt ended.
+#[derive(Debug)]
+pub(super) enum Verify {
+    Answer(PromptAnswer),
+    /// The fingerprint matched while the prompt was open.
+    Matched,
+}
+
+/// Shows `kind` and waits up to `timeout` for an answer or a fingerprint, whichever comes first.
+/// The reader starts once a trusted UI confirmed that the prompt is on screen (not queued behind
+/// another one), and is released before this returns.
+pub(super) async fn ask(
+    prompts: &Prompter,
+    finger: &mut Finger<'_>,
+    kind: PromptKind,
+    timeout: Duration,
+) -> Result<Verify, IpcError> {
+    let (handle, mut answered, mut acks) = prompts.notice_shown(kind, timeout)?;
+    let mut on_screen = false;
+    let deadline = tokio::time::sleep(timeout);
+    tokio::pin!(deadline);
+    let r = loop {
+        tokio::select! {
+            biased;
+            a = &mut answered => break match a {
+                Ok(a) => Ok(Verify::Answer(a)),
+                Err(_) => Err(IpcError::new(ErrorCode::Cancelled, "prompt closed")),
+            },
+            _ = finger.matched(prompts, handle.id()) => break Ok(Verify::Matched),
+            () = &mut deadline => break Err(IpcError::new(
+                ErrorCode::Timeout,
+                "nobody answered the prompt",
+            )),
+            // This prompt's content never changes, so any confirmation is about it.
+            Some(_) = acks.recv(), if !on_screen => {
+                on_screen = true;
+                finger.start();
+            }
+        }
+    };
+    finger.stop();
+    drop(handle);
+    r
+}
+
+/// What a verification is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VerifyFor {
+    /// UV of a passkey: a fingerprint counts too where the policy allows it (D114).
+    Passkey,
+    /// A card or ID number (form-fill §11.3, §12.5): the PIN or the master password.
+    Value,
+}
 
 impl<T: DaemonTransport> DaemonBackend<T> {
     /// Wrong PINs left on the record a PIN check would use now, or `None` when the PIN isn't
@@ -58,8 +117,13 @@ impl<T: DaemonTransport> DaemonBackend<T> {
         &self,
         vault: &Vault<T>,
         prompts: &Prompter,
+        what: VerifyFor,
         purpose: &str,
     ) -> Result<(), IpcError> {
+        let mut finger = match what {
+            VerifyFor::Passkey => self.finger(vault),
+            VerifyFor::Value => Finger::none(),
+        };
         let mut mp_wrong = 0u32;
         let mut error: Option<String> = None;
         for _ in 0..MAX_ROUNDS {
@@ -76,9 +140,10 @@ impl<T: DaemonTransport> DaemonBackend<T> {
                 attempts_left: pin_left,
                 error: error.take(),
             };
-            let (used, secret) = match prompts.ask(kind, PROMPT_TIMEOUT).await? {
-                PromptAnswer::Unlock { method, secret, .. } => (method, secret),
-                PromptAnswer::Secret(secret) => (method, secret),
+            let (used, secret) = match ask(prompts, &mut finger, kind, PROMPT_TIMEOUT).await? {
+                Verify::Matched => return vault.ensure_live(),
+                Verify::Answer(PromptAnswer::Unlock { method, secret, .. }) => (method, secret),
+                Verify::Answer(PromptAnswer::Secret(secret)) => (method, secret),
                 _ => return Err(IpcError::new(ErrorCode::Cancelled, "cancelled")),
             };
             let secret = secret

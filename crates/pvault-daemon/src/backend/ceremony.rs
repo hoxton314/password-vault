@@ -12,12 +12,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::task::AbortHandle;
+
 use pvault_core::client::{Ceremony, DeviceSigner, Transport, key_fingerprint_text};
 use pvault_core::device::StepUpPurpose;
 use pvault_core::secret::SecretString;
 use pvault_native::ipc::{ErrorCode, IpcError, PromptAnswer, PromptKind};
 
 use super::errors::ce;
+use super::fingerprint::Finger;
 use super::seams::{KeyError, SecurityKeys, TouchApproval, TouchOutcome};
 use crate::daemon::{LivePrompt, Prompter};
 
@@ -132,18 +135,29 @@ fn key_error(e: KeyError) -> IpcError {
 }
 
 /// Calls [`SecurityKeys::cancel`] when dropped while armed: the daemon stopped waiting for a
-/// blocking key call that is still running (timeout, cancel, or the request's future dropped).
-struct CancelOnDrop<'a>(&'a Arc<dyn SecurityKeys>, bool);
+/// blocking key call that is still running (timeout, cancel, a fingerprint match, or the request's
+/// future dropped). Not cancelled, the call would keep the key blinking and take the touch meant
+/// for the next request. The keys are this call's own ([`for_one`]).
+struct CancelOnDrop(Arc<dyn SecurityKeys>, bool, Option<AbortHandle>);
 
-impl CancelOnDrop<'_> {
+/// `keys` for one blocking call ([`SecurityKeys::for_one`]).
+fn for_one(keys: &Arc<dyn SecurityKeys>) -> Arc<dyn SecurityKeys> {
+    keys.for_one().unwrap_or_else(|| keys.clone())
+}
+
+impl CancelOnDrop {
     fn finished(&mut self) {
         self.1 = false;
     }
 }
 
-impl Drop for CancelOnDrop<'_> {
+impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         if self.1 {
+            // A call still queued for a blocking thread never starts; a running one is cancelled.
+            if let Some(queued) = &self.2 {
+                queued.abort();
+            }
             self.0.cancel();
         }
     }
@@ -179,15 +193,16 @@ async fn run(
         },
         TOUCH_TIMEOUT,
     )?;
-    let k = keys.clone();
+    let mine = for_one(keys);
+    let k = mine.clone();
     let opts = options.clone();
     let task = tokio::task::spawn_blocking(move || match op {
         Op::Register => k.register(&opts, origin(), &pin),
         Op::Assert => k.assert(&opts, origin(), &pin),
     });
-    // A UI answering the touch prompt means "stop"; the CTAP call itself then runs into its own
-    // timeout on the blocking thread (Windows: `cancel` closes the system dialog).
-    let mut abandon = CancelOnDrop(keys, true);
+    // A UI answering the touch prompt means "stop": the key is told to (Windows: the system dialog
+    // closes).
+    let mut abandon = CancelOnDrop(mine, true, Some(task.abort_handle()));
     let r = tokio::select! {
         r = task => {
             abandon.finished();
@@ -345,6 +360,24 @@ fn look_for_key(keys: &Arc<dyn SecurityKeys>) -> KeyLook {
     })
 }
 
+/// What ended an approval prompt's wait.
+enum Won {
+    /// The key call returned (an outcome or an error), then.
+    Key((Result<TouchOutcome, KeyError>, std::time::Instant)),
+    /// The fingerprint matched, then.
+    Finger(std::time::Instant),
+}
+
+/// What approved a prompt of [`approve_with_touch`].
+#[derive(Debug)]
+pub(crate) enum Approved {
+    /// A security key, and the challenge it answered. Not approved before the check
+    /// ([`Vault::finish_approval`](super::Vault::finish_approval)).
+    Touch(TouchOutcome, [u8; 32]),
+    /// A fingerprint match (D114): nothing left to check.
+    Fingerprint,
+}
+
 /// The D46 approval (ssh-agent signatures, Secret Service access; TM-R40). Shows `request` (an
 /// [`ApproveSshUse`](PromptKind::ApproveSshUse) or
 /// [`ApproveSecretAccess`](PromptKind::ApproveSecretAccess) prompt, in the prompt overlay or,
@@ -355,7 +388,14 @@ fn look_for_key(keys: &Arc<dyn SecurityKeys>) -> KeyLook {
 /// `approval_ids` = this device's local approval keys (crypto.md §8.4): a touch on one of them
 /// approves without the PIN; after a PIN approval the seam makes one (one more touch).
 ///
-/// Returns what answered and the challenge. **Not yet approved**: an
+/// `finger` (D114, `docs/spec/fingerprint.md` §2): where a fingerprint counts, a match approves
+/// too, whichever comes first; the other is cancelled. It is started for each approval prompt
+/// once a trusted UI confirmed that the prompt is **on screen** (a prompt queued behind another one
+/// must not take the finger given to that one), also while the prompt waits for a key to be plugged
+/// in, and it is off while the security key's PIN is asked (that prompt doesn't show what would be
+/// approved).
+///
+/// Returns what approved ([`Approved`]). A touch is **not yet approved**: an
 /// [`TouchOutcome::ApprovalKey`] answer must still pass the signature check
 /// ([`Vault::finish_approval`](super::Vault::finish_approval)).
 ///
@@ -365,18 +405,19 @@ fn look_for_key(keys: &Arc<dyn SecurityKeys>) -> KeyLook {
 /// ([`Prompter::update`], same prompt id); what a UI then confirms showing
 /// ([`Request::PromptShown`](pvault_native::ipc::Request::PromptShown)) and what a new prompt
 /// (after the PIN) shows is reported back through `live.shown`. The touch itself doesn't know
-/// what was on screen: the caller decides what it covers. When the touch approves, `live.touched`
+/// what was on screen: the caller decides what it covers. When the touch (or the match) approves, `live.touched`
 /// gets the instant the approving assertion completed (for a PIN approval: before the second touch
 /// that makes an approval key); confirmations handled after the touch carry later times, so the
 /// caller can leave them out.
 pub(crate) async fn approve_with_touch(
     keys: &Arc<dyn SecurityKeys>,
     prompts: &Prompter,
+    finger: &mut Finger<'_>,
     request: PromptKind,
     mut live: Option<LivePrompt>,
     credential_ids: Vec<Vec<u8>>,
     approval_ids: Vec<Vec<u8>>,
-) -> Result<(TouchOutcome, [u8; 32]), IpcError> {
+) -> Result<Approved, IpcError> {
     use pvault_core::rng::SecureRng;
     if credential_ids.is_empty() {
         return Err(IpcError::new(
@@ -412,22 +453,31 @@ pub(crate) async fn approve_with_touch(
                 remember_sent(&mut sent, rev, kind.clone());
                 kind
             }
-            None => request.clone(),
+            None => {
+                remember_sent(&mut sent, 0, request.clone());
+                request.clone()
+            }
         };
         first = false;
         let (handle, mut answered, mut acks) = prompts.notice_shown(kind, APPROVAL_TIMEOUT)?;
         let spawn = || {
-            let k = keys.clone();
+            let mine = for_one(keys);
+            let k = mine.clone();
             let t = touch.clone();
             let p = pin
                 .as_ref()
                 .map(|p| SecretString::from_str_copy(p.expose_secret()));
-            tokio::task::spawn_blocking(move || {
+            let task = tokio::task::spawn_blocking(move || {
                 let r = k.approve_with_touch(&t, p.as_ref());
                 (r, std::time::Instant::now())
-            })
+            });
+            let abandon = CancelOnDrop(mine, true, Some(task.abort_handle()));
+            (task, abandon)
         };
-        let mut task = Some(spawn());
+        let (task_now, mut abandon) = spawn();
+        let mut task = Some(task_now);
+        // The reader starts at the first confirmation that this prompt is on screen.
+        let mut on_screen = false;
         // No key plugged in (owner report 2026-11-24): the prompt says "insert your security key"
         // and the key is looked for again every `KEY_POLL` until the round's time runs out; then
         // the round ends like one nobody touched in (the Secret Service asks again, TM-R21 row
@@ -435,7 +485,6 @@ pub(crate) async fn approve_with_touch(
         let mut retry: Option<KeyLook> = None;
         let deadline = tokio::time::sleep(APPROVAL_TIMEOUT);
         tokio::pin!(deadline);
-        let mut abandon = CancelOnDrop(keys, true);
         let mut ui_answered = false;
         let r = loop {
             // Biased: a finished touch wins over a confirmation or a change that is ready at the
@@ -450,24 +499,34 @@ pub(crate) async fn approve_with_touch(
                             prompts.set_key_missing(handle.id(), true);
                             retry = Some(look_for_key(keys));
                         }
-                        r => break r.map_err(|_| IpcError::new(ErrorCode::Internal, "security key task failed")),
+                        r => break r
+                            .map(Won::Key)
+                            .map_err(|_| IpcError::new(ErrorCode::Internal, "security key task failed")),
                     }
                 }
                 present = async { retry.as_mut().expect("guarded").await }, if retry.is_some() => {
                     retry = None;
                     if present {
                         prompts.set_key_missing(handle.id(), false);
-                        abandon.1 = true;
-                        task = Some(spawn());
+                        let (again, its) = spawn();
+                        // The one before finished (no key), so this cancels nothing.
+                        abandon = its;
+                        task = Some(again);
                     } else {
                         retry = Some(look_for_key(keys));
                     }
                 }
                 a = &mut answered, if !ui_answered => match a {
-                    // A click doesn't approve (TM-R40): keep waiting for the touch.
-                    Ok(PromptAnswer::Approve) => ui_answered = true,
+                    // A click doesn't approve (TM-R40): keep waiting for the touch. The answer closed
+                    // the prompt, so no fingerprint counts any more (D114).
+                    Ok(PromptAnswer::Approve) => {
+                        ui_answered = true;
+                        finger.stop();
+                    }
                     _ => break Err(cancelled()),
                 },
+                // After the answer: a Deny that is ready at the same time wins.
+                at = finger.matched(prompts, handle.id()) => break Ok(Won::Finger(at)),
                 () = &mut deadline => break Err(IpcError::new(ErrorCode::Timeout, "no touch")),
                 Ok(()) = changed(&mut live) => {
                     if let Some(l) = &live {
@@ -477,23 +536,37 @@ pub(crate) async fn approve_with_touch(
                     }
                 }
                 Some(k) = acks.recv() => {
-                    if let Some(l) = &live
-                        && let Some(rev) = revision_shown(&sent, &k)
-                    {
-                        (l.shown)(rev);
+                    if let Some(rev) = revision_shown(&sent, &k) {
+                        if let Some(l) = &live {
+                            (l.shown)(rev);
+                        }
+                        if !on_screen && !ui_answered {
+                            on_screen = true;
+                            finger.start();
+                        }
                     }
                 }
             }
         };
+        // The one that lost: the key stops waiting, the reader is released.
         drop(abandon);
+        finger.stop();
         drop(handle);
-        let (r, returned) = r?;
+        let (r, returned) = match r? {
+            Won::Key(r) => r,
+            Won::Finger(at) => {
+                if let Some(l) = &live {
+                    (l.touched)(tokio::time::Instant::from_std(at));
+                }
+                return Ok(Approved::Fingerprint);
+            }
+        };
         match r {
             Ok(outcome) => {
                 if let Some(l) = &live {
                     (l.touched)(approved_at(&outcome, returned));
                 }
-                return Ok((outcome, challenge));
+                return Ok(Approved::Touch(outcome, challenge));
             }
             Err(KeyError::PinRequired) if pin.is_none() => {
                 pin = Some(if keys.platform_collects_pin() {
@@ -554,9 +627,9 @@ mod cancel_tests {
     fn abandoned_calls_are_cancelled() {
         let c = Arc::new(Counting::default());
         let keys: Arc<dyn SecurityKeys> = c.clone();
-        drop(CancelOnDrop(&keys, true));
+        drop(CancelOnDrop(keys.clone(), true, None));
         assert_eq!(c.0.load(Ordering::SeqCst), 1);
-        let mut g = CancelOnDrop(&keys, true);
+        let mut g = CancelOnDrop(keys, true, None);
         g.finished();
         drop(g);
         assert_eq!(c.0.load(Ordering::SeqCst), 1);

@@ -17,6 +17,7 @@ mod idclass;
 pub mod identity;
 mod model;
 mod prior;
+pub mod recipe;
 mod record;
 pub mod teach;
 mod text;

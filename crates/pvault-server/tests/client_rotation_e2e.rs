@@ -348,16 +348,11 @@ async fn two_devices_race_the_hibp_decoy_key() {
     assert!(l.ensure_hibp_decoy_key(v).await.unwrap().is_some());
     let rep = p.ensure_hibp_decoy_key(v).await.unwrap().unwrap();
     use pvault_core::client::CommitNote;
-    // The phone's commit went through the merge. The key itself never conflicts; a conflict copy can
-    // still come from `overview.updated_by` (each device writes its own id), and it then carries
-    // the winning key (checked below).
+    // The phone's commit went through the merge, without a conflict copy.
     assert!(
-        rep.notes.iter().any(|n| match n {
-            CommitNote::Merged { .. } => true,
-            CommitNote::ConflictCopy { fields, .. } =>
-                !fields.iter().any(|f| f.contains("hibp_decoy_key")),
-            _ => false,
-        }),
+        rep.notes
+            .iter()
+            .any(|n| matches!(n, CommitNote::Merged { .. })),
         "{:?}",
         rep.notes
     );
@@ -423,6 +418,61 @@ async fn theme_syncs_between_devices() {
     p.sync().await.unwrap();
     assert_eq!(l.theme().unwrap(), p.theme().unwrap());
     assert_eq!(l.theme().unwrap(), Theme::Graphite);
+}
+
+/// D115 (data-model §22.1): the "Never here" list syncs, changes from the same base both stay, and
+/// no conflict copy of the settings item appears.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn never_save_syncs_between_devices() {
+    let (mut l, mut p, v) = two_devices().await;
+    assert!(l.never_save_hosts().unwrap().is_empty());
+    assert!(!l.is_never_save("https://a.test/"));
+    p.sync().await.unwrap();
+    assert!(
+        l.set_never_save("https://A.test/login?x=1", true)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        l.set_never_save("https://a.test/", true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // The phone doesn't know about it yet.
+    assert!(
+        p.set_never_save("https://b.test/", true)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    l.sync().await.unwrap();
+    p.sync().await.unwrap();
+    for c in [&l, &p] {
+        assert_eq!(c.never_save_hosts().unwrap(), ["a.test", "b.test"]);
+        assert!(c.is_never_save("http://a.test:8080/x"));
+        assert!(!c.is_never_save("https://sub.a.test/"));
+        assert!(!c.is_never_save("chrome://settings"));
+    }
+    let settings = pvault_core::model::ItemType::VaultSettings;
+    let n = l
+        .overviews(&v)
+        .unwrap()
+        .iter()
+        .filter(|(_, o)| o.item_type() == settings)
+        .count();
+    assert_eq!(n, 1, "no conflict copy");
+    assert!(
+        p.set_never_save("https://a.test/", false)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    l.sync().await.unwrap();
+    assert_eq!(l.never_save_hosts().unwrap(), ["b.test"]);
+    let e = l.set_never_save("about:blank", true).await.unwrap_err();
+    assert_eq!(e.code(), "bad_url");
 }
 
 /// Edits the canonical `vault_settings` item of `v` and commits it.

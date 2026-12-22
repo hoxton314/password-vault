@@ -1663,7 +1663,7 @@ policy; these are the rules any implementation of it needs:
 2. **List identities.** Lists merge per element, by this key: `custom_fields` by `id`; `attachments` by
    `attachment_id`; `passkeys` and `passkey_secrets` by `credential_id`; `history` by `(password,
    retired_at)`; `rotation_secret.attempts` by `attempt_id`; `tags` by their case-folded form
-   (data-model §4.3); `allowed_frame_origins` by `(origin, top)`. `urls` has no element identity and
+   (data-model §4.3); `vault_settings.never_save` by host (data-model §22.1); `allowed_frame_origins` by `(origin, top)`. `urls` has no element identity and
    merges as one field. An element changed differently on both sides follows the "same field" row.
    A login's `icon` is a map but merges as **one** field (never per key) and follows its own row above,
    not the "same field" row: it never makes a conflict copy (`pvault_core::client::merge`).
@@ -1672,7 +1672,8 @@ policy; these are the rules any implementation of it needs:
    `attachment_count`) are not merged: they are recomputed from the merged details.
 4. **Never pick a winner by `updated_at`.** It is the writer's clock, shown to the user only. The winner
    is decided by the rules above (remote = what the server accepted first). The merged item's
-   `updated_at` is the newer of the two.
+   `updated_at` is the newer of the two, and `updated_by` (informational) goes with it: two devices always
+   differ there, so it never counts as a conflict.
 5. **Re-run the invariants** on the result before signing: the login mirrors and candidate rule
    (data-model §3.2), the passkey `credential_id` sets, the attachment count, the history cap of 100,
    tag normalisation and limits, one `vault_settings` item per vault, folder cycles. A result that

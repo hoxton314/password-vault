@@ -167,9 +167,56 @@ jobs:
       - name: test
         run: cargo test --workspace --locked --no-fail-fast
 
+      # setup.sh's install policy and gate rendering, as dry runs in a temp dir (synthetic profile).
+      - name: test (deploy, install policy)
+        run: |
+          cargo build -p pvault-admin --locked
+          PVAULT_ADMIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/pvault-admin" bash deploy/tests/policy-test.sh
+
       # The YubiKey path is off in the default build (like `tpm`); test it here (the lint job lints it).
       - name: test (ctap)
         run: cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked --no-fail-fast
+
+      - name: Disk left
+        if: always()
+        run: df -h / "${CARGO_HOME:-$HOME/.cargo}" .
+
+  # The shipped desktop daemon is built with `tpm` (and `ctap`), which the default build leaves out. A job
+  # of its own: another target dir would not fit on the test job's disk.
+  tpm:
+    name: clippy and test (tpm, swtpm)
+    runs-on: ubuntu-latest
+    container:
+      image: node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        run: .github/scripts/install-rust.sh
+
+      # tpm2-tss (feature `tpm`: tss-esapi links it through pkg-config; the swtpm TCTI is loaded at run
+      # time) and swtpm, the software TPM each test starts for itself. libfido2, libclang and OpenSSL:
+      # `ctap`, as in the lint job. All from Debian (bookworm, as the image), not a download.
+      - name: Install tpm2-tss, swtpm and libfido2
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config dbus-daemon libxkbcommon-dev libtss2-dev libtss2-tcti-swtpm0 swtpm libfido2-dev libclang-dev libssl-dev
+          pkg-config --modversion tss2-esys
+          swtpm --version
+
+      - name: clippy (tpm, ctap)
+        run: cargo clippy -p pvault-native -p pvault-daemon --features pvault-native/tpm,pvault-native/ctap,pvault-daemon/tpm,pvault-daemon/ctap --all-targets --locked -- -D warnings
+
+      # PVAULT_REQUIRE_SWTPM: without it these tests skip when there is no swtpm, and a skip looks green.
+      # Only the binaries with TPM tests: the test job runs the others.
+      - name: test (tpm)
+        env:
+          PVAULT_REQUIRE_SWTPM: "1"
+        run: |
+          cargo test -p pvault-native --features tpm --locked --no-fail-fast --lib --test tpm
+          cargo test -p pvault-daemon --features tpm,ctap --locked --no-fail-fast --lib --bins --test backend_ipc
 
       - name: Disk left
         if: always()

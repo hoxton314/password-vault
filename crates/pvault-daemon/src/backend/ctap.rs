@@ -2,6 +2,8 @@
 //! from `pvault_native::ctap`. Every call blocks; the backend runs them on `spawn_blocking`
 //! (`ceremony.rs`).
 
+use std::sync::Arc;
+
 use pvault_core::secret::SecretString;
 use pvault_native::ctap::{Ctap, CtapError, DeviceSource, Fido2Devices};
 
@@ -113,6 +115,16 @@ impl<S: DeviceSource> SecurityKeys for CtapKeys<S> {
 
     fn key_count(&self) -> Option<usize> {
         self.ctap.devices().ok().map(|d| d.len())
+    }
+
+    fn cancel(&self) {
+        self.ctap.cancel();
+    }
+
+    fn for_one(&self) -> Option<Arc<dyn SecurityKeys>> {
+        Some(Arc::new(Self {
+            ctap: self.ctap.for_one(),
+        }))
     }
 
     fn pin_retries(&self) -> Result<Option<u8>, KeyError> {

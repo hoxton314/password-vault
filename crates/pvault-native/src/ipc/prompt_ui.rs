@@ -3,12 +3,13 @@
 //! overlay) can't drift apart:
 //!
 //! - which prompts take a typed secret ([`takes_secret`]),
-//! - which prompts **a click can't approve** ([`touch_only`]: only a YubiKey touch does, D46 /
-//!   TM-R40; the UI may only deny or cancel them, and the daemon ignores an `Approve` anyway),
+//! - which prompts **a click can't approve** ([`touch_only`]: only a YubiKey touch or a
+//!   fingerprint match in fprintd does, D46 / D114 / TM-R40; the UI may only deny or cancel them, and the daemon ignores an `Approve` anyway),
+//! - which prompts the UI confirms showing ([`confirms_shown`]),
 //! - which answer a button or key sends ([`answer_for`]),
 //! - the countdown footer with the "N more waiting" queue note ([`footer`]).
 
-use super::PromptKind;
+use super::{FingerprintState, PromptKind};
 
 /// Prompts answered with a typed secret (PIN, master password, the word `RESTORE`). The D61
 /// unlock prompt ([`PromptKind::UnlockVault`]) is one too: Enter sends the PIN or master password
@@ -29,7 +30,8 @@ pub fn takes_secret(kind: &PromptKind) -> bool {
     )
 }
 
-/// Prompts a click can't approve: only a key touch does (D46, TM-R40). The UI may only cancel or
+/// Prompts a click can't approve: only a key touch does (D46, TM-R40), or a fingerprint while
+/// [`super::Prompt::fingerprint`] says so (D114). The UI may only cancel or
 /// deny them.
 pub fn touch_only(kind: &PromptKind) -> bool {
     matches!(
@@ -122,11 +124,40 @@ pub fn footer(seconds_left: i64, queued: usize) -> String {
 pub const KEY_MISSING_NOTE: &str =
     "No security key found. Insert one of your security keys; this prompt waits for it.";
 
-/// Whether `new` (the same prompt id, re-sent) only changes the note flags of `old`
-/// ([`super::Prompt::key_missing`]), not what is asked: a UI then updates the note and keeps its
+/// What a UI shows for [`super::Prompt::fingerprint`] (D114), if anything.
+pub fn fingerprint_note(state: Option<FingerprintState>) -> Option<&'static str> {
+    match state? {
+        FingerprintState::Ready => Some("Or use the fingerprint reader."),
+        FingerprintState::ScanAgain => {
+            Some("The fingerprint reader couldn't read that. Place your finger again.")
+        }
+        FingerprintState::NoMatch => Some("That fingerprint didn't match. Try again."),
+        FingerprintState::Failed => {
+            Some("No fingerprint matched, so the reader is off for this prompt.")
+        }
+        FingerprintState::Unknown => None,
+    }
+}
+
+/// Whether `new` (the same prompt id, re-sent) only changes the notes of `old`
+/// ([`super::Prompt::key_missing`], [`super::Prompt::fingerprint`]), not what is asked: a UI then updates the note and keeps its
 /// state (no new content to confirm, D62).
 pub fn only_notes_changed(old: &super::Prompt, new: &super::Prompt) -> bool {
     old.kind == new.kind
+}
+
+/// Whether the UI tells the daemon that this prompt is on screen
+/// ([`Request::PromptShown`](super::Request::PromptShown)): a keyring approval, because its content can
+/// grow (D62), and every prompt a fingerprint may answer (D114), because the reader starts only then.
+/// Only for the front prompt: the ones queued behind it aren't on screen.
+pub fn confirms_shown(kind: &PromptKind) -> bool {
+    matches!(
+        kind,
+        PromptKind::ApproveSecretAccess { .. }
+            | PromptKind::ApproveSshUse { .. }
+            | PromptKind::ApproveRelease { .. }
+            | PromptKind::VerifyUser { .. }
+    )
 }
 
 /// The note shown with an approval that is in the vault window only because the overlay couldn't
@@ -217,6 +248,63 @@ mod tests {
         assert!(touch_only(&k) && !takes_secret(&k));
         assert_eq!(answer_for(&k, UiAction::Primary), UiAnswer::Nothing);
         assert_eq!(answer_for(&k, UiAction::Cancel), UiAnswer::Cancel);
+    }
+
+    /// D114: the field is additive both ways, and an unknown state shows nothing.
+    #[test]
+    fn the_fingerprint_field_is_additive() {
+        use crate::ipc::{Prompt, decode, encode};
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Old {
+            prompt_id: u64,
+            kind: PromptKind,
+            timeout_seconds: u32,
+        }
+        #[derive(serde::Serialize)]
+        struct Newer {
+            prompt_id: u64,
+            kind: PromptKind,
+            timeout_seconds: u32,
+            fingerprint: &'static str,
+        }
+        let old = encode(&Old {
+            prompt_id: 1,
+            kind: approve_ss(),
+            timeout_seconds: 60,
+        })
+        .unwrap();
+        let mut p: Prompt = decode(&old[4..]).unwrap();
+        assert_eq!(p.fingerprint, None);
+        assert_eq!(fingerprint_note(p.fingerprint), None);
+        for state in [
+            FingerprintState::Ready,
+            FingerprintState::ScanAgain,
+            FingerprintState::NoMatch,
+            FingerprintState::Failed,
+        ] {
+            p.fingerprint = Some(state);
+            let sent = encode(&p).unwrap();
+            assert_eq!(
+                decode::<Prompt>(&sent[4..]).unwrap().fingerprint,
+                Some(state)
+            );
+            assert_eq!(
+                decode::<Old>(&sent[4..]).unwrap().prompt_id,
+                1,
+                "an older UI"
+            );
+            assert!(fingerprint_note(p.fingerprint).is_some());
+        }
+        let newer = encode(&Newer {
+            prompt_id: 1,
+            kind: approve_ss(),
+            timeout_seconds: 60,
+            fingerprint: "Moist",
+        })
+        .unwrap();
+        let p: Prompt = decode(&newer[4..]).unwrap();
+        assert_eq!(p.fingerprint, Some(FingerprintState::Unknown));
+        assert_eq!(fingerprint_note(p.fingerprint), None);
     }
 
     #[test]

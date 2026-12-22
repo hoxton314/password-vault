@@ -529,6 +529,7 @@ fn typed_other_types() {
                 theme: None,
                 keyring: None,
                 account_policy: None,
+                never_save: None,
             }),
         ),
     );
@@ -597,7 +598,7 @@ fn forward_compatible_login_overview() {
     assert_eq!(r.extra.keys().collect::<Vec<_>>(), ["future"]);
     assert_eq!(
         l.source.as_ref().unwrap().kind,
-        SourceKind::Unknown("bitwarden".into())
+        SourceKind::Unknown("future_app".into())
     );
     assert!(matches!(
         l.allowed_frame_origins[0],

@@ -11,8 +11,8 @@
 // - the master password is never asked here; an update of a sensitive (D24) item has no button here:
 //   the bar points to the toolbar popup, which asks for the MP (P4A-2);
 // - board 14 E-InPage: a raised bubble at the top right, "Save login?" (Save / Not now) or "Update
-//   password?" (Update / Not now), host and username in mono. Lead decisions 8 and 9: no "Never here",
-//   no "Save as new".
+//   password?" (Update / Not now), host and username in mono. D115 (form-fill.md §13.2, §13.3) replaced
+//   lead decisions 8 and 9: "Never here" on a new login, "Save as new" on an update.
 
 import * as platform from "../platform/index.js";
 import { el, errorText, replace } from "../shared/dom.js";
@@ -212,7 +212,7 @@ function render(msg: unknown): void {
   }
   if (msg["type"] === "notify.result") {
     const done = msg["done"];
-    replace(root, plain(done === "saved" ? "Saved." : done === "updated" ? "Updated." : ""));
+    replace(root, plain(done === "saved" ? "Saved." : done === "updated" ? "Updated." : done === "never" ? "Logins aren't offered for saving here any more. Undo it from the toolbar button." : ""));
     return;
   }
   if (msg["type"] !== "notify.context") return;
@@ -234,6 +234,8 @@ function render(msg: unknown): void {
   const user = mono(p.username || "(no username)", "username");
   const host = mono(p.host, "host");
   const notNow = button("Not now", "not-now", "sec", { type: "notify.dismiss" });
+  // D115: a second login; it changes nothing of the saved one, so a sensitive one asks for no MP.
+  const saveNew = button("Save as new", "save-new", "sec", { type: "notify.saveNew" });
   if (p.sensitive) {
     // D24: a sensitive item is updated only from the popup, with the MP (P4A-2).
     replace(
@@ -242,13 +244,12 @@ function render(msg: unknown): void {
         titleLine("Update password?", { "data-testid": "message", "data-action": "update-sensitive" }),
         el("p", { class: "nb-text c-muted" }, user, " · ", host),
         el("p", { class: "nb-text c-muted", text: "This login is marked sensitive. Update it from the toolbar button." }),
-        el("div", { class: "nb-actions" }, notNow),
+        el("div", { class: "nb-actions" }, saveNew, notNow),
       ),
     );
     return;
   }
   if (p.action === "new") {
-    // Decision 8: no "Never here".
     replace(
       root,
       bubble(
@@ -264,18 +265,18 @@ function render(msg: unknown): void {
           // A fixed mask: the bar never gets the password, nor its length.
           el("dd", {}, el("span", { class: "c-mono nb-mask", text: "••••••••", attrs: { "aria-label": "hidden" } }), p.generated ? el("span", { class: "c-muted", text: " generated" }) : null),
         ),
-        el("div", { class: "nb-actions" }, button("Save", "save", "pri", { type: "notify.save" }), notNow),
+        el("div", { class: "nb-actions" }, button("Save", "save", "pri", { type: "notify.save" }), notNow, p.generated ? null : button("Never here", "never-here", "quiet", { type: "notify.never" })),
       ),
     );
     return;
   }
-  // Decision 9: no "Save as new". The old password stays in the item's history (vault-format §5).
+  // The old password stays in the item's history (vault-format §5).
   replace(
     root,
     bubble(
       titleLine("Update password?", { "data-testid": "message", "data-action": "update" }),
       el("p", { class: "nb-text c-muted" }, user, " · ", host, " · the old one stays in history"),
-      el("div", { class: "nb-actions" }, button("Update", "update", "pri", { type: "notify.update" }), notNow),
+      el("div", { class: "nb-actions" }, button("Update", "update", "pri", { type: "notify.update" }), saveNew, notNow),
     ),
   );
 }

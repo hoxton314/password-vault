@@ -19,8 +19,9 @@
 //! one under this name first; then `FILE_FLAG_FIRST_PIPE_INSTANCE` makes our server refuse to
 //! start (it doesn't join a squatter's pipe), and clients would talk to the squatter unless they
 //! check it. That is why clients check the serving process themselves (`crate::peer`: user SID,
-//! integrity level, AppContainer, restricted token, image path) and why the server checks each
-//! client's user SID.
+//! integrity level, AppContainer, restricted token, image path). The server checks each client's
+//! user SID, integrity level, AppContainer and restricted flags the same way, so a sandboxed client
+//! is refused even if the access check above ever let one through (D103).
 
 /// Whether `s` looks like a string SID: `S-1-<authority>(-<sub authority>)+`, digits only.
 pub fn is_sid_string(s: &str) -> bool {

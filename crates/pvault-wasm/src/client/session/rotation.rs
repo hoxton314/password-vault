@@ -20,7 +20,9 @@ use pvault_core::client::{Error, Transport, hibp_retryable};
 use pvault_core::encoding::{ItemId, VaultId};
 use pvault_core::generator::PageHints;
 use pvault_core::health::view::{CheckState, HealthViewItem, health_json};
-use pvault_core::health::{BreachResults, HealthItem, HealthReport, HibpCheck, health_report};
+use pvault_core::health::{
+    BreachResults, HealthItem, HealthReport, HibpCheck, expiring_cards, health_report,
+};
 use pvault_core::matcher::normalise;
 use pvault_core::matcher::view::{RotationFlags, matches_json_with_rotation};
 use pvault_core::model::{
@@ -223,10 +225,13 @@ impl<T: Transport> Session<T> {
                 overview: ov,
             })
             .collect();
+        let ovs = self.client.overviews(&vault).map_err(ce)?;
+        let cards = expiring_cards(ovs.iter().map(|(id, ov)| (*id, ov)), now_ms(&self.client));
         Ok(health_json(
             &vault,
             &report,
             &items,
+            &cards,
             self.rotation.checked_at,
             self.check_state(),
         ))

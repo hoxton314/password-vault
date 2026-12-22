@@ -66,7 +66,7 @@ use crate::daemon::{Backend as _, as_approval, with_audience, with_requester};
 
 /// The rotation kinds (appended to `super::items::PAIRED`; a test checks they all are).
 #[cfg(test)]
-const KINDS: &[&str] = &[
+pub(super) const KINDS: &[&str] = &[
     "rotation_queue",
     "rotation_current",
     "rotation_start",
@@ -854,7 +854,9 @@ pub(crate) fn push_open<T: DaemonTransport>(svc: &NmService<T>) -> usize {
     let events = d.events_sender();
     let conns = lock(&svc.conns);
     let mut n = 0;
-    for (conn_id, c) in conns.iter() {
+    // Windows: rotation isn't served there (`super::served_on`), so nobody can open it.
+    let served = super::served_on(cfg!(windows), "rotation_pending_open");
+    for (conn_id, c) in conns.iter().filter(|_| served) {
         if let Auth::Authenticated { pairing_id } = &c.auth
             && matches!(svc.store.get(pairing_id), Ok(Some(_)))
         {

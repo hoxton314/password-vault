@@ -19,15 +19,18 @@
 //!   id; the key the user touches answers "no credentials" first, and that key is used. A key
 //!   that answers before a person could have touched it is never picked; if every key does that,
 //!   the user is asked to leave only one plugged in ([`CtapError::SeveralDevices`]). Keys not
-//!   touched keep blinking until their own timeout (fido2-rs can't cancel from another thread).
+//!   touched are told to stop ([`Ctap::cancel`]'s way).
 //!
 //! **Blocking.** Every call blocks until the key answers or its own user-action timeout (~30 s on
 //! a YubiKey; fido2-rs has no timeout setter). Callers run them on `spawn_blocking`.
+//! [`Ctap::cancel`], from any thread, ends them early: the key stops blinking, and a later call
+//! waits (briefly) until the key is free. How: `ctap/cancel.rs`.
 //!
 //! **PIN hygiene.** The PIN comes in as a [`SecretString`] and is only borrowed. fido2-rs copies it
 //! into a `CString` for the C call and drops it without wiping (one short-lived heap copy we can't
 //! reach); libfido2 wipes its own copies (`freezero`). Nothing here logs or returns the PIN.
 
+mod cancel;
 mod fido2;
 mod webauthn;
 
@@ -48,6 +51,7 @@ pub use webauthn::{
     get_assertion_request, make_credential_request, registration_json,
 };
 
+use cancel::{Calls, Op, Scope};
 use webauthn::{FLAG_UP, FLAG_UV, sha256};
 
 /// The throwaway RP id of the touch-to-select request. Reserved TLD (RFC 6761), so it is never a
@@ -131,6 +135,12 @@ pub trait DeviceSource: Send + Sync + 'static {
     fn list(&self) -> Result<Vec<String>, CtapError>;
     /// Opens one.
     fn open(&self, path: &str) -> Result<Self::Device, CtapError>;
+    /// Makes the call that waits for a touch on `path` return, while `waiting` (which says whether
+    /// it still runs). Runs on a thread of its own. The default can't: the call then ends with the
+    /// key's own timeout.
+    fn cancel(&self, path: &str, waiting: &dyn Fn() -> bool) {
+        let _ = (path, waiting);
+    }
 }
 
 /// A local approval key just made on a security key (crypto.md §8.4).
@@ -177,6 +187,9 @@ impl Default for SelectTiming {
 pub struct Ctap<S: DeviceSource> {
     source: Arc<S>,
     timing: SelectTiming,
+    calls: Arc<Calls>,
+    /// `Some`: one caller's part ([`Ctap::for_one`]).
+    scope: Option<Scope>,
 }
 
 impl Ctap<Fido2Devices> {
@@ -209,7 +222,24 @@ impl<S: DeviceSource> Ctap<S> {
         Self {
             source: Arc::new(source),
             timing: SelectTiming::default(),
+            calls: Arc::default(),
+            scope: None,
         }
+    }
+
+    /// The same keys for one caller: its [`cancel`](Self::cancel) ends only what was started
+    /// through it, now or later, and nothing of other callers.
+    pub fn for_one(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            timing: self.timing,
+            calls: self.calls.clone(),
+            scope: Some(Scope::default()),
+        }
+    }
+
+    fn begin(&self) -> cancel::Running {
+        self.calls.begin(self.scope.as_ref())
     }
 
     /// Changes the touch-to-select timing (tests).
@@ -221,6 +251,17 @@ impl<S: DeviceSource> Ctap<S> {
     /// The plugged-in keys' device paths.
     pub fn devices(&self) -> Result<Vec<String>, CtapError> {
         self.source.list()
+    }
+
+    /// Ends every operation that runs now ([`for_one`](Self::for_one): the ones started through
+    /// this object), whatever thread it is on: the key stops waiting for a
+    /// touch, and nothing else of the operation starts (no approval key after a cancelled touch).
+    /// Returns at once; the operations end with [`CtapError::Cancelled`] shortly after.
+    pub fn cancel(&self) {
+        match &self.scope {
+            Some(scope) => self.calls.cancel_scope(&self.source, scope),
+            None => self.calls.cancel_all(&self.source),
+        }
     }
 
     /// `getPinRetries`. With several keys plugged in, the lowest (the PIN may go to any of them).
@@ -237,23 +278,39 @@ impl<S: DeviceSource> Ctap<S> {
 
     /// The key to use: the only one, or the one the user touches.
     pub fn choose(&self) -> Result<S::Device, CtapError> {
-        let paths = self.source.list()?;
-        match paths.as_slice() {
-            [] => Err(CtapError::NoDevice),
-            [one] => self.source.open(one),
-            _ => {
-                let p = self.touch_select(paths)?;
-                self.source.open(&p)
-            }
-        }
+        self.choose_for(&self.begin()).map(|(_, d)| d)
+    }
+
+    /// [`choose`](Self::choose) within `op`; also its path.
+    fn choose_for(&self, op: &Op) -> Result<(String, S::Device), CtapError> {
+        let mut paths = self.source.list()?;
+        let path = match paths.len() {
+            0 => return Err(CtapError::NoDevice),
+            1 => paths.remove(0),
+            _ => self.touch_select(op, paths)?,
+        };
+        let dev = self.source.open(&path)?;
+        Ok((path, dev))
     }
 
     /// Touch-to-select (see the [module docs](self)).
-    fn touch_select(&self, paths: Vec<String>) -> Result<String, CtapError> {
+    fn touch_select(&self, op: &Op, paths: Vec<String>) -> Result<String, CtapError> {
+        let part = self.calls.begin_part(op)?;
+        let r = self.touch_first(&part, paths);
+        // The keys not touched stop blinking.
+        self.calls.cancel_op(&self.source, &part);
+        if op.cancelled() {
+            return Err(CtapError::Cancelled);
+        }
+        r
+    }
+
+    /// The path of the key touched first.
+    fn touch_first(&self, op: &Op, paths: Vec<String>) -> Result<String, CtapError> {
         let (tx, rx) = mpsc::channel();
         let n = paths.len();
         for path in paths {
-            let source = self.source.clone();
+            let (source, calls, op) = (self.source.clone(), self.calls.clone(), op.clone());
             let tx = tx.clone();
             let req = AssertReq {
                 client_data_hash: random()?,
@@ -265,9 +322,9 @@ impl<S: DeviceSource> Ctap<S> {
                 .name("pvault-ctap-select".into())
                 .spawn(move || {
                     let t0 = Instant::now();
-                    let r = source
-                        .open(&path)
-                        .and_then(|d| d.get_assertion(&req, None).map(|_| ()));
+                    let r = source.open(&path).and_then(|d| {
+                        calls.run(&op, &path, || d.get_assertion(&req, None).map(|_| ()))
+                    });
                     let _ = tx.send((path, t0.elapsed(), r));
                 })
                 .map_err(|_| CtapError::Device("thread".into()))?;
@@ -301,11 +358,14 @@ impl<S: DeviceSource> Ctap<S> {
         pin: &SecretString,
     ) -> Result<Value, CtapError> {
         let (req, cdj) = make_credential_request(options, origin)?;
-        let dev = self.choose()?;
+        let op = self.begin();
+        let (path, dev) = self.choose_for(&op)?;
         if !dev.has_pin() {
             return Err(CtapError::PinNotSet);
         }
-        let out = dev.make_credential(&req, Some(pin.expose_secret()))?;
+        let out = self.calls.run(&op, &path, || {
+            dev.make_credential(&req, Some(pin.expose_secret()))
+        })?;
         let ad = AuthData::parse(&out.auth_data)?;
         check_uv(&ad, &req.rp_id)?;
         // D52: credProtect 3 enforced; a key that ignored it must not be registered.
@@ -325,11 +385,14 @@ impl<S: DeviceSource> Ctap<S> {
         pin: &SecretString,
     ) -> Result<Value, CtapError> {
         let (req, cdj) = get_assertion_request(options, origin)?;
-        let dev = self.choose()?;
+        let op = self.begin();
+        let (path, dev) = self.choose_for(&op)?;
         if !dev.has_pin() {
             return Err(CtapError::PinNotSet);
         }
-        let out = dev.get_assertion(&req, Some(pin.expose_secret()))?;
+        let out = self.calls.run(&op, &path, || {
+            dev.get_assertion(&req, Some(pin.expose_secret()))
+        })?;
         if !req.allow.contains(&out.credential_id) {
             return Err(CtapError::Device("answered with another credential".into()));
         }
@@ -348,6 +411,7 @@ impl<S: DeviceSource> Ctap<S> {
         approval_ids: &[Vec<u8>],
         challenge: &[u8; 32],
     ) -> Result<AssertOut, CtapError> {
+        let op = self.begin();
         // No key plugged in comes first: the daemon then waits for one (owner report 2026-11-24),
         // instead of asking for a PIN no key can take.
         let paths = self.source.list()?;
@@ -384,7 +448,10 @@ impl<S: DeviceSource> Ctap<S> {
             allow: approval_ids.to_vec(),
             up: true,
         };
-        let out = self.source.open(&target)?.get_assertion(&req, None)?;
+        let dev = self.source.open(&target)?;
+        let out = self
+            .calls
+            .run(&op, &target, || dev.get_assertion(&req, None))?;
         if !approval_ids.contains(&out.credential_id) {
             return Err(CtapError::Device("answered with another credential".into()));
         }
@@ -406,7 +473,8 @@ impl<S: DeviceSource> Ctap<S> {
         if server_ids.is_empty() {
             return Err(CtapError::NoCredentials);
         }
-        let dev = self.choose()?;
+        let op = self.begin();
+        let (path, dev) = self.choose_for(&op)?;
         if !dev.has_pin() {
             return Err(CtapError::PinNotSet);
         }
@@ -416,14 +484,19 @@ impl<S: DeviceSource> Ctap<S> {
             allow: server_ids.to_vec(),
             up: true,
         };
-        let out = dev.get_assertion(&req, Some(pin.expose_secret()))?;
+        let out = self.calls.run(&op, &path, || {
+            dev.get_assertion(&req, Some(pin.expose_secret()))
+        })?;
         if !server_ids.contains(&out.credential_id) {
             return Err(CtapError::Device("answered with another credential".into()));
         }
         check_uv(&AuthData::parse(&out.auth_data)?, rp_id)?;
         let approved_at = std::time::Instant::now();
         let created = if create_approval_key {
-            match Self::make_approval_key(&dev, pin) {
+            match self
+                .calls
+                .run(&op, &path, || Self::make_approval_key(&dev, pin))
+            {
                 Ok(k) => Some(k),
                 Err(e) => {
                     tracing::info!(error = %e, "approval key not made; the next approval asks the PIN again");

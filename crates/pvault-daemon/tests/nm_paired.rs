@@ -50,7 +50,8 @@ use pvault_core::encoding::{decode_b64url, encode_b64url};
 use pvault_core::rng::{OsRng, SecureRng};
 use pvault_core::secret::{SecretArray, SecretString};
 use pvault_daemon::backend::{
-    BackendParts, DaemonBackend, NoQuickUnlock, QuickKind, QuickUnlock, QuickUnlockError, Store,
+    BackendParts, DaemonBackend, FingerprintEvent, FingerprintReader, NoQuickUnlock, QuickKind,
+    QuickUnlock, QuickUnlockError, Store,
 };
 use pvault_daemon::daemon::{BootClock, Clock, Daemon};
 use pvault_daemon::listen;
@@ -118,6 +119,34 @@ struct Rig {
     clock: Arc<TestClock>,
     /// What vault commits do ([`COMMIT_PASS`], [`COMMIT_HANG`], [`COMMIT_FAIL`]).
     commits: Arc<std::sync::atomic::AtomicU8>,
+    keys: Arc<SyntheticKeys>,
+    /// D114: started only in a build with `PVAULT_POLICY_APPROVAL=touch_or_biometric`.
+    finger: Arc<FakeFinger>,
+}
+
+/// A fingerprint reader: it waits for a finger, or matches at once while `matches` is set.
+#[derive(Default)]
+struct FakeFinger {
+    matches: AtomicBool,
+    started: Mutex<Vec<tokio::sync::mpsc::UnboundedSender<FingerprintEvent>>>,
+}
+
+impl FakeFinger {
+    fn starts(&self) -> usize {
+        self.started.lock().unwrap().len()
+    }
+}
+
+impl FingerprintReader for FakeFinger {
+    fn start(&self) -> tokio::sync::mpsc::UnboundedReceiver<FingerprintEvent> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send(FingerprintEvent::Ready);
+        if self.matches.load(Ordering::SeqCst) {
+            let _ = tx.send(FingerprintEvent::Match(std::time::Instant::now()));
+        }
+        self.started.lock().unwrap().push(tx);
+        rx
+    }
 }
 
 /// The boot clock, moved forward by the test (the pairing limit's cool-down).
@@ -173,11 +202,13 @@ async fn start_with(
         BackendParts {
             signers: StoredP256Signers::new(&store),
             quick,
-            keys,
+            keys: keys.clone(),
         },
         OsRng.array::<16>().unwrap(),
     )
     .unwrap();
+    let finger = Arc::new(FakeFinger::default());
+    backend.set_fingerprint_reader(finger.clone());
     let daemon = Arc::new(Daemon::new(
         backend,
         LockPolicy::default(),
@@ -215,6 +246,8 @@ async fn start_with(
         _stop: tx,
         clock,
         commits,
+        keys,
+        finger,
     }
 }
 
@@ -238,6 +271,8 @@ struct OwnerUi {
     reauths: std::sync::atomic::AtomicUsize,
     /// D66: the answers to the next verify prompts, in order (none left: cancel).
     verify: Mutex<std::collections::VecDeque<PromptAnswer>>,
+    /// D114: the owner types nothing into verify prompts (they use the reader).
+    leave_verify: AtomicBool,
     /// D66: every verify prompt seen.
     verify_prompts: Mutex<Vec<PromptKind>>,
     /// Review D65A-2: while set, a D24 prompt is answered only once it is cleared.
@@ -266,6 +301,15 @@ async fn owner_connection(paths: &Paths) -> (Arc<IpcClient>, Arc<OwnerUi>) {
     tokio::spawn(async move {
         while let Ok(e) = ev.recv().await {
             let Event::Prompt(p) = e else { continue };
+            // On screen (the reader starts on that, D114); again when only its note changed.
+            if pvault_native::ipc::prompt_ui::confirms_shown(&p.kind)
+                && let Some(me) = me.upgrade()
+            {
+                let (prompt_id, kind) = (p.prompt_id, p.kind.clone());
+                tokio::spawn(async move {
+                    let _ = me.call(Request::PromptShown { prompt_id, kind }).await;
+                });
+            }
             let answer = match &p.kind {
                 PromptKind::SecurityKeyPin { .. } => {
                     PromptAnswer::Secret(SecretField::from_str_copy(PIN))
@@ -317,7 +361,14 @@ async fn owner_connection(paths: &Paths) -> (Arc<IpcClient>, Arc<OwnerUi>) {
                 }
                 // D66: the scripted answers first; without any, like the master-password prompt
                 // (no quick-unlock record: the daemon asks for the master password here).
+                PromptKind::VerifyUser { .. } if st2.leave_verify.load(Ordering::SeqCst) => {
+                    continue;
+                }
                 PromptKind::VerifyUser { .. } => {
+                    // The same prompt again: only the reader's note changed (D114).
+                    if p.fingerprint.is_some() {
+                        continue;
+                    }
                     st2.verify_prompts.lock().unwrap().push(p.kind.clone());
                     let scripted = st2.verify.lock().unwrap().pop_front();
                     match scripted {
@@ -1027,6 +1078,59 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
     )
     .await;
     assert_eq!(code_of(&t), "origin_mismatch");
+
+    // D116 (form-fill §13.5): with `approve` the owner's touch in the desktop's prompt decides; the
+    // username needs none; a fill never goes that way.
+    let touches = || keys.approvals.load(Ordering::SeqCst);
+    let mut anyway = copy.clone();
+    anyway["url"] = json!("https://other.test/");
+    anyway["approve"] = json!(true);
+    let before = touches();
+    assert_eq!(nm(&a, anyway.clone()).await["result"], PASSWORD);
+    assert_eq!(touches(), before + 1, "one touch");
+    let mut user = anyway.clone();
+    user["field"] = json!("username");
+    assert_eq!(nm(&a, user).await["result"], USER);
+    let mut same_page = copy.clone();
+    same_page["approve"] = json!(true);
+    assert_eq!(nm(&a, same_page).await["result"], PASSWORD);
+    assert_eq!(touches(), before + 1, "no touch for a username or a match");
+    let t = nm(
+        &a,
+        json!({"type":"totp","id":8,"vault_id":vault,"item_id":forge,"url":"https://other.test/","approve":true}),
+    )
+    .await;
+    assert_eq!(t["result"]["code"].as_str().unwrap().len(), 6, "{t}");
+    assert_eq!(touches(), before + 2);
+    keys.untouched.store(1, Ordering::SeqCst);
+    assert_eq!(
+        code_of(&nm(&a, anyway).await),
+        "origin_mismatch",
+        "no touch"
+    );
+    keys.untouched.store(0, Ordering::SeqCst);
+    let mut fill_anyway = fill.clone();
+    fill_anyway["url"] = json!("https://other.test/");
+    fill_anyway["approve"] = json!(true);
+    assert_eq!(code_of(&nm(&a, fill_anyway).await), "no_match");
+
+    // D115 "Never here".
+    let join = "https://signup.test/join";
+    let save = |id: i32| json!({"type":"find_for_save","id":id,"url":join,"username":USER,"password":"new-Pw-1"});
+    assert_eq!(nm(&a, save(1)).await["result"], json!({"action":"new"}));
+    let set = |on: bool| json!({"type":"set_never_save","id":2,"url":join,"on":on});
+    assert_eq!(nm(&a, set(true)).await["result"], json!({"changed":true}));
+    assert_eq!(nm(&a, set(true)).await["result"], json!({"changed":false}));
+    assert_eq!(nm(&a, save(3)).await["result"], json!({"action":"never"}));
+    let q = nm(&a, json!({"type":"never_save","id":4,"url":join})).await;
+    assert_eq!(q["result"], json!({"never":true}));
+    assert_eq!(nm(&a, set(false)).await["result"], json!({"changed":true}));
+    let bad = nm(
+        &a,
+        json!({"type":"set_never_save","id":5,"url":"about:blank","on":true}),
+    )
+    .await;
+    assert_eq!(code_of(&bad), "bad_url");
 
     // D24: a sensitive item asks for the master password in the owner's prompt.
     let bank_fill = json!({"type":"fill_values","id":9,"vault_id":vault,"item_id":bank,"url":"https://bank.test/","top_url":null});
@@ -2120,6 +2224,130 @@ async fn d66_passkey_verify_with_the_quick_unlock_pin() {
         panic!()
     };
     assert_eq!(s.state, SessionState::Unlocked);
+}
+
+/// D114 (`docs/spec/fingerprint.md`): where the policy takes a fingerprint, a match verifies a
+/// passkey use beside the PIN, without touching the PIN record, and approves a release with no
+/// security key plugged in. Pairing, D24 items and ID numbers never offer it. In a build with the
+/// default policy (`touch`) the reader is never started at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d114_a_fingerprint_counts_only_where_the_policy_and_the_use_allow_it() {
+    use pvault_core::policy::{Approval, COMPILED};
+    use webauthn_rs::prelude::Uuid;
+    let allowed = COMPILED.approval == Approval::TouchOrBiometric;
+    let p = signed_up_and_paired_with(Arc::new(FakeTpm)).await;
+    let (a, owner, ui, vault) = (&p.peer, &p.owner, &p.ui, p.vault.clone());
+    let finger = &p.rig.finger;
+    assert_eq!(finger.starts(), 0, "a pairing is approved with a touch");
+    let store = Store::new(
+        p.rig.paths.data_dir.clone(),
+        p.rig.paths.runtime_dir.clone(),
+    );
+    ui.reauth.store(true, Ordering::SeqCst);
+    owner
+        .call(Request::EnableQuickUnlock {
+            pin: SecretField::from_str_copy(QUICK_PIN),
+        })
+        .await
+        .unwrap();
+
+    // A passkey, made with the PIN (the reader waits, nobody uses it).
+    let rp = rp();
+    let (ccr, _reg) = rp
+        .start_passkey_registration(Uuid::from_bytes([14; 16]), "alex", "Alex", None)
+        .unwrap();
+    let rid = "r1141141141141141141141141141141";
+    script(ui, vec![with_pin(QUICK_PIN)]);
+    let r = nm(
+        a,
+        json!({"type":"passkey_create_prepare","id":1,"options_json":public_key(&ccr),"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"vault_id":null,"request_id":rid}),
+    )
+    .await;
+    assert_eq!(r["type"], "result", "{r}");
+    let out = nm(
+        a,
+        json!({"type":"passkey_create_commit","id":2,"request_id":rid}),
+    )
+    .await;
+    let pk_item = out["result"]["item_id"].as_str().unwrap().to_owned();
+    let cred: Value =
+        serde_json::from_str(out["result"]["credential"].as_str().unwrap_or("null")).unwrap();
+    let cred_id = cred["id"]
+        .as_str()
+        .or_else(|| out["result"]["credential"]["id"].as_str())
+        .expect("a credential id")
+        .to_owned();
+    let gopts = json!({"challenge": encode_b64url(&[7; 32]), "rpId": "pk.test", "userVerification": "required"}).to_string();
+    let get = || json!({"type":"passkey_get","id":3,"options_json":gopts,"vault_id":vault,"item_id":pk_item,"credential_id":cred_id,"frame_url":PK_FRAME,"top_url":null,"ancestor_origins":[],"uv":false});
+
+    // One wrong PIN is on the record.
+    script(ui, vec![with_pin("0000"), PromptAnswer::Cancel]);
+    assert_eq!(code_of(&nm(a, get()).await), "reauth_required");
+    assert_eq!(store.load_wrong_pins(QuickKind::Boot), Some(1));
+    let record = store.load_quick(QuickKind::Boot).unwrap();
+
+    if allowed {
+        // Offered beside the PIN; the prompts before were answered sooner than the reader starts.
+        assert_eq!(finger.starts(), 0);
+        ui.leave_verify.store(true, Ordering::SeqCst);
+        finger.matches.store(true, Ordering::SeqCst);
+        let g = nm(a, get()).await;
+        assert_eq!(flags(&g) & UV, UV, "{g}");
+        assert_eq!(finger.starts(), 1);
+        ui.leave_verify.store(false, Ordering::SeqCst);
+    } else {
+        finger.matches.store(true, Ordering::SeqCst);
+        script(ui, vec![PromptAnswer::Cancel]);
+        assert_eq!(code_of(&nm(a, get()).await), "reauth_required");
+        assert_eq!(finger.starts(), 0, "policy `touch`");
+    }
+    assert_eq!(
+        store.load_wrong_pins(QuickKind::Boot),
+        Some(1),
+        "a match doesn't touch the PIN record"
+    );
+    assert_eq!(store.load_quick(QuickKind::Boot).unwrap(), record);
+
+    // An ID number keeps the PIN, whatever the reader would say.
+    let jan = create(owner, &vault, identity("Jan", false)).await;
+    let starts = finger.starts();
+    let idv = json!({"type":"identity_id_value","id":4,"vault_id":vault,"item_id":jan,"url":"https://gov.test/","top_url":null,"field":"national_id"});
+    script(ui, vec![]);
+    ui.reauth.store(false, Ordering::SeqCst);
+    assert_eq!(code_of(&nm(a, idv).await), "reauth_required");
+    // So does a sensitive item its master password (D24).
+    let hidden = create(owner, &vault, identity("Hidden", true)).await;
+    let sv = json!({"type":"identity_values","id":5,"vault_id":vault,"item_id":hidden,"url":"https://shop.test/","top_url":null});
+    assert_eq!(code_of(&nm(a, sv).await), "reauth_required");
+    assert_eq!(finger.starts(), starts);
+
+    // A release to another client, with no security key plugged in.
+    p.rig.keys.plug(99);
+    let item = owner_item(owner, &jan).await;
+    let other = IpcClient::connect(&p.rig.paths.socket(), ClientKind::Cli)
+        .await
+        .unwrap();
+    let reveal = other.call(Request::RevealField {
+        item: jan.clone(),
+        field: item.fields[0].id.clone(),
+    });
+    let r = tokio::time::timeout(Duration::from_secs(3), reveal).await;
+    if allowed {
+        assert!(matches!(r, Ok(Ok(Reply::Secret { .. }))), "{r:?}");
+        assert_eq!(finger.starts(), starts + 1);
+    } else {
+        assert!(r.is_err(), "it waits for a key: {r:?}");
+        assert_eq!(finger.starts(), 0);
+    }
+    assert!(
+        finger
+            .started
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|tx| tx.is_closed()),
+        "the reader is always released"
+    );
 }
 
 /// D66: the verify-only check leaves the record usable: after PIN verifications (one wrong), the
@@ -4543,6 +4771,152 @@ async fn f3_identity_kinds() {
     )
     .await;
     assert_eq!(code_of(&s), "no_address");
+}
+
+// --- F5 form recipes (form-fill.md §14.4) ---------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn f5_recipe_kinds() {
+    let p = signed_up_and_paired_with(Arc::new(FakeTpm)).await;
+    let (a, owner, ui, vault) = (&p.peer, &p.owner, &p.ui, p.vault.clone());
+    let jan = create(owner, &vault, identity("Jan", false)).await;
+    let hidden = create(owner, &vault, identity("Hidden", true)).await;
+    let page = "https://parcel.test/send";
+    let record = json!({"groups":[{"form":true,"headings":["Paczka"],"fields":[
+        {"input_type":"text","label":"Kod paczkomatu","label_source":"label_for","visible":true,"name":"locker"},
+        {"input_type":"text","label":"Miasto","label_source":"label_for","visible":true,"name":"city"},
+        {"input_type":"password","label":"Hasło","label_source":"label_for","visible":true}]}],"buttons":[]});
+    let values = json!([
+        {"group":0,"field":0,"value":"WAW01A"},
+        {"group":0,"field":1,"value":"Warszawa"},
+    ]);
+
+    // Which saved item a value came from: the identity's city; never the sensitive one.
+    let r = nm(
+        a,
+        json!({"type":"recipe_links","id":1,"url":page,"top_url":null,"form":{"record":record,"values":values}}),
+    )
+    .await;
+    let links = r["result"].as_array().unwrap();
+    assert!(links[0].is_null(), "{r}");
+    assert_eq!(links[1]["item_id"], jan.as_str());
+    assert_eq!(links[1]["field"], "city");
+    assert!(!r.to_string().contains(&hidden));
+
+    let anchor = |label: &str, ordinal: u32| json!({"label":label,"ordinal":ordinal,"count":3,"input_type":"text","intent":"unknown","name":"","id":""});
+    let link = |item: &str| json!({"link":{"vault_id":vault,"item_id":item,"field":"city"}});
+    let save = |id: u32, url: &str, site_only: bool, fields: Value| {
+        json!({"type":"save_recipe","id":id,"url":url,"top_url":null,
+            "recipe":{"title":"Parcel","site_only":site_only,"fields":fields}})
+    };
+    let good = json!([
+        {"field":anchor("kod paczkomatu",0),"value":{"text":"WAW01A"}},
+        {"field":anchor("miasto",1),"value":link(&jan)},
+    ]);
+    for (url, fields, code) in [
+        ("http://parcel.test/", good.clone(), "not_https"),
+        (page, json!([]), "no_fields"),
+        (
+            page,
+            json!([{"field":anchor("haslo",0),"value":{"text":"x"}}]),
+            "bad_field",
+        ),
+        (
+            page,
+            json!([{"field":anchor("miasto",1),"value":link(&hidden)}]),
+            "bad_link",
+        ),
+        (page, json!([{"nope":1}]), "malformed"),
+    ] {
+        assert_eq!(code_of(&nm(a, save(2, url, true, fields)).await), code);
+    }
+    let r = nm(a, save(3, page, true, good)).await;
+    let recipe = r["result"]["item_id"].as_str().unwrap().to_owned();
+    assert_eq!(r["result"]["vault_id"], vault.as_str());
+
+    // Offered on its host only, without values.
+    let list = |id: u32, url: &str| json!({"type":"recipes","id":id,"url":url,"top_url":null});
+    let r = nm(a, list(4, page)).await;
+    let row = &r["result"][0];
+    assert_eq!(
+        (&row["title"], &row["site"], &row["field_count"]),
+        (&json!("Parcel"), &json!("parcel.test"), &json!(2)),
+        "{r}"
+    );
+    assert!(!r.to_string().contains("WAW01A"));
+    let r = nm(a, list(5, "https://other.test/")).await;
+    assert_eq!(r["result"], json!([]));
+    assert_eq!(
+        code_of(&nm(a, list(6, "http://parcel.test/")).await),
+        "not_https"
+    );
+
+    // Values, the link resolved; another host is refused.
+    let get = |id: u32, url: &str| json!({"type":"recipe_values","id":id,"vault_id":vault,"item_id":recipe,"url":url,"top_url":null});
+    let r = nm(a, get(7, page)).await;
+    assert_eq!(r["result"][0]["text"], "WAW01A", "{r}");
+    assert_eq!(r["result"][1]["identity"]["as"], "city");
+    assert_eq!(r["result"][1]["identity"]["values"]["city"], "Warszawa");
+    assert!(
+        !r.to_string().contains("Marszałkowska"),
+        "only what is linked"
+    );
+    let r = nm(a, get(8, "https://other.test/")).await;
+    assert_eq!(code_of(&r), "origin_mismatch");
+
+    // The daemon's view of the item: the literal concealed, the link in words.
+    let Reply::Item(v) = owner
+        .call(Request::GetItem {
+            item: recipe.clone(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(v.summary.kind, "form_recipe");
+    assert!(
+        v.fields
+            .iter()
+            .all(|f| f.value.as_deref() != Some("WAW01A"))
+    );
+
+    // D24: a sensitive recipe's values only after the master password in the desktop prompt.
+    let draft = ItemDraft {
+        kind: v.summary.kind.clone(),
+        title: v.summary.title.clone(),
+        fields: v
+            .fields
+            .iter()
+            .map(|f| FieldDraft {
+                id: Some(f.id.clone()),
+                keep: true,
+                ..field(&f.label, &f.kind, "")
+            })
+            .collect(),
+        sensitive: Some(true),
+        ..ItemDraft::default()
+    };
+    owner
+        .call(Request::UpdateItem {
+            item: recipe.clone(),
+            base_revision: v.summary.revision,
+            draft,
+        })
+        .await
+        .unwrap();
+    ui.reauth.store(false, Ordering::SeqCst);
+    assert_eq!(code_of(&nm(a, get(9, page)).await), "reauth_required");
+    ui.reauth.store(true, Ordering::SeqCst);
+    assert_eq!(nm(a, get(10, page)).await["result"][0]["text"], "WAW01A");
+
+    // The linked identity goes to the trash: the row says so and fills nothing.
+    owner
+        .call(Request::TrashItem { item: jan.clone() })
+        .await
+        .unwrap();
+    let r = nm(a, get(11, page)).await;
+    assert_eq!(r["result"][1]["skip"], "link_gone", "{r}");
 }
 
 // --- F4 cards (form-fill.md §12.8) ----------------------------------------------------------------

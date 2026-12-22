@@ -42,10 +42,14 @@
 //! `result` has exactly the JSON shape of the WASM `VaultSession` call of the same name
 //! (`extension/src/offscreen/wasm-api.ts`).
 //!
+//! **Windows (D103).** The same protocol, served by `pvault-winsvc`. After authentication the
+//! `paste_*`, `rotation_*` and `passkey_*` requests answer `unsupported` there.
+//!
 //! **Keys.** Extension key `E`: WebCrypto ECDSA P-256, non-extractable (it can't be exported
 //! through the API, but it sits in the browser profile on disk, and a same-uid reader of the
 //! profile can copy it: X9). Daemon key `D`: ECDSA P-256,
-//! made by the daemon on first use, PKCS#8 in `$XDG_DATA_HOME/pvault/nm-daemon.key` (0600).
+//! made by the daemon on first use, PKCS#8 in `$XDG_DATA_HOME/pvault/nm-daemon.key` (0600; on
+//! Windows `%LOCALAPPDATA%\PasswordVault\data\nm-daemon.key` with a user-only DACL).
 //! Public keys: 65-byte uncompressed SEC1. Signatures: ECDSA P-256 / SHA-256, 64-byte P1363
 //! `r ‖ s`, high-S accepted. Signed and hashed strings are `label ‖ 0x00 ‖ fields`, fixed-length
 //! fields in the order listed.
@@ -69,12 +73,14 @@
 //! | `match {url, top_url}` | `result` = `matchWeb` |
 //! | `search {query}` | `result` = `search` (metadata only) |
 //! | `fill_values {vault_id, item_id, url, top_url, allow_sibling}` | `result` = `{username, password}`; exactly what `fillValues` allows (the core matcher, the item's own rules, a sibling only with `allow_sibling`, the D49 frame rules); `no_match`, `copy_only`, `not_fill_eligible` as `fillValues` |
-//! | `copy_value {vault_id, item_id, field, url, top_url}` (`field` = `username`, `password`, `totp`) | `result` = the value; `origin_mismatch` unless the item matches `url` by its own rules (logged) |
+//! | `copy_value {vault_id, item_id, field, url, top_url}` (`field` = `username`, `password`, `totp`) | `result` = the value; `origin_mismatch` unless the item matches `url` by its own rules (logged). `approve: true` (D116, also on `totp`; ignored by an older daemon): a login that doesn't match is served after the owner's approval in the desktop's prompt (the username without one), refused or no answer = `origin_mismatch` |
 //! | `totp {vault_id, item_id, url, top_url}` | `result` = `{code, period, remaining_s}`; `origin_mismatch` as above; `no_totp` |
-//! | `find_for_save {url, username, password}` | `result` = `{action:"same"}`, `{action:"update",vault_id,item_id,sensitive}` or `{action:"new"}` |
+//! | `find_for_save {url, username, password}` | `result` = `{action:"same"}`, `{action:"update",vault_id,item_id,sensitive}`, `{action:"never"}` (D115: the host is on the account's "Never here" list) or `{action:"new"}` |
+//! | `never_save {url}`, `set_never_save {url, on}` (D115) | `result` = `{never}`, `{changed}`; the account's "Never here" list by the page's exact host; `bad_url`, `too_many`; an ordinary commit (online), no touch |
 //! | `save_login {url, username, password, title, vault_id}` | `result` = `{vault_id, item_id}`; `vault_choice_required`, `not_writable`, `no_writable_vault` |
 //! | `update_password {vault_id, item_id, url, password}` | `{"type":"ok","id"}`; `no_match` (siblings too); a sensitive item asks for the master password first (`reauth_required` if refused) |
 //! | `writable_vaults` | `result` = `[{vault_id, name}]` |
+//! | `recipes {url, top_url}`, `recipe_values {vault_id, item_id, url, top_url}`, `recipe_links {url, top_url, form}`, `save_recipe {url, top_url, recipe, vault_id?}` (F5, form-fill.md §14.4) | `result` = the recipe rows; the rows with resolved values (the recipe's own host only: `origin_mismatch`; a sensitive recipe asks for the master password first); per value of the form the saved item it equals or `null`; `{vault_id, item_id}` (`not_https`, `no_fields`, `too_many`, `bad_field`, `bad_link`, `rate_limited`) |
 //! | `allow_frame_origin {vault_id, item_id, frame_url, top_url}` | `{"type":"ok","id"}`; `no_match` unless the item is a match for the frame (logged), `not_cross_origin`; a sensitive item asks for the master password first (`reauth_required` if refused) |
 //! | `passkey_create_preflight`, `passkey_get_candidates {options_json, frame_url, top_url, ancestor_origins}` | `result` = the WASM JSON |
 //! | `passkey_create_prepare {…, vault_id, request_id}`, `passkey_create_commit {request_id}`, `passkey_create_discard {request_id}` | `result` = `null`, `{credential, vault_id, item_id}`, `null`; every create asks for a user verification in the daemon's prompt (D66: the quick-unlock PIN, else the master password; the master password for a sensitive login; UV only then; refused → `reauth_required`) |

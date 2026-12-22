@@ -1,4 +1,12 @@
-//! D65: the browser extension paired with this daemon (TM-R42 as amended by D65). Linux only.
+//! D65: the browser extension paired with this daemon (TM-R42 as amended by D65), on Linux
+//! and on Windows (D103).
+//!
+//! **Windows** (`pvault-winsvc`): the same protocol, checks and prompts, with these differences.
+//! The prompts show in the owner's vault window (there is no prompt overlay; with no window open
+//! the request fails and the window opens). The approval touch is Windows' own dialog, PIN + touch.
+//! The two files are in the app's data directory with a DACL for the user only (`private`).
+//! `paste_*`, `rotation_*` and `passkey_*` requests answer `unsupported` (`served_on`). Card fills
+//! and identity numbers ask for the master password, not the quick-unlock PIN (D66 is Linux only).
 //!
 //! `pvault-nm-host` relays the extension's native-messaging protocol v2 messages as
 //! [`Request::NmMessage`]; this module parses them, pairs, authenticates and serves. The protocol is
@@ -102,6 +110,8 @@ mod identity;
 mod items;
 pub mod limit;
 mod pastes;
+mod private;
+mod recipe;
 mod rotation;
 pub mod store;
 use pvault_core::matcher::view;
@@ -144,6 +154,15 @@ pub const MAX_LABEL: usize = 64;
 pub const NM_PROTOCOL: u64 = 2;
 /// `open_app`: at most one launch per connection in this long (more answer `busy`).
 pub const OPEN_APP_INTERVAL: Duration = Duration::from_secs(2);
+/// What a paired browser can't ask on Windows, by the prefix of the request type: Paste and rotation
+/// (D103), and passkeys (D66, their user verification, is Linux only; D103 doesn't name it).
+const NOT_ON_WINDOWS: [&str; 3] = ["paste_", "rotation_", "passkey_"];
+
+/// Whether the daemon serves paired requests of type `kind` on this platform.
+fn served_on(windows: bool, kind: &str) -> bool {
+    !(windows && NOT_ON_WINDOWS.iter().any(|p| kind.starts_with(p)))
+}
+
 /// Time the `pairing_removed` event gets before the connection closes.
 const REMOVED_GRACE: Duration = Duration::from_millis(250);
 
@@ -293,6 +312,9 @@ pub(crate) struct In {
     pub(crate) captured: Option<Value>,
     /// `update_identity` / `update_card`: the accepted change keys.
     pub(crate) accepted: Vec<String>,
+    /// F5 (form-fill.md §14.4): `recipe_links`' `{record, values}` and `save_recipe`'s recipe.
+    pub(crate) form: Option<Value>,
+    pub(crate) recipe: Option<Value>,
     /// F4 (form-fill.md §12.8) `card_values`: the value kinds the preview showed.
     pub(crate) fields: Vec<String>,
     /// D72 paste requests (`pastes`): the paste, the reveal rule, and `paste_send`'s fields.
@@ -306,6 +328,11 @@ pub(crate) struct In {
     pub(crate) pinned: Option<bool>,
     /// `save_card`: also write the typed CVV (the owner ticked it).
     pub(crate) save_cvv: bool,
+    /// `set_never_save` (D115): on the list or off it.
+    pub(crate) on: Option<bool>,
+    /// `copy_value` / `totp` (D116): ask in the desktop's prompt for a login that doesn't match the
+    /// page, instead of refusing.
+    pub(crate) approve: bool,
 }
 
 /// One item of `item_icons`.
@@ -555,6 +582,8 @@ pub struct NmService<T: DaemonTransport> {
     /// Failed pairings, daemon-wide ([`limit`]).
     limit: Arc<Mutex<PairLimit>>,
     clock: Arc<dyn Clock>,
+    /// [`Self::set_open_window`].
+    open_window: std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>,
 }
 
 fn lock<V>(m: &Mutex<V>) -> std::sync::MutexGuard<'_, V> {
@@ -592,6 +621,7 @@ pub fn install_with_clock<T: DaemonTransport>(
         pair_timeout,
         limit: Arc::new(Mutex::new(PairLimit::default())),
         clock,
+        open_window: std::sync::OnceLock::new(),
     });
     daemon.set_nm_hook(svc.clone());
     svc
@@ -680,6 +710,12 @@ impl<T: DaemonTransport> NmHook for NmService<T> {
 }
 
 impl<T: DaemonTransport> NmService<T> {
+    /// What `open_app` does on a daemon without the tray panel's hooks (Windows: `pvault-winsvc`'s
+    /// own launcher), once. It may block: it runs on a blocking thread.
+    pub fn set_open_window(&self, open: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.open_window.set(open);
+    }
+
     fn daemon(&self) -> Result<Arc<D<T>>, NmErr> {
         self.daemon
             .upgrade()
@@ -817,6 +853,9 @@ impl<T: DaemonTransport> NmService<T> {
             "auth_finish" => self.auth_finish(peer, m),
             kind if items::PAIRED.contains(&kind) => {
                 let mut paired = self.paired(peer)?;
+                if !served_on(cfg!(windows), kind) {
+                    return Err(NmErr::new("unsupported", "not available on Windows"));
+                }
                 paired.origin = m
                     .url
                     .as_deref()
@@ -1368,6 +1407,33 @@ impl<T: DaemonTransport> NmService<T> {
                     Err(e) => Err(NmErr::from_ipc(&e)),
                 }
             }
+            "save_recipe" => {
+                let limiter = lock(&self.conns)
+                    .get(&conn_id)
+                    .map(|c| c.corrections.clone())
+                    .ok_or_else(revoked)?;
+                if daemon.vault().is_none() {
+                    return Err(locked());
+                }
+                let r = daemon
+                    .with_vault("browser", Duration::ZERO, |vault: Arc<Vault<T>>| {
+                        let d = daemon.clone();
+                        async move {
+                            Ok(
+                                Box::pin(recipe::save_recipe(&d, &vault, paired, m, &limiter))
+                                    .await,
+                            )
+                        }
+                    })
+                    .await;
+                match r {
+                    Ok(r) => r,
+                    Err(e) if e.code == ErrorCode::Timeout || e.code == ErrorCode::Locked => {
+                        Err(locked())
+                    }
+                    Err(e) => Err(NmErr::from_ipc(&e)),
+                }
+            }
             "save_identity" | "update_identity" => {
                 let limiter = lock(&self.conns)
                     .get(&conn_id)
@@ -1619,11 +1685,17 @@ impl<T: DaemonTransport> NmService<T> {
     }
 
     /// `open_app`: opens or focuses the vault window through the tray's launcher (the tray panel's
-    /// `OpenApp` path), at most once per [`OPEN_APP_INTERVAL`] per connection (else `busy`).
+    /// `OpenApp` path; Windows: [`Self::set_open_window`]), at most once per [`OPEN_APP_INTERVAL`] per connection (else `busy`).
     fn open_app(&self, conn_id: u64, paired: &Paired, daemon: &D<T>) -> Result<(), NmErr> {
-        let hooks = daemon
-            .hooks()
-            .map_err(|_| NmErr::new("unsupported", "this daemon can't open the vault window"))?;
+        let open: Arc<dyn Fn() + Send + Sync> = match self.open_window.get() {
+            Some(f) => f.clone(),
+            None => {
+                let hooks = daemon.hooks().map_err(|_| {
+                    NmErr::new("unsupported", "this daemon can't open the vault window")
+                })?;
+                Arc::new(move || hooks.open_app())
+            }
+        };
         let now = self.clock.now_ms();
         {
             let mut conns = lock(&self.conns);
@@ -1644,7 +1716,7 @@ impl<T: DaemonTransport> NmService<T> {
         );
         // The launcher blocks (Hyprland focus, a spawn): off the runtime, not awaited, like the
         // tray panel's `OpenApp`.
-        drop(tokio::task::spawn_blocking(move || hooks.open_app()));
+        drop(tokio::task::spawn_blocking(move || open()));
         Ok(())
     }
 }
@@ -1935,7 +2007,36 @@ impl<T: DaemonTransport> PairFlow<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::origin_of;
+    use super::{items, origin_of, served_on};
+
+    /// D103: Windows serves every paired request but Paste, rotation and passkeys; Linux all.
+    #[test]
+    fn served_per_platform() {
+        let refused: Vec<&str> = items::PAIRED
+            .iter()
+            .copied()
+            .filter(|k| !served_on(true, k))
+            .collect();
+        for k in super::pastes::KINDS {
+            assert!(refused.contains(k), "{k}");
+        }
+        assert_eq!(
+            refused
+                .iter()
+                .filter(|k| k.starts_with("rotation_"))
+                .count(),
+            super::rotation::KINDS.len()
+        );
+        assert_eq!(
+            refused.iter().filter(|k| k.starts_with("passkey_")).count(),
+            6
+        );
+        assert_eq!(
+            refused.len(),
+            super::pastes::KINDS.len() + super::rotation::KINDS.len() + 6
+        );
+        assert!(items::PAIRED.iter().all(|k| served_on(false, k)));
+    }
 
     /// A full `item_icons` answer of 64×64 icons stays under the browser's 1 MiB host → extension
     /// limit, and the largest `set_item_icon` fits the host's inbound limit.

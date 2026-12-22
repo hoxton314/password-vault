@@ -58,6 +58,30 @@ pub fn identity_capture(request_json: &str) -> Result<String, JsError> {
     pvault_core::formfill::identity::capture_json(request_json).map_err(|e| js_err(e.code()))
 }
 
+/// The fields of a form that may go into a recipe (form-fill.md §14.2, F5): `{record, values: [{group,
+/// field, value}]}` in, the rows `[{group, field, label, anchor, value}]` out; passwords, one-time codes,
+/// card values and ID numbers are cut here. **The rows hold the form's values.**
+///
+/// Errors (`Error.message`): `malformed`, `too_large`.
+#[wasm_bindgen(js_name = recipeDraft)]
+pub fn recipe_draft(request_json: &str) -> Result<String, JsError> {
+    pvault_core::formfill::recipe::recipe_draft_json(request_json)
+        .map(|s| s.to_string())
+        .map_err(|e| js_err(e.code()))
+}
+
+/// How a recipe fills a page (form-fill.md §14.3): `{record, rows}` in (`rows` = `recipeValues`), the
+/// preview `[{id, label, group?, field?, value?, option?, skip?}]` out. **The rows hold values**: show
+/// them only in the extension's own pages, send only the previewed ones to the frame on Fill.
+///
+/// Errors (`Error.message`): `malformed`, `too_large`.
+#[wasm_bindgen(js_name = recipePlan)]
+pub fn recipe_plan(request_json: &str) -> Result<String, JsError> {
+    pvault_core::formfill::recipe::recipe_plan_json(request_json)
+        .map(|s| s.to_string())
+        .map_err(|e| js_err(e.code()))
+}
+
 /// How many identity fields of a group an identity has values for (the preview's default pick,
 /// §11.6): `{record, group, kinds}` in (the identity row's `kinds`).
 ///
