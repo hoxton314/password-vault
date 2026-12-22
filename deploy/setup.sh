@@ -1057,7 +1057,9 @@ if [ "$MODE" = dry ]; then
   mkdir -p "$OUT"
   PV_UID=$(id -u pvault 2>/dev/null || echo 990); PV_GID=$(id -g pvault 2>/dev/null || echo 990)
   WHOIS_UID=$(id -u pvault-whois 2>/dev/null || echo 991)
-  CADDY_GID=$(getent group "$PROXY_GROUP" | cut -d: -f3)
+  # No proxy on this machine (a dry run elsewhere): a stand-in id, like the ones above.
+  CADDY_GID=$(getent group "$PROXY_GROUP" | cut -d: -f3) \
+    || { CADDY_GID=989; echo "  note: no group $PROXY_GROUP on this machine; rendered with the sample gid $CADDY_GID"; }
   IMAGE_REF=$IMG:$(git -C "$REPO" rev-parse --verify "$REV^{commit}")
   TOKEN_HASH=SAMPLEONLYxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; PUSHOVER=1
   resolve_apple
@@ -1183,7 +1185,7 @@ users() {
   [ -z "$(getent group pvault | cut -d: -f4)" ] \
     || die "group pvault has members ($(getent group pvault | cut -d: -f4)); it must contain only the server uid"
   PV_UID=$(id -u pvault); PV_GID=$(id -g pvault); WHOIS_UID=$(id -u pvault-whois)
-  CADDY_GID=$(getent group "$PROXY_GROUP" | cut -d: -f3)
+  CADDY_GID=$(getent group "$PROXY_GROUP" | cut -d: -f3) || CADDY_GID=  # the next line explains
   [ -n "$CADDY_GID" ] || die "no group $PROXY_GROUP (PVAULT_PROXY_GROUP in $HOST_ENV)"
   # Gate 2 trusts X-Pvault-Peer from server.sock's peer; the server serves only the proxy's primary
   # group there, and no one else may share that group (audit run 1, hardening).
