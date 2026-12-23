@@ -301,6 +301,39 @@ image]`, `[role=button]`, no links), up to 64. A click on a control that is in n
 outside every form, a button rendered after the last answer) counts by structure only; the fetch
 snapshot path (a password field that disappears after a fetch) still catches those logins.
 
+### 7.6 Is it a password to save? (D123)
+
+A page draws the same field for an account's password and for an API key pasted into its settings.
+§6.3 rule 2 types both as a password on purpose: a fill has to find the field. Whether a *sent* value is
+worth offering to save is a second question, answered by `formfill::save::verdict` from the same record,
+the field, whether an account name went with it, and the **shape** of the value (`shape`: a known key
+prefix, a private key, a JWT; or random text longer than people's passwords). The value is looked at in
+the core and dropped; it is in no answer.
+
+The answer is `{kind, offer, sure, ask?}`, `kind` one of `login`, `signup`, `change`, `secret`, `code`,
+`unknown`. In this order:
+
+1. a one-time code, a card's security code, a field that is no password: `code`, not offered;
+2. the field calls itself a key, a token or a secret and not a password, or the value is a known key:
+   `secret`, not offered;
+3. a new password that is repeated, or on a form that says sign-up or change: `signup` / `change`, offered;
+4. the form says sign-in, sign-up or "forgot password": `login` / `signup`, offered (a token-shaped value
+   without an account name: not offered, unsure);
+5. nothing says it is an account: a token-shaped value is a `secret`; an account name and a password on a
+   form without settings words and without a button that stores something is offered as a `login`, unsure;
+   the rest is `unknown`, not offered.
+
+A wrong "no" must not lose a password: the client keeps a way to save the last sent password by hand.
+
+`ask` is there only when the answer is unsure: the form in words (labels, placeholders, the field's
+code name, headings, buttons; at most 80 characters each, e-mails, links and numbers of three digits or
+more masked), whether an account name was sent, nothing else: **no value, no address of the page**. A client
+may give it to an outside classifier if the owner turned that on (off by default; Goon can use
+TypeSafe's Jev with the owner's own key) and replace `offer` with its answer; without an answer
+`offer` stands.
+
+Goon uses it. The extension keeps §7.3 alone for now.
+
 ## 8. Training and fixtures
 
 - **Corpus**: our own HTML pages (written for this project with made-up brands, never copied from real
