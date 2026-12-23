@@ -4,9 +4,11 @@
 //! helper and the server agree on the schema by construction.
 //!
 //! - [`clients`]: `clients.conf` against the live netmap (`tailscale status --json` on stdin).
-//! - [`db`]: the two read-only queries setup needs, the nightly backup copy, `integrity_check`.
+//! - [`db`]: the two read-only queries setup needs, the nightly backup copy and its recorded times,
+//!   `integrity_check`.
 //! - [`audit`]: the audit hash chain and its anchor outside the database (review finding 9).
-//! - [`restore`]: `restore_pending` and the post-restore review list (review findings 2, 8).
+//! - [`restore`]: `restore_pending` and the post-restore review list (review findings 2, 8); what a
+//!   rollback of an upgrade would lose (D123).
 //! - [`token`]: the one-time sign-up token and its hash (D41).
 //! - [`mds`]: the FIDO metadata BLOB (fetch, import, status; api.md §20.2).
 //! - [`policy`]: `policy.toml`, checked by the server's own parser (install-policy.md §8).

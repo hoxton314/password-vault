@@ -55,6 +55,7 @@ pub(crate) struct Fetched {
     pub recovery: Option<RecoveryBanner>,
     pub events: Vec<super::wire::AccountEvent>,
     pub security_key_count: u64,
+    pub backup: Option<super::wire::BackupTimes>,
 }
 
 /// How often a sync is read again when a vault key rotation landed in the middle of it.
@@ -423,6 +424,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             recovery: a.recovery,
             events: j.events,
             security_key_count: j.security_key_count,
+            backup: j.backup,
         })
     }
 
@@ -493,6 +495,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             mp_max_age_s: f.mp_max_age_s,
             recovery: f.recovery,
             security_key_count: f.security_key_count,
+            backup: f.backup,
             vaults,
         });
         if let Some(s) = &mut self.session {
@@ -540,5 +543,12 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// Registered security keys, per the last sync.
     pub fn security_key_count(&self) -> Option<u64> {
         self.account.as_ref().map(|a| a.security_key_count)
+    }
+
+    /// When the server's data was last backed up, per the last sync (D123). `None` before the first
+    /// sync and from a server that doesn't say; a field that is `None` means that server has not
+    /// recorded such a backup yet.
+    pub fn backup_times(&self) -> Option<super::BackupTimes> {
+        self.account.as_ref().and_then(|a| a.backup)
     }
 }

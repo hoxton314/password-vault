@@ -324,6 +324,7 @@ pub(crate) struct AccountView {
     pub mp_max_age_s: i64,
     pub recovery: Option<RecoveryBanner>,
     pub security_key_count: u64,
+    pub backup: Option<super::wire::BackupTimes>,
     pub vaults: BTreeMap<VaultId, VaultView>,
 }
 

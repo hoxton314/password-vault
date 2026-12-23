@@ -416,6 +416,18 @@ pub(crate) struct SyncVaultWire {
     pub grant: Vec<u8>,
 }
 
+/// When the server's data was last backed up (api.md §5.2, D123), server times in ms. `None` in a
+/// field: the server has not recorded one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub struct BackupTimes {
+    /// The last snapshot that passed its checks.
+    #[serde(default)]
+    pub last_ok_ms: Option<i64>,
+    /// The last snapshot that also got its encrypted copy.
+    #[serde(default)]
+    pub last_encrypted_ms: Option<i64>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct SyncWire {
     pub account: SyncAccountWire,
@@ -424,6 +436,9 @@ pub(crate) struct SyncWire {
     pub events: Vec<AccountEvent>,
     #[serde(default)]
     pub security_key_count: u64,
+    /// Absent from servers before D123.
+    #[serde(default)]
+    pub backup: Option<BackupTimes>,
 }
 
 #[derive(Deserialize)]
@@ -707,6 +722,41 @@ mod tests {
             "session_id": "x", "kind": "mp", "token_expires_at": 1, "absolute_expires_at": 2,
             "next_challenge": "AAAA", "account_state": "active" } });
         assert!(parse::<WithSession>(&serde_json::to_vec(&bad).unwrap(), "s").is_err());
+    }
+
+    #[test]
+    fn sync_backup_times_are_optional() {
+        let sync = |backup: Option<Value>| {
+            let mut j = serde_json::json!({
+                "account": {
+                    "account_id": AccountId::from_bytes([1; 16]), "state": "active",
+                    "user_key_epoch": 1, "bundle_kek": "", "bundle_recovery": "", "mp_max_age_s": 1,
+                    "head": "", "chain": [] },
+                "vaults": [] });
+            if let Some(b) = backup {
+                j["backup"] = b;
+            }
+            parse::<SyncWire>(&serde_json::to_vec(&j).unwrap(), "s")
+                .unwrap()
+                .backup
+        };
+        // A server before D123 says nothing.
+        assert_eq!(sync(None), None);
+        assert_eq!(
+            sync(Some(
+                serde_json::json!({ "last_ok_ms": null, "last_encrypted_ms": null })
+            )),
+            Some(BackupTimes::default())
+        );
+        assert_eq!(
+            sync(Some(
+                serde_json::json!({ "last_ok_ms": 20, "last_encrypted_ms": 10, "later": 1 })
+            )),
+            Some(BackupTimes {
+                last_ok_ms: Some(20),
+                last_encrypted_ms: Some(10),
+            })
+        );
     }
 
     #[test]

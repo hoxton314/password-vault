@@ -132,9 +132,9 @@ pub use vault_rotation::{
     VaultKeysRotated,
 };
 pub use wire::{
-    AccountEvent, AccountState, Ceremony, CeremonyAnswer, CeremonyStatus, DeviceInfo, DeviceWire,
-    HeadWire, Meta, PasteDevice, RecoveryBanner, RecoveryStarted, RegisteredKey, RegistrationData,
-    SecurityKey, SessionInfo, SessionKind,
+    AccountEvent, AccountState, BackupTimes, Ceremony, CeremonyAnswer, CeremonyStatus, DeviceInfo,
+    DeviceWire, HeadWire, Meta, PasteDevice, RecoveryBanner, RecoveryStarted, RegisteredKey,
+    RegistrationData, SecurityKey, SessionInfo, SessionKind,
 };
 
 use state::{AccountView, SessionToken, UnlockKeys};

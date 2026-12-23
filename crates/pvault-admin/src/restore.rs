@@ -8,11 +8,15 @@
 //!   revocations, key removals and MP changes made after the backup. With the replaced database (the
 //!   data dir `restore.sh` moved aside) it names exactly those; without it (the array was lost) it
 //!   lists every device and key with times, so the owner can repeat them from memory.
+//! - [`changes`]: what clients did since a backup, which going back to it would lose. A rollback of an
+//!   upgrade (`setup.sh --rollback`) restores without `restore_pending` only when there is nothing:
+//!   the clients then find exactly the state they last saw.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
+use pvault_server::db::audit::{self, AnchorCheck};
 use pvault_server::db::meta;
 use rusqlite::Connection;
 
@@ -299,4 +303,120 @@ pub fn review(
         );
     }
     Ok((out, actions))
+}
+
+/// Audit events that change nothing a restore could lose: sign-ins, step-ups, client reports. Any
+/// other successful event counts as a change, including ones this list doesn't know.
+const NO_CHANGE: &[&str] = &[
+    "login",
+    "unlock",
+    "stepup",
+    "gate_denied",
+    "rate_limited",
+    "agent_session_started",
+    "agent_session_ended",
+    "export_performed",
+    "kit_self_test",
+];
+
+fn keyed<T>(
+    c: &Connection,
+    sql: &str,
+    value: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> AdminResult<BTreeMap<Vec<u8>, T>> {
+    let e = |e: rusqlite::Error| format!("reading the database: {e}");
+    let mut st = c.prepare(sql).map_err(e)?;
+    let rows = st
+        .query_map([], |r| Ok((r.get(0)?, value(r)?)))
+        .map_err(e)?;
+    rows.collect::<Result<_, _>>().map_err(e)
+}
+
+/// `restore changes <live.db> --since <db>`: one line per kind of change in `live` that the older copy
+/// `since` doesn't have; empty if clients changed nothing. `since` may have an older schema. Sign-ins
+/// and locks are not changes: after a restore the client just signs in again.
+pub fn changes(live: &Path, since: &Path, now: i64) -> AdminResult<Vec<String>> {
+    let (l, s) = (db::open_existing(live)?, db::open_existing(since)?);
+    if db::schema_version(&l)? == 0 || db::schema_version(&s)? == 0 {
+        return Err("not a server database".into());
+    }
+    let mut out = Vec::new();
+
+    let heads = "SELECT account_id, MAX(seq) FROM account_manifests GROUP BY account_id";
+    let (a, b) = (
+        keyed(&l, heads, |r| r.get::<_, i64>(1))?,
+        keyed(&s, heads, |r| r.get::<_, i64>(1))?,
+    );
+    if a != b {
+        out.push("the account changed (keys, devices, vaults or master password)".to_owned());
+    }
+    let heads = "SELECT vault_id, head_seq FROM vaults WHERE deleted_at IS NULL";
+    let (a, b) = (
+        keyed(&l, heads, |r| r.get::<_, i64>(1))?,
+        keyed(&s, heads, |r| r.get::<_, i64>(1))?,
+    );
+    if a != b {
+        let saves: i64 = a
+            .iter()
+            .map(|(id, seq)| (seq - b.get(id).copied().unwrap_or(0)).max(0))
+            .sum();
+        out.push(format!("entries were saved or deleted ({saves} change(s))"));
+    }
+
+    let pastes = |c: &Connection| -> AdminResult<BTreeMap<Vec<u8>, (i64, Option<i64>)>> {
+        if !db::has_table(c, "pastes")? {
+            return Ok(BTreeMap::new());
+        }
+        keyed(
+            c,
+            "SELECT paste_id, updated_at, expires_at FROM pastes WHERE state = 'complete'",
+            |r| Ok((r.get(1)?, r.get(2)?)),
+        )
+    };
+    let (a, b) = (pastes(&l)?, pastes(&s)?);
+    let new = a.iter().filter(|(id, p)| b.get(*id) != Some(p)).count();
+    // One that merely expired would expire again.
+    let gone = b
+        .iter()
+        .filter(|(id, (_, expires))| !a.contains_key(*id) && expires.is_none_or(|t| t > now))
+        .count();
+    if new + gone > 0 {
+        out.push(format!(
+            "pastes changed ({new} added or changed, {gone} deleted or taken)"
+        ));
+    }
+
+    // A session that was ended on purpose would work again.
+    let ended = "SELECT session_id, 0 FROM sessions
+                 WHERE ended_at IS NOT NULL AND end_reason NOT IN ('expired', 'lock')";
+    let open = "SELECT session_id, 0 FROM sessions WHERE ended_at IS NULL";
+    let (a, b) = (keyed(&l, ended, |_| Ok(()))?, keyed(&s, open, |_| Ok(()))?);
+    let n = a.keys().filter(|id| b.contains_key(*id)).count();
+    if n > 0 {
+        out.push(format!("{n} session(s) were signed out"));
+    }
+
+    let audit_err = |e: pvault_server::ApiError| format!("audit log: {}", e.code);
+    let head = audit::head(&s).map_err(audit_err)?;
+    if let Some((id, hash)) = head
+        && audit::check_anchor(&l, id, &hash).map_err(audit_err)? != AnchorCheck::Ok
+    {
+        out.push("the audit log doesn't continue the backup's".to_owned());
+    }
+    let e = |e: rusqlite::Error| format!("audit log: {e}");
+    let mut st = l
+        .prepare("SELECT ts, event FROM audit_log WHERE id > ?1 AND outcome = 'ok' ORDER BY id")
+        .map_err(e)?;
+    let rows = st
+        .query_map([head.map_or(0, |h| h.0)], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })
+        .map_err(e)?;
+    for r in rows {
+        let (ts, event) = r.map_err(e)?;
+        if !NO_CHANGE.contains(&event.as_str()) {
+            out.push(format!("{}  {}", when(Some(ts)), clean(&event)));
+        }
+    }
+    Ok(out)
 }

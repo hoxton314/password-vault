@@ -2198,6 +2198,21 @@ async fn sync_reads_for_every_role_and_chain_rules() {
     let j = w.get(&format!("/v1/sync?events_after={last}")).await.json();
     assert!(j["events"].as_array().unwrap().is_empty());
     assert_eq!(j["security_key_count"], 0);
+    // The last good backup (D123): nothing recorded, then what the backup script recorded.
+    assert_eq!(
+        j["backup"],
+        json!({ "last_ok_ms": null, "last_encrypted_ms": null })
+    );
+    w.app.db(|c| {
+        use pvault_server::db::meta;
+        meta::set_ms(c, meta::BACKUP_LAST_OK_MS, 2_000)?;
+        meta::set_ms(c, meta::BACKUP_LAST_ENCRYPTED_MS, 1_000)
+    });
+    let b = w.get("/v1/sync").await.json()["backup"].clone();
+    assert_eq!(
+        b,
+        json!({ "last_ok_ms": 2_000, "last_encrypted_ms": 1_000 })
+    );
     assert_eq!(j["server_time"], w.app.now());
     // Unauthenticated.
     w.app
