@@ -859,6 +859,43 @@ async fn rotation_queue_generate_and_health_over_ipc() {
         rev = a.act(&item, rev, good).await.unwrap();
     }
 
+    // --- a password changed by hand is off the list (D123) ----------------------------------------
+    let e = a.entry(&item).await;
+    let edit = async |rev: u64, title: &str, password: &str| {
+        let mut draft = login(title, "https://shop.example.test/");
+        draft.fields[1].value = SecretField::from_str_copy(password);
+        match a
+            .call(Request::UpdateItem {
+                item: item.clone(),
+                base_revision: rev,
+                draft,
+            })
+            .await
+        {
+            Reply::ItemSaved { revision, .. } => revision,
+            other => panic!("{other:?}"),
+        }
+    };
+    let rev = edit(e.revision, "Shop", "fake-by-hand-1").await;
+    let listed = async || {
+        let q = a.queue().await;
+        (q.ready.iter().chain(&q.waiting).chain(&q.needs_you)).any(|e| e.item_id == item)
+    };
+    assert!(!listed().await, "done");
+    // Flagged again, an edit that leaves the password alone changes nothing about it.
+    let rev = a.act(&item, rev, flag()).await.unwrap();
+    let rev = edit(rev, "Shop (renamed)", "fake-by-hand-1").await;
+    assert_eq!(a.entry(&item).await.state, "pending");
+    drop(a.owner.events()); // whatever came until now
+    let mut events = a.owner.events();
+    edit(rev, "Shop (renamed)", "fake-by-hand-2").await;
+    assert!(!listed().await, "done again");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !matches!(events.recv().await.unwrap(), Event::RotationChanged { .. }) {}
+    })
+    .await
+    .expect("the queue's views are told");
+
     // --- after a lock nobody is the owner: refused ------------------------------------------------
     a.call(Request::Lock).await;
     assert_eq!(

@@ -750,3 +750,122 @@ fn account_closed_retires_a_stray_candidate() {
     assert_eq!(ld(&det).history[0].reason, HistoryReason::UnusedCandidate);
     roundtrip(&ov, &det);
 }
+
+/// What an edit does before it calls [`password_changed`].
+fn edit_password(ov: &mut Overview, det: &mut Details, new: &str, now: Ms) -> bool {
+    let (OverviewBody::Login(lo), DetailsBody::Login(l)) = (&mut ov.body, &mut det.body) else {
+        unreachable!()
+    };
+    assert!(l.set_password(
+        lo,
+        Some(pw(new)),
+        now,
+        HistoryReason::Edited,
+        Some(HistoryVia::Manual)
+    ));
+    password_changed(ov, det, aid(9), now)
+}
+
+fn assert_done(ov: &Overview, det: &Details, now: Ms) {
+    let b = r(ov);
+    assert_eq!(b.state, RotationState::Rotated);
+    assert!(!b.needs_rotation && b.reasons.is_empty() && !b.has_candidate);
+    assert_eq!((b.snooze_until, b.retry_after), (None, None));
+    assert_eq!(b.last_rotated_at, Some(now));
+    let a = &attempts(det)[0];
+    assert_eq!(
+        (a.outcome.as_str(), a.ended_at, &a.via),
+        (outcome::ROTATED, Some(now), &AttemptVia::Manual)
+    );
+    roundtrip(ov, det);
+}
+
+/// D123: a password changed by hand takes the login off the list, from every waiting state.
+#[test]
+fn a_password_changed_by_hand_leaves_the_list() {
+    let now = T0 + 100;
+    // pending
+    let (mut ov, mut det) = item();
+    assert!(edit_password(&mut ov, &mut det, "synthetic-hand", now));
+    assert_done(&ov, &det, now);
+    assert_eq!(attempts(&det)[0].attempt_id, aid(9));
+    // skipped for good: the snooze ends
+    let (mut ov, mut det) = item();
+    skip(&mut ov, &mut det, Snooze::Never, T0).unwrap();
+    assert!(edit_password(&mut ov, &mut det, "synthetic-hand", now));
+    assert_done(&ov, &det, now);
+    // in progress, no candidate: the open attempt is the one that ends
+    let (mut ov, mut det) = item();
+    start(&mut ov, &mut det, aid(1), T0).unwrap();
+    assert!(edit_password(&mut ov, &mut det, "synthetic-hand", now));
+    assert_done(&ov, &det, now);
+    assert_eq!(attempts(&det).len(), 1);
+    // site broken
+    let (mut ov, mut det) = item();
+    start(&mut ov, &mut det, aid(1), T0).unwrap();
+    site_broken(&mut ov, &mut det, T0 + 1).unwrap();
+    assert!(edit_password(&mut ov, &mut det, "synthetic-hand", now));
+    assert_done(&ov, &det, now);
+    // done already, or never in the queue: nothing to do
+    assert!(!edit_password(&mut ov, &mut det, "synthetic-more", now + 1));
+    assert_eq!(r(&ov).last_rotated_at, Some(now));
+    if let OverviewBody::Login(l) = &mut ov.body {
+        l.rotation = None;
+    }
+    assert!(!edit_password(&mut ov, &mut det, "synthetic-last", now + 2));
+}
+
+/// D123 with a generated password waiting: confirmed when it is the one, kept in the history when it
+/// wasn't used, and left to the owner when it may be live.
+#[test]
+fn a_password_changed_by_hand_and_the_candidate() {
+    let now = T0 + 100;
+    let retired = |det: &Details, what: &str| {
+        (ld(det).history.iter())
+            .find(|h| h.password.expose_secret() == what)
+            .map(|h| h.reason.clone())
+    };
+    for step in [None, Some(SubStep::Submitted), Some(SubStep::Verifying)] {
+        let (mut ov, mut det) = with_candidate();
+        if let Some(s) = step.clone() {
+            set_sub_step(&mut ov, &mut det, s).unwrap();
+        }
+        assert!(edit_password(&mut ov, &mut det, "synthetic-new", now));
+        assert_done(&ov, &det, now);
+        assert_eq!(ld(&det).password, Some(pw("synthetic-new")));
+        assert_eq!(retired(&det, "synthetic-old"), Some(HistoryReason::Edited));
+        assert_eq!(retired(&det, "synthetic-new"), None);
+
+        let (mut ov, mut det) = with_candidate();
+        if let Some(s) = step.clone() {
+            set_sub_step(&mut ov, &mut det, s).unwrap();
+        }
+        let changed = edit_password(&mut ov, &mut det, "synthetic-hand", now);
+        assert_eq!(ld(&det).password, Some(pw("synthetic-hand")));
+        if step.is_none() {
+            assert!(changed);
+            assert_done(&ov, &det, now);
+            assert_eq!(
+                retired(&det, "synthetic-new"),
+                Some(HistoryReason::UnusedCandidate)
+            );
+        } else {
+            assert!(!changed);
+            assert_eq!(state(&ov), RotationState::InProgress);
+            assert!(r(&ov).has_candidate && r(&ov).needs_rotation);
+            roundtrip(&ov, &det);
+        }
+    }
+}
+
+/// Removing the password isn't changing it.
+#[test]
+fn a_removed_password_stays_on_the_list() {
+    let (mut ov, mut det) = item();
+    let (OverviewBody::Login(lo), DetailsBody::Login(l)) = (&mut ov.body, &mut det.body) else {
+        unreachable!()
+    };
+    assert!(l.set_password(lo, None, T0, HistoryReason::Edited, None));
+    assert!(!password_changed(&mut ov, &mut det, aid(9), T0));
+    assert_eq!(state(&ov), RotationState::Pending);
+}

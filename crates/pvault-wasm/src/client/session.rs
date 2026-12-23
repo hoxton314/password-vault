@@ -18,7 +18,7 @@ use pvault_core::matcher::{
     validate_allowed_frame_origin,
 };
 use pvault_core::model::{
-    AllowedFrameOrigin, CommonDetails, CommonOverview, Details, DetailsBody, Extra,
+    AllowedFrameOrigin, AttemptId, CommonDetails, CommonOverview, Details, DetailsBody, Extra,
     FrameOriginEntry, HistoryReason, HistoryVia, LoginDetails, LoginOverview, OtpAlg, OtpKind,
     Overview, OverviewBody, UrlEntry, WebEntry, WebMode,
 };
@@ -1064,6 +1064,8 @@ impl<T: Transport> Session<T> {
         ) {
             return Ok(());
         }
+        let attempt = AttemptId::random(&mut OsRng).map_err(|_| "rng")?;
+        pvault_core::rotation::password_changed(&mut ov, &mut det, attempt, now);
         ov.common.updated_at = now;
         ov.common.updated_by = Some(device_id);
         let edit = ItemEdit::update(base, &ov, &det).map_err(ce)?;

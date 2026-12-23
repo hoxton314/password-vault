@@ -30,13 +30,14 @@ use std::collections::BTreeMap;
 
 use pvault_core::formfill::template::parse_site;
 use pvault_core::model::{
-    Address, AgentPolicy, AllowedFrameOrigin, AndroidAppEntry, CardDetails, CardOverview,
-    CommonDetails, CommonOverview, ConfirmMode, CustomField, CustomFieldId, Details, DetailsBody,
-    Extra, FieldKind, FormRecipeDetails, FrameOriginEntry, HistoryEntry, HistoryReason, HistoryVia,
-    IdentityDetails, IdentityOverview, KEYRING_DEFAULT_CONTENT_TYPE, KeyringSecretDetails,
-    KeyringSecretOverview, LoginDetails, LoginOverview, MAX_HISTORY, MAX_RECIPE_TEXT,
-    MAX_TAG_CHARS, MAX_TAGS, Otp, OtpAlg, OtpKind, Overview, OverviewBody, RecipeFieldEntry,
-    RecipeValue, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry, WebEntry, WebMode,
+    Address, AgentPolicy, AllowedFrameOrigin, AndroidAppEntry, AttemptId, CardDetails,
+    CardOverview, CommonDetails, CommonOverview, ConfirmMode, CustomField, CustomFieldId, Details,
+    DetailsBody, Extra, FieldKind, FormRecipeDetails, FrameOriginEntry, HistoryEntry,
+    HistoryReason, HistoryVia, IdentityDetails, IdentityOverview, KEYRING_DEFAULT_CONTENT_TYPE,
+    KeyringSecretDetails, KeyringSecretOverview, LoginDetails, LoginOverview, MAX_HISTORY,
+    MAX_RECIPE_TEXT, MAX_TAG_CHARS, MAX_TAGS, Otp, OtpAlg, OtpKind, Overview, OverviewBody,
+    RecipeFieldEntry, RecipeValue, SecureNoteDetails, SshKeyDetails, SshKeyOverview, UrlEntry,
+    WebEntry, WebMode,
 };
 use pvault_core::otp::{OtpAlgorithm, OtpConfig, parse_otpauth_uri};
 use pvault_core::rng::OsRng;
@@ -641,6 +642,7 @@ pub(crate) fn apply_draft(
     }
 
     let b = &mut builtins;
+    let mut new_password = false;
     match (&mut ov.body, &mut det.body) {
         (OverviewBody::Login(lo), DetailsBody::Login(ld)) => {
             let username = b
@@ -679,6 +681,7 @@ pub(crate) fn apply_draft(
                     ld.history.truncate(MAX_HISTORY);
                 }
                 lo.password_updated_at = Some(now);
+                new_password = true;
             }
             lo.username = username;
             lo.has_password = password.is_some();
@@ -847,6 +850,10 @@ pub(crate) fn apply_draft(
             ro.field_count = rd.fields.len() as u64;
         }
         _ => return Err(bad("items of this kind can't be edited here")),
+    }
+    if new_password {
+        let id = AttemptId::random(&mut OsRng).map_err(|_| internal("rng"))?;
+        pvault_core::rotation::password_changed(ov, det, id, now);
     }
     builtins.finish()
 }

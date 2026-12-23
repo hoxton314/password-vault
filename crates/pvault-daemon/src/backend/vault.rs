@@ -123,6 +123,13 @@ pub struct Vault<T: Transport> {
     pub(crate) icons: super::icons::IconRam,
 }
 
+fn rotation_of(ov: &Overview) -> Option<&pvault_core::model::RotationOverview> {
+    match &ov.body {
+        OverviewBody::Login(l) => l.rotation.as_ref(),
+        _ => None,
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -1123,6 +1130,7 @@ impl<T: Transport> Vault<T> {
     ) -> Result<Updated, IpcError> {
         let id = parse_item(item)?;
         let now = now_ms();
+        let queue_changed;
         let edit = {
             let c = self.client.lock().await;
             let v = locate(&c, &id)?;
@@ -1175,9 +1183,16 @@ impl<T: Transport> Vault<T> {
             }
             refuse_record_lookalike(&c, &v, &ov)?;
             let titles = (old_ov.common.title.clone(), ov.common.title.clone());
+            queue_changed = rotation_of(&old_ov) != rotation_of(&ov);
             (v, ItemEdit::update(base, &ov, &det).map_err(ce)?, titles)
         };
         let (item, revision) = self.commit(edit.0, id, vec![edit.1]).await?;
+        // D123: a new password took the login off the "to change" list.
+        if queue_changed {
+            self.emit(Event::RotationChanged {
+                vault_id: edit.0.to_b64url(),
+            });
+        }
         // C3: remember the title before the first rename by another connection or by the paired
         // browser extension (a D65 request: not owner-equivalent here); the owner changing the
         // title clears it. Kept across locks (sealed file).
