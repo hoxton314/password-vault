@@ -199,6 +199,8 @@ Columns: default (= Strict) / Balanced / Relaxed, the allowed range, the kind (�
   clone detected (`possible_clone`); an audit-chain break; an MDS compromise status on a registered key;
   a keyless downgrade. Choosing `none` for these is refused unless `alerts.channel = none`, which is
   itself ⚠⚠. Then the installer also says that keyless mode's delay protects nothing nobody hears about.
+- `backup_overdue` (no good nightly backup for 36 h, api §7, D123) is on at high priority by default and
+  can be switched off like the ordinary events.
 - **Gate `none` with empty `gate.sources` together with `min_security_keys = 0` is refused** (D86, crypto §26.4). A `gate.sources` whose blocks together cover all of IPv4 or all of IPv6 (`0.0.0.0/0`, `::/0`, `0.0.0.0/1` + `128.0.0.0/1`, …) counts as empty: refused by the installer, `pvault-admin policy check` and the server's start alike (D90, from IP-3).
 - **`none` together with `min_security_keys = 0` is refused.** Owner confirmed (D86): without an
   alert channel, the delay's only notice is the in-app banner.

@@ -1402,7 +1402,8 @@ Rules:
 `bundle_*_hash`. A `web` session gets the same response (the viewer needs `bundle_kek` to decrypt);
 `recovery` is shown by every client so the cancel banner appears everywhere.
 `backup` (D123) holds the times `backup.sh` recorded (`pvault-admin backup record`: `server_meta`
-`backup_last_ok_ms`, `backup_last_encrypted_ms`), so that a client can warn when backups stop. It is
+`backup_last_ok_ms`, `backup_last_encrypted_ms`), so that a client can warn when backups stop: the
+PC shows a notification and a line in the window once the last good one is over 36 h old. It is
 optional: older servers don't send it and older clients ignore it.
 
 If `account_after` is above the head, or `account_after_hash` doesn't match the stored manifest at that

@@ -16,7 +16,7 @@ use iced::{Alignment, Element, Length, Padding, Subscription, Task};
 use pvault_core::theme::Theme;
 use pvault_native::ipc::{
     AccountSecurityView, ErrorCode, Event, LockReason, ModuleStatus, PendingRecoveryView, Reply,
-    Request, SessionState, SessionStatus,
+    Request, SessionState, SessionStatus, SyncProblem,
 };
 use pvault_ui::ButtonKind as UiKind;
 use pvault_ui::text;
@@ -1388,6 +1388,31 @@ impl App {
                 Some(Message::Nav(Route::Recovery)),
             ));
         }
+        // D123: a sync that stopped, and server backups that stopped. A fork and a restored server have
+        // their own banner and screen.
+        if let Some(s) = self.status_ref().sync.filter(|_| self.unlocked()) {
+            let now = u64::try_from(self.now_ms).unwrap_or(0);
+            let own = matches!(
+                s.reason,
+                Some(SyncProblem::Fork | SyncProblem::RestorePending)
+            );
+            if let Some(line) = s.problem_line(now).filter(|_| !own) {
+                let more = "Your saved passwords still work; changes can't be saved.";
+                v.push(ui::banner(
+                    Tone::Attention,
+                    format!("{line}."),
+                    if s.reason == Some(SyncProblem::Unreachable) {
+                        more
+                    } else {
+                        ""
+                    },
+                    None,
+                ));
+            }
+            if let Some(line) = s.backup_line(now) {
+                v.push(ui::banner(Tone::Attention, "", line, None));
+            }
+        }
         if let Some(sec) = &self.security {
             let route = self.screen.route();
             for b in keyless::banners(
@@ -1664,8 +1689,13 @@ impl App {
     fn footer(&self, rail: bool) -> Element<'_, Message> {
         let st = self.status_ref();
         let elapsed = ((self.now_ms - self.status_at_ms).max(0) / 1000) as u64;
-        let mut left = row![ui::connection_status(Connection::Connected {
-            server: server_label(&self.server),
+        let away = st.sync.and_then(|s| s.reason) == Some(SyncProblem::Unreachable);
+        let mut left = row![ui::connection_status(if away {
+            Connection::Reconnecting
+        } else {
+            Connection::Connected {
+                server: server_label(&self.server),
+            }
         })]
         .spacing(20)
         .align_y(Alignment::Center);
@@ -2811,6 +2841,41 @@ mod tests {
                 a.update(e.answer(ipc::ok(Reply::AccountSecurity(v))).unwrap());
                 assert!(a.banners().is_empty());
             });
+        }
+    }
+
+    /// D123: a sync that stopped shows in the window, and so do server backups that stopped.
+    #[test]
+    fn a_stopped_sync_and_stopped_backups_show() {
+        let mut a = app();
+        let with = |sync| {
+            let mut st = status(SessionState::Unlocked);
+            st.sync = Some(sync);
+            st
+        };
+        let ok = pvault_native::ipc::SyncStatus {
+            last_ok_ms: Some(1),
+            ..Default::default()
+        };
+        connect(&mut a, with(ok));
+        assert!(a.banners().is_empty());
+        for (reason, backup, n) in [
+            (Some(SyncProblem::Unreachable), None, 1),
+            (Some(SyncProblem::Session), Some(1), 2),
+            (Some(SyncProblem::Fork), None, 0),
+            (None, Some(1), 1),
+        ] {
+            connect(
+                &mut a,
+                with(pvault_native::ipc::SyncStatus {
+                    failing_since_ms: reason.map(|_| 1),
+                    reason,
+                    backup_overdue_since_ms: backup,
+                    ..ok
+                }),
+            );
+            assert_eq!(a.banners().len(), n, "{reason:?}");
+            let _ = a.view();
         }
     }
 

@@ -1,6 +1,7 @@
 //! The notification that this computer's sync doesn't work (D123), one per outage: at once when the
 //! owner has to do something (`urgent`), after [`PATIENCE_MS`] when the server is only away. It is
-//! closed when syncs work again. The tray says the same all the time ([`crate::tray::model`]).
+//! closed when syncs work again. A second one says that the server's nightly backups stopped.
+//! The tray says the same all the time ([`crate::tray::model`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +16,8 @@ use crate::tray::TraySource;
 
 /// The notification's summary.
 pub const SUMMARY: &str = "Passwords aren't syncing";
+/// The summary of the one about the server's backups.
+pub const BACKUP_SUMMARY: &str = "Password backups have stopped";
 /// How long an outage may last before it is worth a notification.
 pub const PATIENCE_MS: u64 = 15 * 60 * 1000;
 /// How often the time is looked at (a status that doesn't change sends no event).
@@ -95,12 +98,47 @@ impl Outage {
     }
 }
 
+/// The notification that the server's backups stopped: once, until a backup works again. The server
+/// alerts by itself too, but only where Pushover is set up.
+#[derive(Debug, Default)]
+struct Backups(bool);
+
+impl Backups {
+    fn step(&mut self, sync: Option<SyncStatus>, now_ms: u64) -> Step {
+        // Only a finished sync says something about the backups.
+        let Some(sync) = sync.filter(|s| s.last_ok_ms.is_some()) else {
+            return Step::Nothing;
+        };
+        match (sync.backup_line(now_ms), self.0) {
+            (Some(body), false) => {
+                self.0 = true;
+                Step::Show { body, stays: true }
+            }
+            (None, true) => {
+                self.0 = false;
+                Step::Close
+            }
+            _ => Step::Nothing,
+        }
+    }
+}
+
+async fn apply(popup: &mut Popup, summary: &str, step: Step) {
+    match step {
+        Step::Nothing => {}
+        Step::Show { body, stays } => popup.show(summary, &body, stays).await,
+        Step::Close => popup.close().await,
+    }
+}
+
 /// Follows `source` until the daemon ends, on the session bus `conn`.
 pub fn start<S: TraySource>(source: Arc<S>, conn: zbus::Connection) {
     let mut events = source.subscribe();
     tokio::spawn(async move {
-        let mut popup = Popup::new(conn);
+        let mut popup = Popup::new(conn.clone());
         let mut outage = Outage::default();
+        let mut backup_popup = Popup::new(conn);
+        let mut backups = Backups::default();
         let mut look = tokio::time::interval(LOOK);
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -112,11 +150,9 @@ pub fn start<S: TraySource>(source: Arc<S>, conn: zbus::Connection) {
                     Err(RecvError::Closed) => return,
                 },
             }
-            match outage.step(source.status().sync, wall_clock_ms()) {
-                Step::Nothing => {}
-                Step::Show { body, stays } => popup.show(SUMMARY, &body, stays).await,
-                Step::Close => popup.close().await,
-            }
+            let (sync, now) = (source.status().sync, wall_clock_ms());
+            apply(&mut popup, SUMMARY, outage.step(sync, now)).await;
+            apply(&mut backup_popup, BACKUP_SUMMARY, backups.step(sync, now)).await;
         }
     });
 }
@@ -132,6 +168,7 @@ mod tests {
             last_ok_ms: Some(T0 - 1),
             failing_since_ms: Some(T0),
             reason: Some(why),
+            ..Default::default()
         })
     }
 
@@ -170,6 +207,26 @@ mod tests {
         assert_eq!(o.step(ok(), T0 + 2 * PATIENCE_MS), Step::Nothing);
         // The next outage counts anew.
         assert_eq!(o.step(away, T0 + 1), Step::Nothing);
+    }
+
+    #[test]
+    fn stopped_backups_are_said_once_until_one_works() {
+        let mut b = Backups::default();
+        let late = Some(SyncStatus {
+            last_ok_ms: Some(T0),
+            backup_overdue_since_ms: Some(T0 - 40 * 3_600_000),
+            ..Default::default()
+        });
+        assert_eq!(b.step(None, T0), Step::Nothing);
+        assert_eq!(b.step(ok(), T0), Step::Nothing);
+        let (body, stays) = shown(b.step(late, T0));
+        assert!(body.contains("last good backup"), "{body}");
+        assert!(stays);
+        assert_eq!(b.step(late, T0), Step::Nothing);
+        // A lock, or an unlock that hasn't synced yet, is no backup.
+        assert_eq!(b.step(None, T0), Step::Nothing);
+        assert_eq!(b.step(Some(SyncStatus::default()), T0), Step::Nothing);
+        assert_eq!(b.step(ok(), T0), Step::Close);
     }
 
     #[test]

@@ -15,6 +15,21 @@ pub struct SyncStatus {
     /// Why, as of the last attempt; `None` while syncs work.
     #[serde(default)]
     pub reason: Option<SyncProblem>,
+    /// The server's nightly backup is overdue: when its last good one was, as the server said in the
+    /// last sync. `None` while backups work, and when the server says nothing about them.
+    #[serde(default)]
+    pub backup_overdue_since_ms: Option<u64>,
+}
+
+/// How old the server's last good backup may be: a night and a half, as long as the server itself
+/// waits before it alerts (api.md §7, `backup_overdue`).
+const BACKUP_OVERDUE_MS: u64 = 36 * 3_600_000;
+
+/// [`SyncStatus::backup_overdue_since_ms`] for the time the server reported.
+pub fn backup_overdue(last_ok_ms: Option<i64>, now_ms: u64) -> Option<u64> {
+    last_ok_ms
+        .and_then(|t| u64::try_from(t).ok())
+        .filter(|t| now_ms.saturating_sub(*t) > BACKUP_OVERDUE_MS)
 }
 
 /// Why a sync failed ([`SyncStatus::reason`]).
@@ -61,6 +76,16 @@ impl SyncStatus {
         let at = crate::localtime::short_time(since, ms(now_ms));
         Some(format!("Not syncing since {at}: {why}"))
     }
+
+    /// The line while the server's backups don't work.
+    pub fn backup_line(&self, now_ms: u64) -> Option<String> {
+        let ms = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        let at = crate::localtime::short_time(ms(self.backup_overdue_since_ms?), ms(now_ms));
+        Some(format!(
+            "The server's last good backup is from {at}. Look at the server: its nightly backup \
+             doesn't work."
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -86,6 +111,28 @@ mod tests {
             line.ends_with(": lock and unlock to sign in again"),
             "{line}"
         );
+    }
+
+    #[test]
+    fn an_old_backup_is_said() {
+        let now = 1_763_200_800_000;
+        let hours = |h: u64| now - h * 3_600_000;
+        assert_eq!(backup_overdue(None, now), None);
+        assert_eq!(backup_overdue(Some(-1), now), None);
+        assert_eq!(backup_overdue(Some(hours(35) as i64), now), None);
+        // A server clock that is ahead is no reason to alert.
+        assert_eq!(backup_overdue(Some(now as i64 + 5), now), None);
+        let late = backup_overdue(Some(hours(37) as i64), now);
+        assert_eq!(late, Some(hours(37)));
+        let mut s = SyncStatus::default();
+        assert_eq!(s.backup_line(now), None);
+        s.backup_overdue_since_ms = late;
+        let line = s.backup_line(now).unwrap();
+        assert!(
+            line.starts_with("The server's last good backup is from "),
+            "{line}"
+        );
+        assert_eq!(s.problem_line(now), None, "syncs work");
     }
 
     /// Additive both ways: an older peer's status has no field, a newer daemon's reason is read.

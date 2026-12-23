@@ -20,7 +20,7 @@ use std::time::Duration;
 use pvault_core::client::{
     ClientConfig, Error as ClientError, RemovalProofs, Transport, TransportError, server_meta,
 };
-use pvault_native::ipc::{IpcError, SyncProblem, SyncStatus};
+use pvault_native::ipc::{IpcError, SyncProblem, SyncStatus, backup_overdue};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::DaemonTransport;
@@ -95,12 +95,14 @@ impl SyncRam {
         s.not_before_ms = None;
     }
 
-    pub(crate) fn ok(&self, now: u64) {
+    /// A sync finished; `last_backup_ms`: when the server's last good backup was, if it said so.
+    pub(crate) fn ok(&self, now: u64, last_backup_ms: Option<i64>) {
         let mut s = lock(&self.0);
         s.shown = SyncStatus {
             last_ok_ms: Some(now),
             failing_since_ms: None,
             reason: None,
+            backup_overdue_since_ms: backup_overdue(last_backup_ms, now),
         };
         s.failures = 0;
         s.not_before_ms = None;
@@ -236,7 +238,8 @@ impl<T: Transport> Vault<T> {
         c: &mut DaemonClient<T>,
         limit: Option<Duration>,
     ) -> Result<(), IpcError> {
-        self.sync_ram.ok(now_ms());
+        self.sync_ram
+            .ok(now_ms(), c.backup_times().and_then(|b| b.last_ok_ms));
         // The signed account policy (install-policy §5): accepted tightenings become the
         // remembered record; an unproven loosening or a broken chain keeps the remembered
         // values. Evidence: the `policy` action the record names (keyless, IP-4 Q3) or its

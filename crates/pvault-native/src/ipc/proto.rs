@@ -12,7 +12,7 @@ use super::keyless::{
 };
 pub use super::paste::*;
 pub use super::rotation::*;
-pub use super::sync_status::{SyncProblem, SyncStatus};
+pub use super::sync_status::{SyncProblem, SyncStatus, backup_overdue};
 use crate::config::LockPolicy;
 
 // --- envelope -----------------------------------------------------------------------------------

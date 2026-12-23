@@ -1725,6 +1725,7 @@ mod tests {
             last_ok_ms: None,
             failing_since_ms: Some(1),
             reason: Some(SyncProblem::Unreachable),
+            ..Default::default()
         });
         assert_eq!(
             line(FailedWrite::Save, "IMAP", &s),

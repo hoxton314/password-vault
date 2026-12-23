@@ -327,6 +327,7 @@ mod tests {
             last_ok_ms: Some(1),
             failing_since_ms: Some(2),
             reason: Some(SyncProblem::Session),
+            ..Default::default()
         });
         let v = view(&s, Reach::Reachable);
         assert_eq!(v.icon, TrayIcon::Unreachable);
