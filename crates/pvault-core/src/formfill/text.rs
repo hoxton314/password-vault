@@ -2,30 +2,14 @@
 //! removed, `ł` → `l` (no Unicode decomposition), everything that isn't a letter or digit becomes one
 //! space. Attribute strings are split on camelCase and digits first (`newPassword2` → `new password 2`).
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
+use crate::text::fold;
 
 /// Normalises visible text (labels, headings, placeholders, button text).
 pub(crate) fn norm(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push(' ');
     let mut space = true;
-    for c in s
-        .nfkc()
-        .flat_map(char::to_lowercase)
-        .collect::<String>()
-        .nfd()
-    {
-        if is_combining_mark(c) {
-            continue;
-        }
-        let c = match c {
-            'ł' => 'l',
-            'ß' => 's',
-            'ø' => 'o',
-            'đ' => 'd',
-            _ => c,
-        };
+    for c in fold(s).chars() {
         if c.is_alphanumeric() {
             out.push(c);
             space = false;
