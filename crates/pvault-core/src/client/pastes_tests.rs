@@ -479,6 +479,7 @@ fn client(
         mp_max_age_s: 0,
         recovery: None,
         security_key_count: 2,
+        backup: None,
         vaults: BTreeMap::from([(VAULT, vault)]),
     });
     (c, Clock(now))

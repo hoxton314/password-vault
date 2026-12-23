@@ -7,6 +7,7 @@
 //! - [`attachments`]: rows 36–40 (upload in parts, complete, ranged download, abort) and their GC.
 //! - [`hibp`]: row 41, the k-anonymity range proxy with its 7-day cache.
 //! - [`audit`]: rows 42–43, audit log read and client events.
+//! - [`backup`]: when the data was last backed up, and the alert when that is too long ago.
 //! - [`push`]: the Pushover message templates and the `push_outbox` sender (OPEN-API-6).
 //! - [`statics`]: `/`, `/assets/*`, `/ceremony`, `/bundle-manifest.json`,
 //!   `/.well-known/apple-app-site-association`.
@@ -14,6 +15,7 @@
 
 pub mod attachments;
 pub mod audit;
+pub mod backup;
 pub mod hibp;
 pub mod outbound;
 pub mod push;
@@ -36,7 +38,8 @@ pub fn router() -> Router<AppState> {
 }
 
 /// This feature's background jobs: attachment GC (10 min), HIBP cache pruning (1 h), the Pushover
-/// sender (30 s), pruning of sent alerts (1 h), and the audit chain check + 2-year retention (daily).
+/// sender (30 s), pruning of sent alerts (1 h), the audit chain check + 2-year retention (daily), and
+/// the overdue-backup check (1 h).
 pub fn jobs() -> Vec<Job> {
     vec![
         Job::new("attachment-gc", Duration::from_secs(600), attachments::gc),
@@ -56,5 +59,6 @@ pub fn jobs() -> Vec<Job> {
             Duration::from_secs(86_400),
             audit::daily,
         ),
+        backup::job(),
     ]
 }

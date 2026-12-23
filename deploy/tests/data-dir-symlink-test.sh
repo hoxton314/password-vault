@@ -140,6 +140,7 @@ cat > "$T/admin.sh" <<'EOF'
 case "$1 $2" in
   "db backup") cp "$3" "$4" && echo "{\"backup_ts\":$6}" ;;
   "audit check") echo '{"head":"1 00"}' ;;
+  "backup record") ;;
   "backup info")
     case "$4" in
       backup-ts) sed -n 's/.*"backup_ts":\([0-9]*\).*/\1/p' "$3" ;;

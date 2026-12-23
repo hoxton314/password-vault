@@ -1,7 +1,8 @@
 //! `pvault-admin`: fixed, named operations for `deploy/` (D59). See the crate docs and `usage()`.
 //!
 //! Exit codes: 0 done; 1 the operation failed (message on stderr); 2 usage; 4 a check found a problem
-//! (`audit check`, `restore review` with actions to take); its report is still on stdout.
+//! (`audit check`, `restore review` with actions to take, `restore changes` with changes); its report
+//! is still on stdout.
 
 #![forbid(unsafe_code)]
 
@@ -21,9 +22,11 @@ usage: pvault-admin <command>
   db check <db>                                  PRAGMA integrity_check
   db backup <live.db> <out.db> --backup-ts MS --source PATH   consistent copy; prints backup.json
   backup info <backup.json> backup-ts|schema-version|audit-anchor|check-head
+  backup record <db> [--ok-ms MS] [--encrypted-ms MS] [--replaced <db>]   the last good backup's times
   audit check <db> [--anchor-id N --anchor-hash HEX]
   restore mark-pending <db> --restored-at MS --backup-ts MS
   restore review <restored.db> [--replaced <db>] [--backup-ts MS]
+  restore changes <live.db> --since <db>         what going back to that copy would lose
   token new
   token hash <token file>
   policy check <policy.toml>                     resolved policy, or the key that is wrong
@@ -82,6 +85,14 @@ fn ms(v: Option<&str>, name: &str) -> AdminResult<Option<i64>> {
     .transpose()
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
 fn run(args: &[String]) -> Result<Out, (u8, String)> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let usage = || (2u8, USAGE.to_owned());
@@ -118,6 +129,22 @@ fn run(args: &[String]) -> Result<Out, (u8, String)> {
             text(db::backup(Path::new(live), Path::new(out), ts, source).map(|v| v.to_string()))
         }
         ["backup", "info", path, field] => text(db::backup_info(Path::new(path), field)),
+        ["backup", "record", path, rest @ ..] => {
+            let o = opts(
+                &args[3..3 + rest.len()],
+                &["--ok-ms", "--encrypted-ms", "--replaced"],
+            )
+            .map_err(|e| (2, e))?;
+            if o.is_empty() {
+                return Err(usage());
+            }
+            let ok = ms(opt(&o, "--ok-ms"), "--ok-ms").map_err(|e| (2, e))?;
+            let encrypted = ms(opt(&o, "--encrypted-ms"), "--encrypted-ms").map_err(|e| (2, e))?;
+            let replaced = opt(&o, "--replaced").map(Path::new);
+            db::record_backup(Path::new(path), ok, encrypted, replaced, now_ms())
+                .map(|()| Out::Text("backup time recorded".into()))
+                .map_err(fail)
+        }
         ["audit", "check", path, rest @ ..] => {
             let o = opts(&args[3..3 + rest.len()], &["--anchor-id", "--anchor-hash"])
                 .map_err(|e| (2, e))?;
@@ -164,6 +191,15 @@ fn run(args: &[String]) -> Result<Out, (u8, String)> {
                 Out::Problem(t)
             } else {
                 Out::Text(t)
+            })
+        }
+        ["restore", "changes", path, "--since", since] => {
+            let lines =
+                restore::changes(Path::new(path), Path::new(since), now_ms()).map_err(fail)?;
+            Ok(if lines.is_empty() {
+                Out::Text("no changes".into())
+            } else {
+                Out::Problem(lines.join("\n"))
             })
         }
         ["mds", "status", path] => text(mds::status(Path::new(path))),

@@ -22,7 +22,7 @@ pub fn open_existing(path: &Path) -> AdminResult<Connection> {
     Ok(c)
 }
 
-fn has_table(c: &Connection, name: &str) -> AdminResult<bool> {
+pub(crate) fn has_table(c: &Connection, name: &str) -> AdminResult<bool> {
     c.query_row(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
         [name],
@@ -137,6 +137,51 @@ pub fn backup(live: &Path, out: &Path, backup_ts: i64, source: &str) -> AdminRes
         "schema_version": schema,
         "audit_head": head.map(|(id, h)| json!({ "id": id, "hash": hex(&h) })),
     }))
+}
+
+/// `backup record <db> [--ok-ms MS] [--encrypted-ms MS] [--replaced <db>]` (D123): the time of the last
+/// good snapshot and of the last one with an encrypted copy, in the server's own database, where the
+/// server and its clients look (`routes::misc::backup`). The database may be live. After a restore the
+/// recorded times are as old as the backup, although later backups exist: `replaced` (the database
+/// that was moved aside) gives its times where they are later, ignoring any that lie after `now`.
+pub fn record_backup(
+    path: &Path,
+    ok_ms: Option<i64>,
+    encrypted_ms: Option<i64>,
+    replaced: Option<&Path>,
+    now: i64,
+) -> AdminResult<()> {
+    let e = |e: pvault_server::ApiError| format!("server_meta: {}", e.code);
+    let c = open_existing(path)?;
+    if schema_version(&c)? == 0 {
+        return Err("not a server database".into());
+    }
+    let keys = [
+        (meta::BACKUP_LAST_OK_MS, ok_ms),
+        (meta::BACKUP_LAST_ENCRYPTED_MS, encrypted_ms),
+    ];
+    let mut set = Vec::new();
+    if let Some(p) = replaced {
+        let old = open_existing(p)?;
+        for (key, given) in keys {
+            let here = meta::get_ms(&c, key).map_err(e)?;
+            let there = meta::get_ms(&old, key)
+                .map_err(e)?
+                .filter(|t| *t <= now && here.is_none_or(|h| *t > h));
+            set.push((key, given.max(there)));
+        }
+    } else {
+        set.extend(keys);
+    }
+    let tx = c
+        .unchecked_transaction()
+        .map_err(|e| format!("transaction: {e}"))?;
+    for (key, ms) in set {
+        if let Some(ms) = ms {
+            meta::set_ms(&tx, key, ms).map_err(e)?;
+        }
+    }
+    tx.commit().map_err(|e| format!("commit: {e}"))
 }
 
 /// `backup.json` of a snapshot: the fields `restore.sh` and `backup.sh` read (and `check-head` of an

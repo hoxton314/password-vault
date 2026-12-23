@@ -1388,13 +1388,17 @@ Rules:
                                                          //     node_name, device_name, platform} while pending/claimed (D34, §4.12)
   "vaults": [ { "vault_id", "role", "vault_key_epoch", "grant", "head_seq", "head_hash" } ],
   "events": [ { "id", "ts", "kind", "detail" } ],        // account_events after events_after
-  "security_key_count": 2, "server_time": 0 }
+  "security_key_count": 2, "server_time": 0,
+  "backup": { "last_ok_ms": 0, "last_encrypted_ms": 0 } } // D123: last good snapshot and encrypted copy, null = none
 ```
 
 `bundle_kek` is the 105 B blob exactly as the client uploaded it (no server-side wrap, D32, crypto §2.6);
 `bundle_recovery` is returned for the kit self-test (crypto §7.4). Both must hash to the head's
 `bundle_*_hash`. A `web` session gets the same response (the viewer needs `bundle_kek` to decrypt);
 `recovery` is shown by every client so the cancel banner appears everywhere.
+`backup` (D123) holds the times `backup.sh` recorded (`pvault-admin backup record`: `server_meta`
+`backup_last_ok_ms`, `backup_last_encrypted_ms`), so that a client can warn when backups stop. It is
+optional: older servers don't send it and older clients ignore it.
 
 If `account_after` is above the head, or `account_after_hash` doesn't match the stored manifest at that
 seq, the server returns `chain` starting at the **latest kind 0x02 (restore) manifest** and sets
@@ -1828,6 +1832,7 @@ Events and alerts:
 | `recovery_started`, `recovery_failed`, `recovery_cancelled`, `recovery_finished` | yes, high priority (D34); a refused second start (`recovery_started`, outcome `denied`) in bands per open recovery: 1st, 10th, 50th, 100th, … in 24 h (§4.12, D105 (f)) |
 | `recovery_expired`, recovery reminder 1 h before `not_before` | yes, normal |
 | `restore_pending`, `restore_acknowledged` | yes |
+| `backup_overdue` (Pushover only, no audit row; D123) | yes, high priority, at most once in 24 h |
 | `gate_denied` (aggregated; unlisted owner nodes named, §1.2) | no |
 | `rate_limited` | no |
 | client events (below) | no |
@@ -1894,7 +1899,12 @@ reads "(unnamed)" (D100 Q1).
   `AuthKey` failures, WebAuthn failures, setup-token failure), then `Device: <name>`, `From:
   <node_name>`, `Time: YYYY-MM-DD HH:MM UTC`. Names are client-chosen, so control characters are dropped
   and each is cut to 64 characters. Recovery started/failed/cancelled/finished are priority 1 (D34),
-  everything else 0. Feature code queues alerts with `enqueue_alert` inside the event's own transaction.
+  and `backup_overdue` too, everything else 0. Feature code queues alerts with `enqueue_alert` inside the
+  event's own transaction.
+- **Backup overdue** (D123; `routes::misc::backup`): an hourly job (first check one hour after a start)
+  queues `backup_overdue` when the last good backup is over 36 h old, or when none was ever recorded and
+  the database is over 36 h old; at most one in 24 h (`server_meta.backup_alerted_ms`). A run that failed
+  is reported at once by the server's scripts (`PVAULT_NOTIFY`); this alert covers a backup that never ran.
 
 ### 7.3 Meta
 

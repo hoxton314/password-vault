@@ -3,7 +3,9 @@
 //! Keys: `schema_version`, `decoy_secret` (32 B), `setup_token_hash` (32 B), `signup_closed` (`1`),
 //! `restore_pending` (JSON `{restored_at, backup_ts}`, set only by the deploy restore script),
 //! `restore_handled` (the `restore_pending` value the server has already reacted to,
-//! `routes::sync::restore`).
+//! `routes::sync::restore`), `backup_last_ok_ms` / `backup_last_encrypted_ms` (written by the deploy
+//! backup script through `pvault-admin`) and `backup_alerted_ms` (`routes::misc::backup`), the last
+//! three as decimal text.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -20,6 +22,12 @@ pub const RESTORE_PENDING: &str = "restore_pending";
 /// `restore_handled`: the `restore_pending` value whose start-up effects already ran (sessions ended,
 /// quick unlock off, recovery superseded, alert); deleted with `restore_pending` at the acknowledgement.
 pub const RESTORE_HANDLED: &str = "restore_handled";
+/// `backup_last_ok_ms`: when the last snapshot that passed its checks was taken (D123).
+pub const BACKUP_LAST_OK_MS: &str = "backup_last_ok_ms";
+/// `backup_last_encrypted_ms`: the same for the last snapshot that also got its encrypted copy.
+pub const BACKUP_LAST_ENCRYPTED_MS: &str = "backup_last_encrypted_ms";
+/// `backup_alerted_ms`: when the server last said that the backup is overdue.
+pub const BACKUP_ALERTED_MS: &str = "backup_alerted_ms";
 
 /// Reads a value.
 pub fn get(conn: &Connection, key: &str) -> ApiResult<Option<Vec<u8>>> {
@@ -44,6 +52,16 @@ pub fn set(conn: &Connection, key: &str, value: &[u8]) -> ApiResult<()> {
 pub fn delete(conn: &Connection, key: &str) -> ApiResult<()> {
     conn.execute("DELETE FROM server_meta WHERE key = ?1", [key])?;
     Ok(())
+}
+
+/// Reads a time in ms (decimal text; anything else reads as none).
+pub fn get_ms(conn: &Connection, key: &str) -> ApiResult<Option<i64>> {
+    Ok(get(conn, key)?.and_then(|v| std::str::from_utf8(&v).ok()?.parse().ok()))
+}
+
+/// Writes a time in ms.
+pub fn set_ms(conn: &Connection, key: &str, ms: i64) -> ApiResult<()> {
+    set(conn, key, ms.to_string().as_bytes())
 }
 
 /// The 32-byte decoy secret (created at start-up, [`ensure_startup_rows`]).

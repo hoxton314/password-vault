@@ -157,6 +157,7 @@ pub async fn sync(
                 "vaults": vaults,
                 "events": evs,
                 "security_key_count": keys,
+                "backup": crate::routes::misc::backup::view(c)?,
                 "server_time": now,
             });
             if let Some((actions, approvals)) = keyless_view {

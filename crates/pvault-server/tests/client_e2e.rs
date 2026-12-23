@@ -20,9 +20,9 @@ use pvault_cli::ui::Ui;
 use pvault_cli::{Cli, CliError, Deps};
 use pvault_core::attachment::CHUNK_SIZE;
 use pvault_core::client::{
-    Client, ClientConfig, CommitNote, Error, ItemEdit, MaybeSend, Method, Platform, Request,
-    RescueCopy, RescueFactor, RescueSnapshot, Response, SessionKind, Setup, SoftwareSigner,
-    Transport, TransportError,
+    BackupTimes, Client, ClientConfig, CommitNote, Error, ItemEdit, MaybeSend, Method, Platform,
+    Request, RescueCopy, RescueFactor, RescueSnapshot, Response, SessionKind, Setup,
+    SoftwareSigner, Transport, TransportError,
 };
 use pvault_core::device::StepUpPurpose;
 use pvault_core::encoding::{AccountId, DeviceId, ItemId, VaultId};
@@ -585,6 +585,21 @@ async fn whole_lifecycle_through_the_core_client() {
         .unwrap();
     assert_eq!(l.session().unwrap().kind, SessionKind::Mp);
     l.sync().await.unwrap();
+    // The last good backup (D123) comes with every sync.
+    assert_eq!(l.backup_times(), Some(BackupTimes::default()));
+    app().db(|c| {
+        use pvault_server::db::meta;
+        meta::set_ms(c, meta::BACKUP_LAST_OK_MS, 2_000)?;
+        meta::set_ms(c, meta::BACKUP_LAST_ENCRYPTED_MS, 1_000)
+    });
+    l.sync().await.unwrap();
+    assert_eq!(
+        l.backup_times(),
+        Some(BackupTimes {
+            last_ok_ms: Some(2_000),
+            last_encrypted_ms: Some(1_000),
+        })
+    );
     let ovs = l.overviews(&v).unwrap();
     assert_eq!(ovs.len(), 1);
     assert_eq!(ovs[0].1.common.title, "Personal");
