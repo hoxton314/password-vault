@@ -608,8 +608,16 @@ async fn writable<T: DaemonTransport>(
     Ok(out)
 }
 
-/// The WASM `findForSave`: `same`, `update` (best writable match with this username), `never` (the
-/// host is on the "Never here" list, D115) or `new`. A sensitive login is never compared (P4B-2).
+/// Most logins a `new` answer offers to update instead.
+const MAX_CANDIDATES: usize = 10;
+
+/// `same`, `update` (the login to update), `never` (the host is on the "Never here" list, D115) or
+/// `new` (form-fill.md §7.3). A sensitive login is never compared (P4B-2).
+///
+/// With a username, the logins of the page with that username count. Without one (a change-password
+/// form often has none) all of the page's logins do: one that can be written is the one to update,
+/// of several the browser gets the list (`candidates`). `vault_id` + `item_id` name the login the
+/// browser filled in this tab: if it is the page's, writable and the username agrees, it is the one.
 async fn find_for_save<T: DaemonTransport>(
     d: &D<T>,
     vault: &Vault<T>,
@@ -623,6 +631,10 @@ async fn find_for_save<T: DaemonTransport>(
         .as_ref()
         .map(|p| p.0.as_str())
         .ok_or_else(|| NmErr::new("bad_request", "missing \"password\""))?;
+    let named = match (&m.vault_id, &m.item_id) {
+        (Some(_), Some(_)) => Some(parse_ids(m)?),
+        _ => None,
+    };
     let rows = rows(d, vault, paired).await?;
     let writable: Vec<VaultId> = writable(d, vault, paired)
         .await?
@@ -631,39 +643,56 @@ async fn find_for_save<T: DaemonTransport>(
         .collect();
     let matcher = matcher();
     let mw = view::match_web(&matcher, &rows, url, None);
-    let mut update = None;
-    for (r, _, _) in &mw.matches {
-        let same_user = match &r.overview.body {
-            OverviewBody::Login(l) => l.username.as_deref().unwrap_or("") == username,
-            _ => false,
-        };
-        if !same_user {
-            continue;
-        }
-        let sensitive = r.overview.common.details_need_reauth();
-        if !sensitive
+    // The page's logins that count for this username, best first.
+    let mut found: Vec<(&Row, &str)> = (mw.matches.iter())
+        .filter_map(|(r, _, _)| match &r.overview.body {
+            OverviewBody::Login(l) => Some((*r, l.username.as_deref().unwrap_or(""))),
+            _ => None,
+        })
+        .filter(|(_, u)| username.is_empty() || *u == username)
+        .collect();
+    let used = named.and_then(|(v, i)| {
+        (found.iter())
+            .find(|(r, _)| r.vault_id == v && r.item_id == i && writable.contains(&v))
+            .copied()
+    });
+    if let Some(one) = used {
+        found = vec![one];
+    }
+    for (r, _) in &found {
+        if !r.overview.common.details_need_reauth()
             && let Ok(stored) =
                 reveal(d, vault, paired, &r.item_id.to_b64url(), "password", false).await
             && stored.expose() == password.as_bytes()
         {
             return Ok(plain(&m.id, json!({ "action": "same" })));
         }
-        if update.is_none() && writable.contains(&r.vault_id) {
-            update = Some((r.vault_id, r.item_id, sensitive));
-        }
     }
-    let never = update.is_none() && vault.client().await.is_never_save(url);
+    found.retain(|(r, _)| writable.contains(&r.vault_id));
+    let login = |(r, user): &(&Row, &str)| {
+        json!({
+            "vault_id": r.vault_id.to_b64url(),
+            "item_id": r.item_id.to_b64url(),
+            "title": r.overview.common.title,
+            "username": user,
+            "sensitive": r.overview.common.details_need_reauth(),
+        })
+    };
+    let several = username.is_empty() && found.len() > 1;
     Ok(plain(
         &m.id,
-        match update {
-            Some((v, i, sensitive)) => json!({
-                "action": "update",
-                "vault_id": v.to_b64url(),
-                "item_id": i.to_b64url(),
-                "sensitive": sensitive,
-            }),
-            None if never => json!({ "action": "never" }),
+        match found.first() {
+            Some(best) if !several => {
+                let mut out = login(best);
+                out["action"] = json!("update");
+                out
+            }
+            _ if vault.client().await.is_never_save(url) => json!({ "action": "never" }),
             None => json!({ "action": "new" }),
+            Some(_) => json!({
+                "action": "new",
+                "candidates": found.iter().take(MAX_CANDIDATES).map(login).collect::<Vec<_>>(),
+            }),
         },
     ))
 }
