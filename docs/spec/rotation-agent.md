@@ -351,9 +351,10 @@ Transitions and retries:
 | `in_progress` | `site_broken` | Page missing, errors, captcha loop. | `retry_after` = now + 7 days; `attempts += 1`. |
 | `site_broken` | `pending` | `retry_after` passes and `attempts < 3`. | |
 | `site_broken` | stays | `attempts ≥ 3`. | Shown in a "needs you" list; only manual retry. |
+| `pending`, `skipped`, `site_broken`, `in_progress` | `rotated` | The owner changed the password outside the flow: an edit, or "update password" in the browser (D123). Imports and merges don't count. | As a confirmed change, attempt `via: manual`. If the new password is the candidate, that is the confirmation; another candidate goes to history as `unused_candidate`. At `submitted`/`verifying` with another password nothing changes: the candidate must be resolved. |
 | `skipped` | `pending` | `snooze_until` passes (not for "never"). | |
 | `in_progress` | `account_closed` | User confirms the account was closed or abandoned. | Sub-reason `closed` or `abandoned`; item archived (§3.1). |
-| `rotated` / `account_closed` | `pending` | Re-flagged (health report or manual). | New reason. |
+| `rotated` / `account_closed` | `pending` | Re-flagged (health report or manual). | New reason. The only way back from `account_closed`; it un-archives the item. |
 
 ### 2.4 Change-password page discovery
 

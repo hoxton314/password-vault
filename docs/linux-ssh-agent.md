@@ -14,10 +14,14 @@ The daemon serves the vault's `ssh_key` items as an ssh-agent (D11, TM-R22). Cod
   running as you can still open many connections from many processes and stall the agent: that is
   a local denial of service only (it could also just kill the daemon).
 - Lists the exposed keys (`agent.expose`) and signs with them. Keys: Ed25519 and ECDSA
-  (P-256/384/521). RSA and `sk-*` keys are not served (data-model §14).
+  (P-256/384/521), and RSA from 2048 bits (signed with SHA-256 or SHA-512, never SHA-1). `sk-*` keys
+  are not served (data-model §14).
 - The stored key may have its own passphrase (`openssh-key-v1` with bcrypt-pbkdf + aes256-ctr); the
   item's `passphrase` decrypts it.
 - Refuses adding, removing and locking keys: keys come from the vault only.
+- Says why it refused (D123): `ssh` itself only says "agent refused operation", so the daemon shows a
+  notification with the reason (nobody approved it in time, the key isn't allowed on a forwarded
+  connection, a key can't be used). Not for your own Deny; the same line at most every 2 minutes.
 - Every signature needs an approval with a YubiKey touch (D46). In a build whose policy says
   `PVAULT_POLICY_APPROVAL=touch_or_biometric` (the default is `touch`), an account with a security key
   can use a fingerprint through `fprintd` instead (D114, `docs/spec/fingerprint.md`); the prompt says
@@ -94,6 +98,5 @@ environment and in the systemd user manager; `gcr-ssh-agent` and `ssh-agent.sock
 3. `~/.config/environment.d/50-pvault-ssh.conf` with
    `SSH_AUTH_SOCK=${XDG_RUNTIME_DIR}/pvault/ssh-agent.sock`, for systemd user services.
 
-Then import each key into a `ssh_key` item and delete the file. Keep the two RSA keys as files, or
-replace them with Ed25519 keys. Remote coding agents on the desktop run as alice and will reach the agent too;
+Then import each key into a `ssh_key` item and delete the file. Remote coding agents on the desktop run as alice and will reach the agent too;
 each signature still needs your touch.

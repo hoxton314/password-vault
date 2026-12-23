@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use pvault_core::secret::SecretBytes;
 use pvault_daemon::secret_service::{
-    Approval, ApprovalRequest, Attributes, ItemId, ItemMeta, ItemUpdate, KeyringSecret,
-    KeyringStore, LiveApproval, NewItem, StoreError, StoreState,
+    Approval, ApprovalRequest, Attributes, CallerInfo, FailedWrite, ItemId, ItemMeta, ItemUpdate,
+    KeyringSecret, KeyringStore, LiveApproval, NewItem, StoreError, StoreState,
 };
 use tokio::sync::watch;
 use zbus::Connection;
@@ -93,6 +93,10 @@ pub struct FakeStore {
     /// Rounds running now (the prompt shown); back to 0 when a round's future is dropped.
     pub in_flight: Arc<AtomicU64>,
     pub approvals: Mutex<Vec<ApprovalRequest>>,
+    /// Every write fails, as with a server that is away.
+    pub server_away: AtomicBool,
+    /// D123: the failed writes the owner was told about.
+    pub failed: Mutex<Vec<(FailedWrite, String)>>,
     pub waiting: AtomicU64,
     /// The unlock nudge `caller_waiting` tells, like the daemon's bridge (unset: none).
     pub nudge: std::sync::OnceLock<pvault_daemon::nudge::Nudge>,
@@ -160,6 +164,8 @@ impl FakeStore {
             wait_limit_ms: AtomicU64::new(0),
             in_flight: Arc::default(),
             approvals: Mutex::default(),
+            server_away: AtomicBool::new(false),
+            failed: Mutex::default(),
             waiting: AtomicU64::new(0),
             nudge: std::sync::OnceLock::new(),
             list_hold: Mutex::default(),
@@ -271,7 +277,20 @@ impl FakeStore {
     }
 }
 
+impl FakeStore {
+    fn check_server(&self) -> Result<(), StoreError> {
+        if self.server_away.load(Ordering::SeqCst) {
+            return Err(StoreError::Failed("synthetic: no connection".into()));
+        }
+        Ok(())
+    }
+}
+
 impl KeyringStore for FakeStore {
+    fn write_failed(&self, _caller: &CallerInfo, write: FailedWrite, label: &str) {
+        (self.failed.lock().unwrap()).push((write, label.to_owned()));
+    }
+
     fn state(&self) -> watch::Receiver<StoreState> {
         self.state.subscribe()
     }
@@ -314,6 +333,7 @@ impl KeyringStore for FakeStore {
 
     async fn create(&self, item: NewItem) -> Result<ItemMeta, StoreError> {
         self.check()?;
+        self.check_server()?;
         let id = ItemId::new(format!("i{}", self.next.fetch_add(1, Ordering::SeqCst))).unwrap();
         let meta = ItemMeta {
             id: id.clone(),
@@ -331,6 +351,7 @@ impl KeyringStore for FakeStore {
 
     async fn update(&self, id: &ItemId, update: ItemUpdate) -> Result<ItemMeta, StoreError> {
         self.check()?;
+        self.check_server()?;
         if self.shared.lock().unwrap().contains(id) {
             // D73 copy-on-write, like the bridge: a new own item, the shared one unchanged.
             let (meta, secret) = {
@@ -365,6 +386,7 @@ impl KeyringStore for FakeStore {
 
     async fn delete(&self, id: &ItemId) -> Result<(), StoreError> {
         self.check()?;
+        self.check_server()?;
         if self.shared.lock().unwrap().contains(id) {
             return Err(StoreError::NotSupported("a shared keyring item"));
         }

@@ -32,7 +32,7 @@
 use std::collections::BTreeMap;
 
 use pvault_core::model::{
-    Address, AgentPolicy, AndroidAppEntry, CardDetails, CardOverview, CommonDetails,
+    Address, AgentPolicy, AndroidAppEntry, AttemptId, CardDetails, CardOverview, CommonDetails,
     CommonOverview, ConfirmMode, CustomField, CustomFieldId, Details, DetailsBody, Extra,
     FieldKind, HistoryEntry, HistoryReason, HistoryVia, IdentityDetails, IdentityOverview,
     KEYRING_DEFAULT_CONTENT_TYPE, KeyringSecretDetails, KeyringSecretOverview, LoginDetails,
@@ -752,6 +752,7 @@ pub(crate) fn apply_draft(
     }
 
     let b = &mut builtins;
+    let mut new_password = false;
     match (&mut ov.body, &mut det.body) {
         (OverviewBody::Login(lo), DetailsBody::Login(ld)) => {
             let username = b
@@ -790,6 +791,7 @@ pub(crate) fn apply_draft(
                     ld.history.truncate(MAX_HISTORY);
                 }
                 lo.password_updated_at = Some(now);
+                new_password = true;
             }
             lo.username = username;
             lo.has_password = password.is_some();
@@ -949,6 +951,10 @@ pub(crate) fn apply_draft(
             ko.attributes = attrs;
         }
         _ => return Err(bad("items of this kind can't be edited here")),
+    }
+    if new_password {
+        let id = AttemptId::random(&mut OsRng).map_err(|_| internal("rng"))?;
+        pvault_core::rotation::password_changed(ov, det, id, now);
     }
     builtins.finish()
 }

@@ -1157,6 +1157,25 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
     .await;
     assert_eq!(fs["result"]["action"], "update");
     assert_eq!(fs["result"]["item_id"], forge.as_str());
+    assert_eq!(fs["result"]["username"], USER);
+    assert!(fs["result"]["title"].is_string());
+    // No username (a change-password form): the page's only login is the one.
+    for user in [json!(""), Value::Null] {
+        let fs = nm(
+            &a,
+            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":"new-Pw-9"}),
+        )
+        .await;
+        assert_eq!(fs["result"]["action"], "update", "{fs}");
+        assert_eq!(fs["result"]["item_id"], forge.as_str());
+        assert_eq!(fs["result"]["username"], USER);
+        let fs = nm(
+            &a,
+            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":PASSWORD}),
+        )
+        .await;
+        assert_eq!(fs["result"], json!({"action":"same"}));
+    }
     let up = nm(
         &a,
         json!({"type":"update_password","id":13,"vault_id":vault,"item_id":forge,"url":"https://forge.test/x","password":"new-Pw-9"}),
@@ -1213,6 +1232,55 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
     )
     .await;
     assert_eq!(f["result"]["password"], "pw-New-3");
+    // Two logins on one page and no username: the browser gets the list, or names the one it filled.
+    let second = nm(
+        &a,
+        json!({"type":"save_login","id":15,"url":"https://new.test/","username":"u3","password":"pw-New-4","title":"Second"}),
+    )
+    .await["result"]["item_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ask = |user: &str, pw: &str, item: Option<&str>| {
+        let mut q = json!({"type":"find_for_save","id":16,"url":"https://new.test/account","username":user,"password":pw});
+        if let Some(i) = item {
+            q["vault_id"] = json!(vault);
+            q["item_id"] = json!(i);
+        }
+        q
+    };
+    let r = nm(&a, ask("", "pw-New-5", None)).await["result"].clone();
+    assert_eq!(r["action"], "new", "{r}");
+    let list = r["candidates"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    let two = list
+        .iter()
+        .find(|c| c["item_id"] == second.as_str())
+        .unwrap();
+    assert_eq!(
+        two,
+        &json!({"vault_id":vault,"item_id":second,"title":"Second","username":"u3","sensitive":false})
+    );
+    let same = json!({"action":"same"});
+    assert_eq!(nm(&a, ask("", "pw-New-4", None)).await["result"], same);
+    for user in ["", "u3"] {
+        let r = nm(&a, ask(user, "pw-New-5", Some(&second))).await["result"].clone();
+        assert_eq!(r["action"], "update", "{r}");
+        assert_eq!(r["item_id"], second.as_str());
+    }
+    assert_eq!(
+        nm(&a, ask("", "pw-New-4", Some(&second))).await["result"],
+        same
+    );
+    // Another username, or a login of another page: the name is not taken.
+    let r = nm(&a, ask("u2", "pw-New-5", Some(&second))).await["result"].clone();
+    assert_eq!(r["item_id"], new_item.as_str(), "{r}");
+    let r = nm(&a, ask("", "pw-New-5", Some(&forge))).await["result"].clone();
+    assert_eq!(r["action"], "new", "{r}");
+    assert_eq!(
+        nm(&a, ask("u4", "pw-New-5", None)).await["result"],
+        json!({"action":"new"})
+    );
     for k in ["allow_frame_origin", "passkey_get"] {
         assert_eq!(
             code_of(&nm(&a, json!({"type":k,"id":17})).await),

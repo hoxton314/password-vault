@@ -37,8 +37,8 @@ use pvault_daemon::listen;
 use pvault_native::config::LockPolicy;
 use pvault_native::ipc::{
     ClientError, ClientKind, ErrorCode, Event, FieldDraft, IpcClient, ItemDraft, ItemFilter,
-    PromptAnswer, PromptKind, QuickUnlockUnsupported, Reply, Request, RotationVaultKeys,
-    SecretField, SessionState, SignupStep,
+    PromptAnswer, PromptKind, QuickUnlockUnsupported, Reply, Request, RotationAction,
+    RotationVaultKeys, SecretField, SessionState, SignupStep,
 };
 use pvault_native::paths::Paths;
 use pvault_native::transport::{TransportOptions, UnixTransport};
@@ -1877,6 +1877,74 @@ async fn item_screens_over_ipc() {
     let forge = a.items(false).await;
     let forge = forge.iter().find(|i| i.title == "Forge").unwrap();
     assert_eq!(a.reveal(&forge.id, "password").await, "pw-forge");
+
+    // --- archived by an import, and back (D123) ----------------------------------------------
+    let csv = files.join("1password.csv");
+    std::fs::write(
+        &csv,
+        "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n\
+         Old forum,https://forum.example.test/,alex,pw-forum,,false,true,,\n",
+    )
+    .unwrap();
+    let plan = Request::ImportPlan {
+        format: ImportFormat::Auto,
+        path: csv.display().to_string(),
+        vault: vault.clone(),
+    };
+    let Reply::ImportPlan(plan) = a.call(plan).await else {
+        panic!()
+    };
+    a.call(Request::ImportApply {
+        plan_id: plan.plan_id,
+        skip: vec![],
+    })
+    .await;
+    let list = a.items(false).await;
+    let forum = list.iter().find(|i| i.title == "Old forum").unwrap();
+    assert!(forum.archived);
+    let forum = forum.id.clone();
+    let unarchive = || Request::UnarchiveItem {
+        item: forum.clone(),
+    };
+    drop(a.client.events()); // the first receiver holds everything since the connect
+    let mut events = a.client.events();
+    a.call(unarchive()).await;
+    let mut changed = false;
+    while let Ok(Ok(e)) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await
+    {
+        if matches!(e, Event::ItemsChanged) {
+            changed = true;
+            break;
+        }
+    }
+    assert!(changed, "un-archiving announces ItemsChanged");
+    let view = a.item(&forum).await;
+    assert!(!view.summary.archived);
+    a.call(unarchive()).await; // nothing to do is fine
+    assert_eq!(
+        a.item(&forum).await.summary.revision,
+        view.summary.revision,
+        "no second write"
+    );
+    // A closed account stays closed (rotation-agent §2.3).
+    a.saved(Request::RotationAction {
+        vault_id: Some(vault.clone()),
+        item_id: forum.clone(),
+        base_revision: view.summary.revision,
+        action: RotationAction::AccountClosed {
+            reason: "closed".into(),
+        },
+    })
+    .await;
+    assert_eq!(a.fail(unarchive()).await, ErrorCode::Rotation);
+    assert!(a.item(&forum).await.summary.archived);
+
+    // The trash is emptied after the vault's own retention; a new vault has the default.
+    let Reply::Vaults(vs) = a.call(Request::ListVaults).await else {
+        panic!()
+    };
+    assert_eq!(vs[0].trash_retention_days, Some(30));
 
     // --- head fingerprints ----------------------------------------------------------------
     let Reply::HeadFingerprints(f) = a.call(Request::HeadFingerprints).await else {
@@ -5326,4 +5394,232 @@ async fn keyless_signup_start_on_a_tpm_fits_the_default_stack() {
     assert!(ak.available(), "the swtpm's approval keys");
     a.daemon.backend().set_approval_keys(ak);
     keyless_signup_start(&a, &raw).await;
+}
+
+/// How a [`Line`] treats the server's answers.
+mod line {
+    pub const OPEN: u8 = 0;
+    /// Requests get through, no answer comes back.
+    pub const HANGS: u8 = 1;
+    /// Only `GET /v1/meta` is answered.
+    pub const ONLY_META: u8 = 2;
+}
+
+/// A socket in front of a server that stops answering on command, as a server that is away behind a
+/// private network does: connections open, answers don't come.
+struct Line {
+    socket: std::path::PathBuf,
+    mode: Arc<std::sync::atomic::AtomicU8>,
+}
+
+impl Line {
+    fn new(dir: &Path, upstream: std::path::PathBuf) -> Self {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let socket = dir.join("line.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let mode = Arc::new(std::sync::atomic::AtomicU8::new(line::OPEN));
+        let m = mode.clone();
+        tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let server = tokio::net::UnixStream::connect(&upstream).await.unwrap();
+                let (mut from_client, mut to_client) = client.into_split();
+                let (mut from_server, mut to_server) = server.into_split();
+                let meta = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (m, asked_meta) = (m.clone(), meta.clone());
+                tokio::spawn(async move {
+                    let mut b = vec![0; 16384];
+                    while let Ok(n @ 1..) = from_client.read(&mut b).await {
+                        asked_meta.store(b[..n].starts_with(b"GET /v1/meta"), Ordering::SeqCst);
+                        if to_server.write_all(&b[..n]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+                tokio::spawn(async move {
+                    let mut b = vec![0; 16384];
+                    while let Ok(n @ 1..) = from_server.read(&mut b).await {
+                        loop {
+                            match m.load(Ordering::SeqCst) {
+                                line::HANGS => {}
+                                line::ONLY_META if !meta.load(Ordering::SeqCst) => {}
+                                _ => break,
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                        }
+                        if to_client.write_all(&b[..n]).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Self { socket, mode }
+    }
+
+    fn set(&self, mode: u8) {
+        self.mode.store(mode, Ordering::SeqCst);
+    }
+}
+
+/// D123: while the server hangs, a background sync doesn't keep the vault from being read, it ends
+/// by itself, and the status says that and since when nothing syncs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hanging_server_doesnt_block_the_vault() {
+    use pvault_native::ipc::SyncProblem;
+    use std::time::{Duration, Instant};
+    trust_ca();
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut server, token) = server_with_token(tmp.path()).await;
+    let line = Line::new(tmp.path(), server.socket.clone());
+    server.socket = line.socket.clone();
+    let a_dir = tmp.path().join("a");
+    std::fs::create_dir(&a_dir).unwrap();
+    let keys = Arc::new(SyntheticKeys::default());
+    let a = Rig::start(&a_dir, &server, keys, Arc::new(NoQuickUnlock)).await;
+    signup(&a, &token).await;
+    let Reply::Vaults(vaults) = a.call(Request::ListVaults).await else {
+        panic!()
+    };
+    let vault = vaults[0].id.clone();
+    let (item, _) = a
+        .saved(Request::CreateItem {
+            vault: vault.clone(),
+            draft: login("Mail", "pw-1", vec![]),
+        })
+        .await;
+    a.daemon.sync_now().await;
+    let s = a.status().await.sync.expect("unlocked");
+    assert_eq!((s.reason, s.failing_since_ms), (None, None));
+    let first_ok = s.last_ok_ms.expect("synced");
+
+    // Runs one background sync and reads the password all the while: the longest wait for it, how
+    // many reads fitted in, and how long the sync took.
+    let during_sync = async || {
+        let d = a.daemon.clone();
+        let started = Instant::now();
+        let sync = tokio::spawn(async move { d.sync_now().await });
+        let (mut longest, mut reads) = (Duration::ZERO, 0);
+        while !sync.is_finished() {
+            let t = Instant::now();
+            assert_eq!(a.reveal(&item, "password").await, "pw-1");
+            longest = longest.max(t.elapsed());
+            reads += 1;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        sync.await.unwrap();
+        (longest, reads, started.elapsed())
+    };
+
+    // No answer at all: every read is quick.
+    line.set(line::HANGS);
+    let (longest, reads, took) = during_sync().await;
+    assert!(longest < Duration::from_secs(2), "a read took {longest:?}");
+    assert!(reads > 5, "{reads} reads in {took:?}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    let s = a.status().await.sync.unwrap();
+    assert_eq!(s.reason, Some(SyncProblem::Unreachable));
+    assert_eq!(s.last_ok_ms, Some(first_ok));
+    let since = s.failing_since_ms.unwrap();
+    assert!(since >= first_ok);
+    // The next one is put off, so nothing is even asked.
+    let (.., took) = during_sync().await;
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    assert_eq!(a.status().await.sync.unwrap().failing_since_ms, Some(since));
+
+    // The server is back and the owner syncs: all good again.
+    line.set(line::OPEN);
+    a.call(Request::Sync).await;
+    let s = a.status().await.sync.unwrap();
+    assert_eq!((s.reason, s.failing_since_ms), (None, None));
+    assert!(s.last_ok_ms.unwrap() >= since);
+
+    // It answers the first question and hangs then: reads wait, but not for long.
+    line.set(line::ONLY_META);
+    let (longest, _, took) = during_sync().await;
+    assert!(longest < Duration::from_secs(12), "a read took {longest:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+    let s = a.status().await.sync.unwrap();
+    assert_eq!(s.reason, Some(SyncProblem::Unreachable));
+
+    // Nothing half-read was taken: the vault still syncs and saves.
+    line.set(line::OPEN);
+    a.call(Request::Sync).await;
+    assert_eq!(a.status().await.sync.unwrap().reason, None);
+    a.saved(Request::CreateItem {
+        vault: vault.clone(),
+        draft: login("Shop", "pw-2", vec![]),
+    })
+    .await;
+    assert_eq!(a.items(false).await.len(), 2);
+    a.stop().await;
+}
+
+/// D123: a background sync deletes what has been in the trash for longer than the retention, and
+/// nothing when this computer's clock is off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_background_sync_empties_the_trash() {
+    use pvault_server::testing::ManualClock;
+    const DAYS_31: u64 = 31 * 86_400_000;
+    trust_ca();
+    let tmp = tempfile::tempdir().unwrap();
+    let srv_dir = tmp.path().join("server");
+    std::fs::create_dir(&srv_dir).unwrap();
+    std::fs::set_permissions(&srv_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let raw: [u8; 32] = OsRng.array().unwrap();
+    let hash: [u8; 32] = {
+        use sha2::Digest;
+        sha2::Sha256::digest(raw).into()
+    };
+    let real = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let clock = Arc::new(ManualClock::new(i64::try_from(real.as_millis()).unwrap()));
+    let server = DevServer::start_with_clock(&srv_dir, Some(hash), clock.clone()).await;
+    let a_dir = tmp.path().join("a");
+    std::fs::create_dir(&a_dir).unwrap();
+    let keys = Arc::new(SyntheticKeys::default());
+    let a = Rig::start(&a_dir, &server, keys, Arc::new(NoQuickUnlock)).await;
+    signup(&a, &encode_b64url(&raw)).await;
+    let Reply::Vaults(vaults) = a.call(Request::ListVaults).await else {
+        panic!()
+    };
+    let vault = vaults[0].id.clone();
+    let mut ids = Vec::new();
+    for title in ["Kept", "Trashed"] {
+        let (id, _) = a
+            .saved(Request::CreateItem {
+                vault: vault.clone(),
+                draft: login(title, "pw-1", vec![]),
+            })
+            .await;
+        ids.push(id);
+    }
+    a.call(Request::TrashItem {
+        item: ids[1].clone(),
+    })
+    .await;
+    let relock = async || {
+        a.call(Request::Lock).await;
+        a.call(Request::UnlockWithPassword {
+            master_password: mp(),
+        })
+        .await;
+    };
+
+    // Trashed today: stays.
+    relock().await;
+    a.daemon.sync_now().await;
+    assert_eq!(a.items(true).await.len(), 2);
+    // Only this computer thinks that a month has passed: stays.
+    a.daemon.backend().set_clock_ahead_for_tests(DAYS_31);
+    relock().await;
+    a.daemon.sync_now().await;
+    assert_eq!(a.items(true).await.len(), 2);
+    // A month has passed: gone from the trash, and only from there.
+    clock.advance(i64::try_from(DAYS_31).unwrap());
+    relock().await;
+    a.daemon.sync_now().await;
+    let left: Vec<_> = a.items(true).await.into_iter().map(|i| i.id).collect();
+    assert_eq!(left, ids[..1]);
+    a.stop().await;
 }

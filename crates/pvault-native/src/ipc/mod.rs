@@ -67,6 +67,7 @@ mod proto;
 mod rotation;
 mod secret;
 pub mod server;
+mod sync_status;
 pub mod text;
 
 pub use client::{AutostartState, ClientError, IpcClient};

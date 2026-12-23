@@ -740,6 +740,65 @@ async fn whole_lifecycle_through_the_core_client() {
     let o = p.item(&v, &kept).unwrap().0;
     assert!(o.common.trashed_at.is_some() && o.common.favourite);
 
+    // The trash is emptied after 30 days (data-model §3.1), to the millisecond.
+    const KEPT_MS: u64 = 30 * 86_400_000;
+    let old = add_login(&mut l, v, "Old", "pw-old").await;
+    let trashed_ago = async |c: &mut C, ago: u64| {
+        let b = c.edit_base(&v, &old).unwrap();
+        let (mut ov, det) = b.parts().unwrap();
+        ov.common.trashed_at = Some(now(c) - ago);
+        c.commit(v, vec![ItemEdit::update(b, &ov, &det).unwrap()], vec![])
+            .await
+            .unwrap();
+    };
+    assert_eq!(l.trash_retention_days(&v).unwrap(), Some(30));
+    trashed_ago(&mut l, KEPT_MS).await;
+    assert!(
+        l.trash_due(&v).unwrap().is_empty(),
+        "kept for 30 whole days"
+    );
+    assert!(l.purge_due(v, &[old, kept]).await.unwrap().is_empty());
+    trashed_ago(&mut l, KEPT_MS + 1).await;
+    assert_eq!(l.trash_due(&v).unwrap(), [old]);
+    // Restored on the laptop; the phone, which still thinks it is due, looks again and leaves it.
+    p.sync().await.unwrap();
+    l.untrash(v, old).await.unwrap();
+    assert_eq!(p.trash_due(&v).unwrap(), [old]);
+    assert!(p.purge_due(v, &[old]).await.unwrap().is_empty());
+    assert_eq!(password(&p, v, old), "pw-old");
+    // Over, and nobody took it out: gone, and only it.
+    trashed_ago(&mut p, KEPT_MS + 1).await;
+    let due = p.trash_due(&v).unwrap();
+    assert_eq!(p.purge_due(v, &due).await.unwrap(), [old]);
+    l.sync().await.unwrap();
+    assert!(l.item(&v, &old).is_err());
+    assert_eq!(title(&l, v, kept), "Mail (phone, kept)");
+
+    // The answer to the phone's token refresh got lost, so the server knows only another token: the
+    // phone signs in again by itself (api.md §4.8) and goes on.
+    let phone_id = p.device_state().device_id.as_bytes().to_vec();
+    let lost = app()
+        .state
+        .db
+        .blocking(|c| {
+            c.execute(
+                "UPDATE sessions SET token_hash = randomblob(32) \
+                 WHERE device_id = ?1 AND ended_at IS NULL",
+                [&phone_id],
+            )
+        })
+        .unwrap();
+    assert!(lost > 0);
+    assert!(p.sync().await.unwrap_err().is_api("unauthenticated"));
+    // Another boot's marker: only the master password helps, and nothing changes here.
+    let e = p.sign_in_again([1; 16]).await.unwrap_err();
+    assert!(e.is_api("mp_required"), "{e:?}");
+    assert!(p.is_unlocked());
+    p.sign_in_again(marker).await.unwrap();
+    assert_eq!(p.session().unwrap().kind, SessionKind::Unlock);
+    p.sync().await.unwrap();
+    assert_eq!(password(&p, v, bank), "pw-bank-1");
+
     // 4. An attachment: prepared (STREAM), uploaded in parts before the item's commit, then
     //    downloaded and decrypted by the other device.
     let doc_id = ItemId::random(&mut OsRng).unwrap();

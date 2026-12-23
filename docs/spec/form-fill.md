@@ -280,6 +280,16 @@ type (unclassified fields: by the `current-password` / `new-password` tokens). T
 confirm must agree, a vault fill left unchanged is not offered, "a, b" / "a, b, b" structures when the
 types don't decide.
 
+**Which login it is** (`find_for_save`; the core matcher's logins for the page, a sensitive one is never compared):
+
+- With a username: the login with that username. Its password is the captured one → `same`; else `update`.
+- Without a username (a change-password form often has none; D123): every login of the page counts. One has this
+  password → `same`; exactly one can be written → `update` of that one; several → `new` with `candidates` (at most 10,
+  best match first), so the prompt can ask which one.
+- The client may name the login it filled in this tab (`vault_id`, `item_id`): if it matches the page, can be written
+  and the username is empty or the same, only that one is compared or updated.
+- `update` says the login's `title` and `username`, so the prompt can name it.
+
 ### 7.4 Fallback
 
 With no classification for a visible field of a group (classifier not answered yet, offscreen document
@@ -1032,7 +1042,7 @@ Status: **agreed** (owner 2026-12-22). Everything here is the same standalone an
 - The save prompt for a **new** login (bar and popup) has "Never here". It adds the page's host (exact host,
   url-matching §4; no subdomains) to the account's list, data-model §22.1, and drops the pending login.
 - The **core** applies it: `find_for_save` answers `never` instead of `new` for a listed host, so every client and
-  both modes agree. An `update` of a saved login is still offered; so are identity and card offers.
+  both modes agree (also instead of `new` with `candidates`, 7.3). An `update` of a saved login is still offered; so are identity and card offers.
 - It is undone where it was done: on a listed host the popup says "Logins aren't offered for saving on X" with "Offer again".
 - Saving by hand is never stopped by the list. *Choice:* neither is a login whose password this vault's generator just
   made for that page: it is still offered, because it exists nowhere else.

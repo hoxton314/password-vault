@@ -13,7 +13,7 @@ pub enum TrayIcon {
     Locked,
     /// Unlocked (solid key, white).
     Unlocked,
-    /// The last server request failed to connect (outline key with a red square).
+    /// The last server request failed to connect, or syncs fail (outline key with a red square).
     Unreachable,
 }
 
@@ -35,7 +35,7 @@ pub struct TrayView {
     /// The icon.
     pub icon: TrayIcon,
     /// The disabled first menu line and the tooltip text.
-    pub status_line: &'static str,
+    pub status_line: String,
     /// Whether "Lock now" is offered (unlocked, or D63's keyring kept open: Lock closes it).
     pub can_lock: bool,
     /// D72 (paste.md §7.1): clipboard sync is on (`Some(false)`: sending, offer "Pause clipboard
@@ -43,7 +43,8 @@ pub struct TrayView {
     pub sync_paused: Option<bool>,
 }
 
-/// The tray view for a session status and the server's reachability.
+/// The tray view for a session status and the server's reachability. While syncs fail (D123), the
+/// line says since when and why, with the icon of a server that isn't there.
 pub fn view(status: &SessionStatus, reach: Reach) -> TrayView {
     let unreachable = reach == Reach::Unreachable;
     let (icon, line, can_lock) = match (status.state, unreachable) {
@@ -75,6 +76,14 @@ pub fn view(status: &SessionStatus, reach: Reach) -> TrayView {
         (true, false) => ("Locked · keyring open", true),
         (true, true) => ("Locked · keyring open · server unreachable", true),
         (false, _) => (line, can_lock),
+    };
+    let not_syncing = (status
+        .sync
+        .filter(|_| status.state == SessionState::Unlocked))
+    .and_then(|s| s.problem_line(crate::backend::wall_clock_ms()));
+    let (icon, line) = match not_syncing {
+        Some(why) => (TrayIcon::Unreachable, why),
+        None => (icon, line.to_owned()),
     };
     let sync_paused = match (status.state, status.paste_sync) {
         (SessionState::Unlocked, Some(PasteSyncStatus::On)) => Some(false),
@@ -134,7 +143,7 @@ pub enum MenuKind {
         action: TrayAction,
     },
     /// A disabled text line (the status).
-    Info(&'static str),
+    Info(String),
     /// A separator.
     Separator,
 }
@@ -161,7 +170,7 @@ pub fn menu(view: &TrayView) -> Vec<MenuEntry> {
     let mut m = vec![
         MenuEntry {
             id: ids::STATUS,
-            kind: MenuKind::Info(view.status_line),
+            kind: MenuKind::Info(view.status_line.clone()),
         },
         MenuEntry {
             id: ids::SEPARATOR,
@@ -221,6 +230,8 @@ pub fn action_for(menu: &[MenuEntry], id: i32) -> Option<TrayAction> {
 
 #[cfg(test)]
 mod tests {
+    use pvault_native::ipc::{SyncProblem, SyncStatus};
+
     use super::*;
 
     fn status(state: SessionState) -> SessionStatus {
@@ -308,6 +319,30 @@ mod tests {
         }
     }
 
+    /// D123: failing syncs show with the time and the reason, also when the server does answer.
+    #[test]
+    fn failing_syncs_say_since_when_and_why() {
+        let mut s = status(SessionState::Unlocked);
+        s.sync = Some(SyncStatus {
+            last_ok_ms: Some(1),
+            failing_since_ms: Some(2),
+            reason: Some(SyncProblem::Session),
+        });
+        let v = view(&s, Reach::Reachable);
+        assert_eq!(v.icon, TrayIcon::Unreachable);
+        assert!(v.status_line.starts_with("Not syncing since "));
+        assert!(
+            (v.status_line).ends_with(": lock and unlock to sign in again"),
+            "{}",
+            v.status_line
+        );
+        s.sync = Some(SyncStatus {
+            last_ok_ms: Some(3),
+            ..Default::default()
+        });
+        assert_eq!(view(&s, Reach::Reachable).status_line, "Unlocked");
+    }
+
     #[test]
     fn a_keyring_kept_open_shows_and_can_be_locked() {
         let mut s = status(SessionState::Locked);
@@ -336,7 +371,7 @@ mod tests {
                 ids::LOCK
             ]
         );
-        assert_eq!(unlocked[0].kind, MenuKind::Info("Unlocked"));
+        assert_eq!(unlocked[0].kind, MenuKind::Info("Unlocked".into()));
         assert_eq!(action_for(&unlocked, ids::LOCK), Some(TrayAction::Lock));
         assert_eq!(
             action_for(&unlocked, ids::OPEN),
@@ -366,7 +401,7 @@ mod tests {
         );
         assert_eq!(
             locked[0].kind,
-            MenuKind::Info("Locked · server unreachable")
+            MenuKind::Info("Locked · server unreachable".into())
         );
     }
 

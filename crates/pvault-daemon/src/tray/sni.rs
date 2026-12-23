@@ -178,12 +178,7 @@ impl ItemIface {
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
         let v = self.shared.view();
-        (
-            String::new(),
-            Vec::new(),
-            TITLE.into(),
-            v.status_line.into(),
-        )
+        (String::new(), Vec::new(), TITLE.into(), v.status_line)
     }
 
     #[zbus(property)]
@@ -254,7 +249,7 @@ fn props(e: &MenuEntry, names: &[String]) -> zbus::fdo::Result<HashMap<String, O
             p.push(("enabled", Variant::from(true)));
         }
         MenuKind::Info(text) => {
-            p.push(("label", Variant::from(*text)));
+            p.push(("label", Variant::from(text.as_str())));
             p.push(("enabled", Variant::from(false)));
         }
         MenuKind::Separator => p.push(("type", Variant::from("separator"))),
@@ -542,7 +537,7 @@ mod tests {
     fn view(can_lock: bool) -> TrayView {
         TrayView {
             icon: TrayIcon::Unlocked,
-            status_line: "Unlocked",
+            status_line: "Unlocked".into(),
             can_lock,
             sync_paused: None,
         }

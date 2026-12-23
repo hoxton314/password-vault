@@ -938,6 +938,11 @@ old token stops working at once.
 A `refresh` challenge of this device that is already used → `409 already_processed` (§1.6); the client
 signs in again. The `auth/challenge {purpose: refresh}` fallback (§4.2) gives a new one.
 
+If the server no longer knows the session (`401 unauthenticated`), an unlocked daemon signs in again by
+itself with `auth/unlock` (§4.6), where quick unlock is possible on the device, and goes on (D123). If the
+server refuses that, the owner is told to lock and unlock. An ended session or a revoked device still locks
+the vault.
+
 So a stolen token is useful for at most 5 minutes and can't be extended without `DeviceSignKP`. An
 unlocked client refreshes in the background for as long as it is unlocked; user-idle locking is the
 client's job (D22, TM-R19). A per-request signature scheme was considered (OPEN-API-1).
@@ -1480,6 +1485,18 @@ re-anchors automatically only through a checkpoint in the verified account chain
 re-anchor needs `head.seq ≥ HWM.seq`, local `MP` re-entry, a YubiKey step-up (purpose `reanchor`) and a
 warning, and is done from a native app (§4.16). The client then posts a `client-events` entry `reanchor {vault_id, from_seq, to_seq}` (§7.2),
 which also becomes an account event so other devices alert on their next sync.
+
+**Background sync of the daemon (D123).** Every 2 minutes while unlocked, and it must never make the
+owner wait for a server that is away:
+
+- First `GET /v1/meta`, for at most 4 s and without holding the vault. No answer: the sync has failed.
+- Then the reads above, for at most 8 s (twice as long after each one that took too long, up to 32 s).
+  A read that is cut short is dropped whole: nothing of it is verified, applied or remembered.
+- After failures the next one waits 2, 4, 8, then 15 minutes. A success, an unlock, a sync or save the
+  owner starts, or a server that answers again ends the pause.
+- The daemon's status says when the last sync finished, since when syncs fail, and why: `unreachable`,
+  `session`, `fork`, `restore_pending` or `refused`. The owner sees it in the tray and in one
+  notification per outage (`docs/linux-tray.md`).
 
 ### 5.2a Restore from backup (DC-26, crypto §5.5)
 

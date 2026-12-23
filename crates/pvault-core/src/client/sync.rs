@@ -58,6 +58,12 @@ pub(crate) struct Fetched {
     pub backup: Option<super::wire::BackupTimes>,
 }
 
+/// One sync as read by [`Client::sync_read`], not verified yet (sealed records and manifests only).
+pub struct SyncRead {
+    f: Fetched,
+    torn: u32,
+}
+
 /// How often a sync is read again when a vault key rotation landed in the middle of it.
 const TORN_EPOCH_RETRIES: u32 = 2;
 
@@ -217,35 +223,71 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         let mut torn = 0;
         let f = loop {
             self.ensure_fresh().await?;
-            let j = self.sync_root(false).await?;
-            // A restore (kind 0x02) in the served chain resets each vault HWM to its checkpoint
-            // (crypto §5.5): the vault chain is read after that checkpoint, every item in full.
-            let restore = j
-                .account
-                .chain
-                .iter()
-                .filter_map(|m| AccountManifest::decode(m).ok())
-                .rfind(|m| m.body().kind == AccountManifestKind::Restore);
-            let mode = match restore {
-                Some(r) => Mode::AfterRestore(
-                    r.body()
-                        .vaults
-                        .iter()
-                        .filter_map(|v| v.checkpoint.map(|c| (v.vault_id, c.seq)))
-                        .collect(),
-                ),
-                None => Mode::Delta,
-            };
-            let f = self.fetch(j, &mode).await?;
-            // A vault key rotation that landed between `/v1/sync` and a vault's reads leaves the
-            // grant on the old epoch and the records on the new one: read again rather than hand
-            // verification a torn read (a hint only; verification still decides).
+            let f = self.read_once().await?;
             if torn < TORN_EPOCH_RETRIES && f.epoch_torn() {
                 torn += 1;
                 continue;
             }
             break f;
         };
+        self.apply_read(f, torn)
+    }
+
+    /// The network half of [`sync`](Self::sync) on its own: everything it reads, nothing verified
+    /// and nothing changed. It takes `&self`, so a caller may drop it half-way (a time limit on a
+    /// background sync) and this client is exactly as before. Call
+    /// [`ensure_fresh`](Self::ensure_fresh) first: a token refresh does change the session, so it
+    /// isn't part of this. Hand the result to [`sync_apply`](Self::sync_apply).
+    pub async fn sync_read(&self) -> Result<SyncRead> {
+        self.require_session()?;
+        let mut torn = 0;
+        loop {
+            let f = self.read_once().await?;
+            if torn < TORN_EPOCH_RETRIES && f.epoch_torn() {
+                torn += 1;
+                continue;
+            }
+            return Ok(SyncRead { f, torn });
+        }
+    }
+
+    /// The other half: verifies what [`sync_read`](Self::sync_read) read and takes it, with the
+    /// same checks and results as [`sync`](Self::sync). No network. The read must be of this client
+    /// with no write or sync in between (one guard over both), or verification refuses it.
+    pub fn sync_apply(&mut self, read: SyncRead) -> Result<SyncReport> {
+        self.apply_read(read.f, read.torn)
+    }
+
+    /// One read of `/v1/sync` and every vault.
+    ///
+    /// A vault key rotation that landed between `/v1/sync` and a vault's reads leaves the grant on
+    /// the old epoch and the records on the new one ([`Fetched::epoch_torn`]): the callers read
+    /// again rather than hand verification a torn read (a hint only; verification still decides).
+    async fn read_once(&self) -> Result<Fetched> {
+        let j = self.sync_root(false).await?;
+        // A restore (kind 0x02) in the served chain resets each vault HWM to its checkpoint
+        // (crypto §5.5): the vault chain is read after that checkpoint, every item in full.
+        let restore = j
+            .account
+            .chain
+            .iter()
+            .filter_map(|m| AccountManifest::decode(m).ok())
+            .rfind(|m| m.body().kind == AccountManifestKind::Restore);
+        let mode = match restore {
+            Some(r) => Mode::AfterRestore(
+                r.body()
+                    .vaults
+                    .iter()
+                    .filter_map(|v| v.checkpoint.map(|c| (v.vault_id, c.seq)))
+                    .collect(),
+            ),
+            None => Mode::Delta,
+        };
+        self.fetch(j, &mode).await
+    }
+
+    /// Verifies one read and takes it; on any error nothing changes.
+    fn apply_read(&mut self, f: Fetched, torn: u32) -> Result<SyncReport> {
         let bundle = self.open_bundle(&f)?;
         let pks = bundle.public_keys();
         let kdf = self.keys()?.kdf;

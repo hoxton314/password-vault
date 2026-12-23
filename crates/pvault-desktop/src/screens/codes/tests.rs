@@ -47,6 +47,7 @@ fn vault(id: &str, name: &str, keyring: bool) -> VaultSummary {
         items: 1,
         keyring,
         keyring_role: None,
+        trash_retention_days: None,
     }
 }
 

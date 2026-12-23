@@ -67,6 +67,8 @@ pub mod logind;
 pub mod nm;
 pub mod nm_hook;
 #[cfg(unix)]
+pub mod notify;
+#[cfg(unix)]
 pub mod nudge;
 #[cfg(unix)]
 pub mod overlay;
@@ -83,6 +85,8 @@ pub mod session;
 pub mod session_env;
 #[cfg(unix)]
 pub mod ssh_agent;
+#[cfg(unix)]
+pub mod sync_notice;
 pub mod theme_cache;
 #[cfg(unix)]
 pub mod tray;
