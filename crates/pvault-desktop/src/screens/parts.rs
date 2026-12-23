@@ -330,7 +330,7 @@ impl MpForm {
         }
         match &self.strength {
             Some(s) if self.strength_gen == self.typed_gen && s.accepted => {}
-            Some(_) => return Some("Too weak: D56 needs at least 80 bits."),
+            Some(_) => return Some("Too weak. Make it longer, or use more words."),
             None => return Some("Checking strength…"),
         }
         if !self.mp.same_as(&self.confirm) {
@@ -916,7 +916,10 @@ mod tests {
         f.update(MpMsg::Strength(1, v), "owner");
         assert!(!f.ready());
         f.update(MpMsg::Strength(2, strength::estimate(&mp2, &[])), "owner");
-        assert_eq!(f.problem(), Some("Too weak: D56 needs at least 80 bits."));
+        assert_eq!(
+            f.problem(),
+            Some("Too weak. Make it longer, or use more words.")
+        );
     }
 
     #[test]

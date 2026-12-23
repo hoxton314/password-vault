@@ -564,7 +564,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                     };
                     let done = match op {
                         Op::Save => "Settings saved.",
-                        Op::QuickOn => "Quick unlock is on: TPM + PIN.",
+                        Op::QuickOn => "Quick unlock is on.",
                         Op::QuickOff => "Quick unlock is off.",
                         Op::QuickBoot => "Quick unlock is on for this boot.",
                         Op::Survives(true) if sealed => "The PIN now works after restarts.",
@@ -701,7 +701,7 @@ fn lock_section(s: &State) -> Element<'_, Msg> {
         ),
         parts::setting_row(
             "Ask for the master password again after",
-            Some("1–14 days (D22); also after every restart".into()),
+            Some("1–14 days; also after every restart".into()),
             parts::number_input(
                 MP_AGE_INPUT,
                 &s.form.mp_age,
@@ -862,9 +862,9 @@ fn quick_section<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     };
     let card = parts::rows_card(vec![
         parts::setting_row(
-            "PIN sealed in this computer\u{2019}s TPM",
+            "Unlock with a PIN",
             Some(
-                "Unlocking with it needs the PIN and this exact computer. Turning it on or off \
+                "The PIN works only on this computer. Turning it on or off \
                  asks for your master password."
                     .into(),
             ),
@@ -896,7 +896,7 @@ fn survives_row<'a>(s: &'a State, q: QuickState, ctx: &Ctx<'a>) -> Element<'a, M
     let warning = format!(
         "Turn off only on a computer that can\u{2019}t be stolen, such as a desktop at home: with \
          it off, anyone holding this computer can try PINs after a reboot, limited only by the \
-         TPM\u{2019}s lockout. The master password is still due every {days} day{}. Turning it \
+         pause this computer makes after wrong ones. The master password is still due every {days} day{}. Turning it \
          off asks for your PIN and master password; the PIN then works after restarts at once \
          (after a PIN unlock, or without the PIN: from your next master-password unlock with the \
          PIN).",
@@ -913,7 +913,7 @@ fn survives_row<'a>(s: &'a State, q: QuickState, ctx: &Ctx<'a>) -> Element<'a, M
         (
             Glyph::Dot,
             color::text_muted(),
-            "Not available: no TPM quick unlock on this device",
+            "Not available: this computer has no security chip Password Vault can use",
         )
     } else if q == QuickState::Off {
         (
@@ -1157,7 +1157,7 @@ fn keyring_section(s: &State) -> Element<'_, Msg> {
          remembered app. Turning it on asks for your master password.",
     );
     if s.keep.is_none() && s.loaded.is_some() {
-        detail.push_str(" Not available: this daemon doesn't report it.");
+        detail.push_str(" Not available in this version.");
     }
     let control: Element<'_, Msg> = if matches!(s.busy, Some(Op::Keep(_))) {
         busy("Waiting…", ButtonKind::Secondary)
@@ -1279,11 +1279,7 @@ fn server_section<'a>(ctx: &Ctx<'a>) -> Element<'a, Msg> {
             color::danger(),
             "Unreachable: the last request got no answer",
         ),
-        None => v3::status_dot(
-            Glyph::Dot,
-            color::text_muted(),
-            "No request since the daemon started",
-        ),
+        None => v3::status_dot(Glyph::Dot, color::text_muted(), "Not asked yet"),
     };
     parts::section(
         "Server",
@@ -1292,7 +1288,7 @@ fn server_section<'a>(ctx: &Ctx<'a>) -> Element<'a, Msg> {
             parts::setting_row(
                 "Address",
                 Some(
-                    "Set in ~/.config/pvault/config.toml; restart the daemon after a change."
+                    "Set in ~/.config/pvault/config.toml. Restart Password Vault after a change."
                         .into(),
                 ),
                 ui::host(parts::host(ctx.server)).into(),

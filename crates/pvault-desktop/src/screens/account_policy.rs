@@ -722,7 +722,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome) -> Effect<Msg> {
                 Effect::Notify(Toast::safe("PIN saved."))
             }
             _ => {
-                s.error = Some("Unexpected answer from the daemon.".into());
+                s.error = Some("Something went wrong: an unexpected answer. Try again.".into());
                 Effect::None
             }
         },
@@ -786,15 +786,14 @@ pub fn section(s: &State) -> Element<'_, Msg> {
             "Confirm this device's PIN",
             Some(
                 "This computer's PIN isn't confirmed with the server yet, so approvals ask for the \
-                 master password. Confirming attests the key with the TPM; the PIN is asked in \
-                 pvault's own prompt"
+                 master password. To confirm it, type the PIN in Password Vault's own prompt."
                     .into(),
             ),
             action,
         ));
     }
     let policy_action: Element<'_, Msg> = if s.unsupported {
-        ui::caption("Not available from this pvault-daemon").into()
+        ui::caption("Not available in this version").into()
     } else if s.busy == Some(Op::Load) {
         parts::busy("Loading…", ButtonKind::Secondary)
     } else if s.policy.is_some() {
@@ -809,7 +808,10 @@ pub fn section(s: &State) -> Element<'_, Msg> {
     };
     rows.push(parts::setting_row(
         "Account policy",
-        Some("Signed limits every device of the account applies; they can only be stricter than this app's".into()),
+        Some(
+            "Limits for all your devices. They can only make this app's own limits stricter."
+                .into(),
+        ),
         policy_action,
     ));
     let mut c = column![parts::rows_card(rows)].spacing(space::M);
@@ -829,10 +831,9 @@ fn editor<'a>(s: &'a State, p: &'a AccountPolicyView) -> Element<'a, Msg> {
     for n in Num::ALL {
         let i = Num::ALL.iter().position(|x| *x == n).unwrap_or(0);
         let words = format!(
-            "This app: {} · record: {} · now: {} · {} {}",
-            n.show(n.get(&p.compiled)),
-            n.show(n.get(&p.record)),
+            "In use now: {} · set for all devices: {} · can be {} {}",
             n.show(n.get(&p.effective)),
+            n.show(n.get(&p.record)),
             if n.higher_is_stricter() {
                 "at least"
             } else {
@@ -862,7 +863,6 @@ fn editor<'a>(s: &'a State, p: &'a AccountPolicyView) -> Element<'a, Msg> {
         choice_floor(p, &APPROVALS, approval_of),
         idle,
         Msg::Approval,
-        &p.compiled.approval,
         &p.record.approval,
         &p.effective.approval,
     ));
@@ -874,7 +874,6 @@ fn editor<'a>(s: &'a State, p: &'a AccountPolicyView) -> Element<'a, Msg> {
         choice_floor(p, &QUICK_UNLOCK, quick_of),
         idle,
         Msg::QuickUnlock,
-        &p.compiled.quick_unlock,
         &p.record.quick_unlock,
         &p.effective.quick_unlock,
     ));
@@ -933,13 +932,13 @@ fn editor<'a>(s: &'a State, p: &'a AccountPolicyView) -> Element<'a, Msg> {
         c = c.push(ui::banner(
             Tone::Info,
             "",
-            "Loosening isn't available yet; you can only tighten.",
+            "For now you can only make these limits stricter, not looser.",
             None,
         ));
     }
     c = c.push(parts::rows_card(rows));
     c = c.push(parts::actions(
-        vec![ui::caption(format!("Record revision {}", p.revision)).into()],
+        vec![],
         vec![
             button(
                 "Cancel",
@@ -972,7 +971,6 @@ fn choice_row<'a>(
     floor: usize,
     idle: bool,
     msg: fn(String) -> Msg,
-    compiled: &Option<String>,
     record: &Option<String>,
     effective: &Option<String>,
 ) -> Element<'a, Msg> {
@@ -990,10 +988,9 @@ fn choice_row<'a>(
     parts::setting_row(
         label,
         Some(format!(
-            "This app: {} · record: {} · now: {}",
-            name(compiled),
-            name(record),
-            name(effective)
+            "In use now: {} · set for all devices: {}",
+            name(effective),
+            name(record)
         )),
         control,
     )

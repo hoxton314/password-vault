@@ -330,7 +330,7 @@ pub fn update(s: &mut State, msg: Msg, _: &Ctx<'_>) -> Effect<Msg> {
                         s.busy = Some(Op::Finish);
                         return Effect::call(Request::EnrolFinish, |o| Msg::Reply(Op::Finish, o));
                     }
-                    s.error = Some("Unexpected answer from the daemon.".into());
+                    s.error = Some("Something went wrong: an unexpected answer. Try again.".into());
                 }
                 (Op::SetPin, Ok(r)) => {
                     s.pin = SecretInput::default();

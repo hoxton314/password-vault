@@ -218,7 +218,7 @@ async fn load() -> Result<Loaded, LoadError> {
         _ => return Err(LoadError::Locked),
     }
     let other = |e: ClientError| LoadError::Other(err_text(e));
-    let unexpected = || LoadError::Other("unexpected reply from the daemon".into());
+    let unexpected = || LoadError::Other("an unexpected answer; try again".into());
     let target = match client.call(Request::FillBegin).await.map_err(other)? {
         Reply::FillTarget(t) => t,
         _ => return Err(unexpected()),
@@ -624,7 +624,7 @@ impl Picker {
             }
             Message::Daemon(None) => {
                 self.phase =
-                    Phase::Failed(LoadError::Unreachable("pvault-daemon went away.".into()));
+                    Phase::Failed(LoadError::Unreachable("Password Vault stopped.".into()));
                 self.prompt = None;
                 Task::none()
             }
@@ -1005,7 +1005,7 @@ impl Picker {
             ),
             Phase::Failed(LoadError::Unreachable(_)) => (
                 icons::glyph(Glyph::DotSquare, 8.0, color::danger()),
-                "Daemon unreachable",
+                "Not running",
                 color::danger(),
             ),
             _ => (
@@ -1244,7 +1244,7 @@ fn failed(e: &LoadError) -> Element<'_, Message> {
         ),
         LoadError::Unreachable(why) => notice(
             icons::glyph(Glyph::Danger, 16.0, color::danger()),
-            "pvault-daemon isn't reachable".into(),
+            "Password Vault isn't running".into(),
             color::danger(),
             column![
                 ui::muted(c(why)),
