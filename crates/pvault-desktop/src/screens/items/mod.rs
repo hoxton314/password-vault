@@ -247,8 +247,12 @@ pub enum Msg {
     Escape,
     /// Detail pane.
     Detail(detail::Msg),
+    /// How an action on this item went ([`detail::Msg::Done`]).
+    DetailDone(String, Box<detail::Msg>),
     /// Editor.
     Edit(edit::Msg),
+    /// The daemon's answer for the editor with this [`edit::State::serial`].
+    EditAnswer(u64, Box<edit::Msg>),
     /// Generator.
     Gen(generator::Msg),
     /// Import.
@@ -444,10 +448,12 @@ fn replaces_editor(s: &State, m: &Msg) -> bool {
     }
 }
 
-/// Leaves the screen or the window.
-fn go(leave: Leave) -> Effect<Msg> {
+/// Leaves the screen or the window. Both ask again first: something may have been typed, or an action
+/// started, since it was asked for ([`Effect::Navigate`] does it itself).
+fn go(s: &mut State, leave: Leave) -> Effect<Msg> {
     match leave {
         Leave::Go(r) => Effect::Navigate(r),
+        Leave::Quit if ask_first(s, Leave::Quit) => Effect::None,
         Leave::Quit => Effect::CloseWindow,
         Leave::Close | Leave::Then(_) => Effect::None,
     }
@@ -457,7 +463,7 @@ fn go(leave: Leave) -> Effect<Msg> {
 fn leave_now(s: &mut State, leave: Leave, ctx: &Ctx<'_>) -> Effect<Msg> {
     match leave {
         Leave::Then(m) => update(s, *m, ctx),
-        l => go(l),
+        l => go(s, l),
     }
 }
 
@@ -596,11 +602,13 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         }
         Msg::Vault(v) => {
             s.filter.vault = v;
+            s.bulk.ask = None;
             s.bulk.unmark();
         }
         Msg::Pick(v, k) => {
             s.filter.view = v;
             s.filter.kind = k;
+            s.bulk.ask = None;
             s.bulk.unmark();
         }
         Msg::SearchAll => {
@@ -752,7 +760,33 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             }
         }
         Msg::Detail(m) => return detail_msg(s, m, ctx),
+        Msg::DetailDone(id, m) => {
+            if s.detail.as_ref().is_some_and(|d| d.view.summary.id == id) {
+                return detail_msg(s, *m, ctx);
+            }
+            // Another item is open by now: only how it went.
+            if let detail::Msg::Done(op, o) = *m {
+                return match o {
+                    Ok(_) => Effect::Notify(Toast::safe(detail::done_text(op))).and(load(s)),
+                    Err(e) if e.is_cancel() => Effect::None,
+                    Err(e) => Effect::Notify(Toast::danger(e.text())),
+                };
+            }
+        }
         Msg::Edit(m) => return edit_msg(s, m, ctx),
+        Msg::EditAnswer(serial, m) => {
+            if matches!(&s.panel, Panel::Edit(ed) if ed.serial == serial) {
+                return edit_msg(s, *m, ctx);
+            }
+            // That editor is closed: only how its save went.
+            return match *m {
+                edit::Msg::Saved(Ok(_)) => Effect::Notify(Toast::safe("Saved.")).and(load(s)),
+                edit::Msg::Saved(Err(e)) if !e.is_cancel() => {
+                    Effect::Notify(Toast::danger(format!("Not saved: {}", e.text())))
+                }
+                _ => Effect::None,
+            };
+        }
         Msg::Gen(generator::Msg::Close) => close_panel(s),
         Msg::Gen(m) => {
             if let Panel::Generator(g) = &mut s.panel {
@@ -829,12 +863,21 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 _ => None,
             };
             let item = d.view.summary.id.clone();
-            let mut e = detail::update(d, m, ctx.now_ms).map(Msg::Detail);
+            let of = item.clone();
+            let mut e = detail::update(d, m, ctx.now_ms).map(move |m| match m {
+                m @ detail::Msg::Done(..) => Msg::DetailDone(of.clone(), Box::new(m)),
+                m => Msg::Detail(m),
+            });
             match after {
                 Some(detail::Op::Delete | detail::Op::KeyringMove) => {
-                    s.selected = None;
                     s.detail = None;
-                    s.panel = Panel::Empty;
+                    if s.selected.as_ref() == Some(&item) {
+                        s.selected = None;
+                        // An editor that was opened meanwhile stays.
+                        if matches!(s.panel, Panel::Detail) {
+                            s.panel = Panel::Empty;
+                        }
+                    }
                     e = e.and(load(s));
                 }
                 Some(
@@ -882,7 +925,7 @@ fn edit_msg(s: &mut State, m: edit::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             // Off this screen: nothing to load here any more.
             if let Some(l @ (Leave::Go(_) | Leave::Quit)) = leave {
                 close_panel(s);
-                return e.and(go(l));
+                return e.and(go(s, l));
             }
             match id {
                 Some(id) => {
@@ -905,7 +948,8 @@ fn edit_msg(s: &mut State, m: edit::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             if matches!(m, edit::Msg::Saved(Err(_))) {
                 s.leaving = None;
             }
-            edit::update(ed, m).map(Msg::Edit)
+            let serial = ed.serial;
+            edit::update(ed, m).map(move |m| Msg::EditAnswer(serial, Box::new(m)))
         }
     }
 }
@@ -1071,7 +1115,8 @@ pub fn on_key(
             ("i", false) if !s.editing() && !dialog_open(s) => update(s, Msg::OpenImport, ctx),
             // Restore, as the trashed item's header button. iced's text fields don't take
             // Ctrl+Z, so ask whether the search field has focus before acting (the only text
-            // field left once the editor, import and the path field are ruled out).
+            // field left once the editor, import, the path and the tag field are ruled out).
+            ("z", false) if matches!(s.bulk.tag, Some(bulk::TagLine::Add(_))) => return None,
             ("z", false) if !captured && restore_target(s).is_none() && s.bulk.can_undo() => {
                 if s.editing() {
                     return None;
@@ -1960,6 +2005,57 @@ mod tests {
         update(&mut s, Msg::Edit(edit::Msg::Title("Alpha 2".into())), ctx);
         assert!(s.unsaved());
         s
+    }
+
+    #[test]
+    fn a_late_answer_leaves_another_editor_alone() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        // "a" is saved unchanged, and before the answer a new item is typed.
+        let mut s = loaded(&ctx);
+        let e = update(&mut s, Msg::Select("a".into()), &ctx);
+        let m = e.answer(ok(Reply::Item(view_of("a")))).unwrap();
+        update(&mut s, m, &ctx);
+        update(&mut s, Msg::Detail(detail::Msg::Edit), &ctx);
+        let saving = update(&mut s, Msg::Edit(edit::Msg::Save), &ctx);
+        // Under a running save nothing is typed.
+        update(&mut s, Msg::Edit(edit::Msg::Title("late".into())), &ctx);
+        assert!(!s.unsaved());
+        update(&mut s, Msg::New(NewChoice(kinds::LOGIN)), &ctx);
+        update(&mut s, Msg::Edit(edit::Msg::Title("New one".into())), &ctx);
+        let m = saving
+            .answer(ok(Reply::ItemSaved {
+                item: "a".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        let e = update(&mut s, m, &ctx);
+        assert!(e.has("Saved."), "{e:?}");
+        assert!(s.unsaved() && title_of(&s) == "New one");
+        // A refused save of a closed editor is still told.
+        let e = update(
+            &mut s,
+            Msg::EditAnswer(
+                0,
+                Box::new(edit::Msg::Saved(Err(crate::ipc::UiError::with_code(
+                    pvault_native::ipc::ErrorCode::NotFound,
+                    "no",
+                )))),
+            ),
+            &ctx,
+        );
+        assert!(e.has("Not saved"), "{e:?}");
+        // The item that was open is deleted for good meanwhile.
+        let e = update(
+            &mut s,
+            Msg::DetailDone(
+                "a".into(),
+                Box::new(detail::Msg::Done(detail::Op::Delete, ok(Reply::Ok))),
+            ),
+            &ctx,
+        );
+        assert!(e.has("Deleted for good."), "{e:?}");
+        assert!(s.selected.is_none() && s.unsaved() && title_of(&s) == "New one");
     }
 
     fn title_of(s: &State) -> &str {

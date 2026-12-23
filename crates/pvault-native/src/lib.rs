@@ -35,6 +35,8 @@ pub mod rescue_copy;
 
 #[cfg(feature = "ipc")]
 pub mod ipc;
+#[cfg(feature = "ssh")]
+pub mod ssh;
 #[cfg(feature = "transport")]
 pub mod transport;
 

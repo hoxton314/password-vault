@@ -1224,7 +1224,8 @@ freed pages.
 Pastes are durable data once "never expire" and pins exist (D72 P8), so the paste columns, the `pastes`
 table and `paste-blobs/` are **in** the nightly backup and its `age`-encrypted off-box copies, like the
 rest of `pvault.db` and `blobs/`. Consequence, accepted: a deleted, expired or taken paste can survive
-in backups for the backup retention (7 nightly snapshots) and, after a restore, a taken one-time paste
+in backups for the backup retention (7 nightly snapshots, and the one from before the last upgrade, which
+`setup.sh --rollback` needs, until the next upgrade) and, after a restore, a taken one-time paste
 reappears. The server deletes every paste whose `expires_at` has passed (rows and blobs) in its
 start-up step, before it accepts a request, on every start, so a restored database never serves an
 expired paste (choice of phase 1b, orchestrator to confirm: `restore.sh` may only use `pvault-admin`).

@@ -234,13 +234,18 @@ struct Request {
     account: bool,
     #[serde(default, deserialize_with = "secret")]
     value: Zeroizing<String>,
+    /// The account name and the page's host, only to keep them out of [`SaveVerdict::ask`].
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    host: String,
 }
 
 fn secret<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Zeroizing<String>, D::Error> {
     String::deserialize(d).map(Zeroizing::new)
 }
 
-/// [`verdict`] over JSON: `{record, group, field, account, value}` in, a [`SaveVerdict`] out.
+/// [`verdict`] over JSON: `{record, group, field, account, value, username, host}` in, a [`SaveVerdict`] out.
 ///
 /// # Errors
 /// [`RecordError`] for a malformed or over-limit request.
@@ -250,8 +255,11 @@ pub fn save_verdict_json(json: &str) -> Result<String, RecordError> {
     }
     let r: Request = serde_json::from_str(json).map_err(|_| RecordError::Malformed)?;
     r.record.check()?;
-    let v = verdict(&r.record, r.group, r.field, r.account, shape(&r.value))
+    let mut v = verdict(&r.record, r.group, r.field, r.account, shape(&r.value))
         .ok_or(RecordError::Malformed)?;
+    if let Some(w) = &mut v.ask {
+        w.hide(&r.username, &r.host);
+    }
     serde_json::to_string(&v).map_err(|_| RecordError::Malformed)
 }
 
@@ -370,20 +378,110 @@ pub fn verdict(
     answer(SaveKind::Unknown, false, settings && stores && !account)
 }
 
+/// Parts of a host name that say what a page is for, not whose it is.
+const HOST_WORDS: &[&str] = &[
+    "www",
+    "login",
+    "logowanie",
+    "auth",
+    "account",
+    "accounts",
+    "konto",
+    "panel",
+    "secure",
+    "admin",
+    "portal",
+    "cloud",
+    "mail",
+    "poczta",
+    "bank",
+    "shop",
+    "sklep",
+    "router",
+    "server",
+    "localhost",
+    "sign",
+    "signin",
+    "signup",
+    "register",
+    "settings",
+    "dashboard",
+    "console",
+    "home",
+    "mobile",
+];
+
+impl FormWords {
+    /// Takes the account's name and the page's own name out ("Hello alice", "Sign in to Example").
+    fn hide(&mut self, username: &str, host: &str) {
+        let user = username.trim();
+        let mut names = vec![(user, "[name]")];
+        // the name in front of an address, and its parts ("Alice Example" from alice.example@…)
+        let local = user.split('@').next().unwrap_or_default();
+        names.push((local, "[name]"));
+        names.extend(local.split(['.', '_', '-', '+']).map(|p| (p, "[name]")));
+        let labels: Vec<&str> = host.split('.').collect();
+        // not the last one: "com", "pl"
+        for l in &labels[..labels.len().saturating_sub(1).max(1)] {
+            names.extend((!HOST_WORDS.contains(l)).then_some((*l, "[site]")));
+            names.extend(
+                l.split('-')
+                    .filter(|p| !HOST_WORDS.contains(p))
+                    .map(|p| (p, "[site]")),
+            );
+        }
+        names.retain(|(n, _)| n.chars().count() >= 3);
+        names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+        let hits: Vec<(Regex, &str)> = names
+            .iter()
+            .filter_map(|(n, with)| {
+                let r = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(n))).ok()?;
+                Some((r, *with))
+            })
+            .collect();
+        for t in [
+            &mut self.password_field,
+            &mut self.other_fields,
+            &mut self.headings,
+            &mut self.buttons,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for (r, with) in &hits {
+                if r.is_match(t) {
+                    *t = r.replace_all(t, *with).into_owned();
+                }
+            }
+        }
+    }
+}
+
 /// Longest piece of text in [`FormWords`], in characters.
 const MAX_WORDS: usize = 80;
 
-/// `s` without what could be somebody's: e-mails, links, long numbers.
+/// `s` without what could be somebody's: e-mails, links, long numbers, codes of letters and digits.
 fn masked(s: &str) -> String {
     static MAIL: OnceLock<Regex> = OnceLock::new();
     static LINK: OnceLock<Regex> = OnceLock::new();
     static NUMBER: OnceLock<Regex> = OnceLock::new();
+    static WORD: OnceLock<Regex> = OnceLock::new();
     let s = re(&MAIL, r"[^\s@]+@[^\s@]+").replace_all(s, "[e-mail]");
     let s = re(
         &LINK,
         r"(?i)\b(?:[a-z][a-z0-9+.-]*://\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[:/]\S*)?)",
     )
     .replace_all(&s, "[link]");
+    let s = re(&WORD, r"[A-Za-z0-9_+/=-]{8,}").replace_all(&s, |c: &regex::Captures<'_>| {
+        let w = &c[0];
+        let digits = w.bytes().filter(u8::is_ascii_digit).count();
+        let letters = w.bytes().any(|b| b.is_ascii_alphabetic());
+        if letters && digits >= 2 {
+            "[code]".to_owned()
+        } else {
+            w.to_owned()
+        }
+    });
     let s = re(&NUMBER, r"\d[\d \-]{2,}\d|\d{3,}").replace_all(&s, "[number]");
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     s.chars().take(MAX_WORDS).collect()
@@ -659,8 +757,36 @@ mod tests {
             ),
             "Hello [e-mail] card [number], [link] at [link]"
         );
+        assert_eq!(
+            masked("Token a8Kd93nXq2 (input_7)"),
+            "Token [code] (input_7)"
+        );
         assert_eq!(masked(&"x".repeat(500)).len(), MAX_WORDS);
         assert_eq!(masked("Hasło (min. 8 znaków)"), "Hasło (min. 8 znaków)");
+    }
+
+    #[test]
+    fn words_hide_the_account_and_the_site() {
+        let p = page(
+            &["Hello Alice Example", "Acme settings: alice.example"],
+            vec![field("password", "Your acme password", "")],
+            &["Save"],
+        );
+        let req = |user: &str, host: &str| {
+            let r = serde_json::json!({ "record": p, "group": 0, "field": 0, "account": true, "value": "x", "username": user, "host": host });
+            let v: serde_json::Value =
+                serde_json::from_str(&save_verdict_json(&r.to_string()).unwrap()).unwrap();
+            v["ask"].clone()
+        };
+        let q = req("alice.example@example.com", "login.acme.com");
+        assert_eq!(
+            q["headings"],
+            serde_json::json!(["Hello [name] [name]", "[site] settings: [link]"])
+        );
+        assert_eq!(q["password_field"][0], "Your [site] password");
+        // words that say what the page is for stay
+        let q = req("", "settings.pl");
+        assert_eq!(q["headings"][1], "Acme settings: [link]");
     }
 
     #[test]

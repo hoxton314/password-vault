@@ -171,6 +171,7 @@ impl CommonOverview {
     /// Whether a trashed item is due for purge: `now > trashed_at + retention_days` (§3.1).
     pub fn purge_due(&self, now: Ms, retention_days: u64) -> bool {
         match self.trashed_at {
+            Some(t) if t < self.created_at => false,
             Some(t) => now > t.saturating_add(retention_days.saturating_mul(86_400_000)),
             None => false,
         }
@@ -553,5 +554,11 @@ mod tests {
         assert!(c.purge_due(1_000 + 30 * day + 1, 30));
         c.trashed_at = Some(u64::MAX - 5);
         assert!(!c.purge_due(u64::MAX, 365));
+        // Trashed "before it was made": the clock of the device that did it was wrong.
+        c.created_at = 2_000;
+        c.trashed_at = Some(1_999);
+        assert!(!c.purge_due(2_000 + 400 * day, 30));
+        c.trashed_at = Some(2_000);
+        assert!(c.purge_due(2_000 + 400 * day, 30));
     }
 }

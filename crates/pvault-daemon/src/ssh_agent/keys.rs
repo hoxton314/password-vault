@@ -36,25 +36,11 @@ pub enum KeyError {
     Sign,
 }
 
-/// The shortest RSA modulus served.
-const MIN_RSA_BITS: usize = 2048;
-
 /// `SSH_AGENT_RSA_SHA2_256` and `SSH_AGENT_RSA_SHA2_512` (RFC draft ssh-agent §5.3 / OpenSSH).
 const RSA_SHA2_256: u32 = 2;
 const RSA_SHA2_512: u32 = 4;
 
-/// Whether the agent serves this key: Ed25519, ECDSA (P-256/384/521), RSA of at least 2048 bits.
-/// `sk-*` keys need the hardware token, not the agent.
-pub fn supported(key: &KeyData) -> bool {
-    match key {
-        KeyData::Ed25519(_) | KeyData::Ecdsa(_) => true,
-        KeyData::Rsa(k) => (k.n().as_positive_bytes()).is_some_and(|n| {
-            let zeros = n.first().map_or(0, |b| b.leading_zeros() as usize);
-            n.len() * 8 - zeros >= MIN_RSA_BITS
-        }),
-        _ => false,
-    }
-}
+pub use pvault_native::ssh::served as supported;
 
 /// The RSA hash the flags of a sign request ask for (`None` for other key types, which ignore the
 /// flags like OpenSSH). Never SHA-1: a request without a SHA-2 flag is refused.

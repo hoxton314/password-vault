@@ -388,14 +388,14 @@ pub fn empty_state<'a, M: 'a>(heading: String, body: String) -> Element<'a, M> {
 }
 
 /// After how many days the trash of the shown vault is deleted for good; `None` when it isn't
-/// known, or when the shown vaults differ.
+/// known (a vault this account can only read), or when the shown vaults differ.
 pub fn trash_days(vaults: Option<&[VaultSummary]>, vault: Option<&str>) -> Option<u32> {
     let mut days = vaults?
         .iter()
         .filter(|v| vault.is_none_or(|id| v.id == id))
-        .filter_map(|v| v.trash_retention_days);
-    let first = days.next()?;
-    days.all(|d| d == first).then_some(first)
+        .map(|v| v.trash_retention_days);
+    let first = days.next()??;
+    days.all(|d| d == Some(first)).then_some(first)
 }
 
 /// "after 30 days", or "after a while" when the number isn't known.

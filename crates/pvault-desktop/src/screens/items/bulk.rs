@@ -57,6 +57,8 @@ pub struct Job {
     failed: Vec<(Target, String)>,
     /// No further item after the one that runs (Stop, or a cancelled prompt).
     stopped: bool,
+    /// The owner opened or marked something else meanwhile: what fails isn't marked again.
+    moved_on: bool,
     /// Where to go when it is done (another screen was asked for meanwhile).
     pub leave: Option<Leave>,
 }
@@ -98,6 +100,8 @@ pub struct State {
     pub anchor: Option<String>,
     /// A question is up.
     pub ask: Option<Ask>,
+    /// The items it is about: what comes into the trash meanwhile isn't part of the answer.
+    asked: BTreeSet<String>,
     /// The tag line is open.
     pub tag: Option<TagLine>,
     /// The running action.
@@ -168,6 +172,9 @@ impl State {
     pub fn unmark(&mut self) {
         self.marked.clear();
         self.tag = None;
+        if let Some(job) = self.job.as_mut() {
+            job.moved_on = true;
+        }
     }
 }
 
@@ -262,6 +269,7 @@ fn start(s: &mut super::State, action: Action, items: Vec<Target>) -> Effect<sup
         done: Vec::new(),
         failed: Vec::new(),
         stopped: false,
+        moved_on: false,
         leave: None,
     });
     step(s)
@@ -310,7 +318,7 @@ fn retag(v: &ItemView, action: &Action) -> Result<Option<Request>, String> {
         _ => return Ok(None),
     }
     let mut e = edit::State::edit(v);
-    e.tags = tags.join(", ");
+    e.set_tags(tags);
     e.request().map(Some)
 }
 
@@ -368,12 +376,12 @@ fn finish(s: &mut super::State) -> Effect<super::Msg> {
         }
     }
     // What didn't work stays marked, for another try.
-    if !matches!(job.action, Action::AddTag(_) | Action::RemoveTag(_)) {
+    if !job.moved_on && !matches!(job.action, Action::AddTag(_) | Action::RemoveTag(_)) {
         let left = job.failed.iter().map(|(t, _)| t).chain(&job.todo);
         s.bulk.marked = left.map(|t| t.id.clone()).collect();
     }
     if clean && let Some(leave) = job.leave {
-        return e.and(super::go(leave));
+        return e.and(super::go(s, leave));
     }
     let report = Report {
         left: job.todo.len(),
@@ -407,17 +415,21 @@ pub fn update(s: &mut super::State, m: Msg) -> Effect<super::Msg> {
             return start(s, Action::Restore, t);
         }
         Msg::Ask(a) => {
-            if s.bulk.job.is_none() && question_count(s, a) > 0 {
+            let about: BTreeSet<String> = match a {
+                Ask::Delete => s.bulk.marked.clone(),
+                Ask::EmptyTrash => s.shown().iter().map(|i| i.id.clone()).collect(),
+            };
+            if s.bulk.job.is_none() && s.filter.view == View::Trash && !about.is_empty() {
+                s.bulk.asked = about;
                 s.bulk.ask = Some(a);
             }
         }
         Msg::Keep => s.bulk.ask = None,
         Msg::Confirm => {
-            let t = match s.bulk.ask.take() {
-                Some(Ask::Delete) => targets(s),
-                Some(Ask::EmptyTrash) => listed(s, |_| true),
-                None => return Effect::None,
-            };
+            if s.bulk.ask.take().is_none() {
+                return Effect::None;
+            }
+            let t = asked(s);
             if s.filter.view == View::Trash {
                 return start(s, Action::Delete, t);
             }
@@ -518,11 +530,9 @@ fn progress_text(j: &Job) -> String {
     format!("{what} · {at} of {}", j.total)
 }
 
-fn question_count(s: &super::State, a: Ask) -> usize {
-    match a {
-        Ask::Delete => s.bulk.marked.len(),
-        Ask::EmptyTrash => s.shown().len(),
-    }
+/// The items the question is about, as far as they are still there.
+fn asked(s: &super::State) -> Vec<Target> {
+    listed(s, |id| s.bulk.asked.contains(id))
 }
 
 // --- view ----------------------------------------------------------------------------------------
@@ -547,7 +557,7 @@ pub fn overlay<'a>(s: &super::State, page: Element<'a, super::Msg>) -> Element<'
     let Some(a) = s.bulk.ask else {
         return page;
     };
-    let n = items(question_count(s, a));
+    let n = items(asked(s).len());
     let heading = match a {
         Ask::Delete => format!("Delete {n} for good?"),
         Ask::EmptyTrash => format!("Empty the trash: delete {n} for good?"),
@@ -916,6 +926,51 @@ mod tests {
     }
 
     #[test]
+    fn what_failed_is_not_marked_again_after_moving_on() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let mut s = five(&ctx);
+        click_with(&mut s, "a", Modifiers::CTRL, &ctx);
+        let e = act(&mut s, Msg::Trash, &ctx);
+        go(&mut s, Screen::Select("d".into()), &ctx);
+        let no = || Err(UiError::with_code(ErrorCode::NotFound, "no such item"));
+        answered(&mut s, e, no(), &ctx);
+        assert!(marked(&s).is_empty() && s.bulk.report.is_some());
+        // Closing the window waits for the action, then asks about what was typed since.
+        go(
+            &mut s,
+            Screen::New(super::super::NewChoice(kinds::LOGIN)),
+            &ctx,
+        );
+        s.bulk.job = Some(Job {
+            action: Action::Trash,
+            todo: VecDeque::new(),
+            current: None,
+            total: 1,
+            done: Vec::new(),
+            failed: Vec::new(),
+            stopped: false,
+            moved_on: true,
+            leave: Some(Leave::Quit),
+        });
+        go(&mut s, Screen::Edit(edit::Msg::Title("typed".into())), &ctx);
+        let e = finish(&mut s);
+        assert!(!e.has("CloseWindow"), "{e:?}");
+        assert!(matches!(s.leaving, Some(Leave::Quit)));
+    }
+
+    #[test]
+    fn a_tag_with_a_comma_stays_one_tag() {
+        let mut v = view_of("a");
+        v.summary.tags = vec!["Work, Home".into()];
+        let Ok(Some(Request::UpdateItem { draft, .. })) = retag(&v, &Action::AddTag("new".into()))
+        else {
+            panic!()
+        };
+        assert_eq!(draft.tags.unwrap(), ["Work, Home", "new"]);
+    }
+
+    #[test]
     fn deleting_for_good_asks_once_and_names_the_count() {
         let st = status(SessionState::Unlocked);
         let ctx = ctx_with(&st);
@@ -933,16 +988,25 @@ mod tests {
         let e = key(&mut s, Key::Named(Named::Delete), Modifiers::empty(), &ctx);
         assert!(e.requests().is_empty(), "asks first");
         assert_eq!(s.bulk.ask, Some(Ask::Delete));
-        assert_eq!(items(question_count(&s, Ask::Delete)), "2 items");
+        assert_eq!(items(asked(&s).len()), "2 items");
         let _: Element<'_, Screen> = view(&s, &ctx);
         // Esc closes the question and nothing else.
         key(&mut s, Key::Named(Named::Escape), Modifiers::empty(), &ctx);
         assert!(s.bulk.ask.is_none());
         assert_eq!(marked(&s), ["a", "b"]);
         assert!(act(&mut s, Msg::Confirm, &ctx).requests().is_empty());
+        // What comes into the trash while the question is up isn't part of it.
+        act(&mut s, Msg::Ask(Ask::EmptyTrash), &ctx);
+        s.items.as_mut().unwrap()[3].trashed = true;
+        assert_eq!(asked(&s).len(), 3);
+        // Another list closes the question.
+        go(&mut s, Screen::Pick(View::All, None), &ctx);
+        assert!(s.bulk.ask.is_none());
+        s.items.as_mut().unwrap()[3].trashed = false;
+        go(&mut s, Screen::Pick(View::Trash, None), &ctx);
         // Empty trash: all three, one question. Enter answers it.
         act(&mut s, Msg::Ask(Ask::EmptyTrash), &ctx);
-        assert_eq!(question_count(&s, Ask::EmptyTrash), 3);
+        assert_eq!(asked(&s).len(), 3);
         let mut e = key(&mut s, Key::Named(Named::Enter), Modifiers::empty(), &ctx);
         for id in ["a", "b", "c"] {
             assert!(matches!(e.request_list()[..], [Request::DeleteItem { item }] if item == id));

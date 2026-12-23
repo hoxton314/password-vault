@@ -1163,7 +1163,7 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
     for user in [json!(""), Value::Null] {
         let fs = nm(
             &a,
-            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":"new-Pw-9"}),
+            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":"new-Pw-9","candidates":true}),
         )
         .await;
         assert_eq!(fs["result"]["action"], "update", "{fs}");
@@ -1171,11 +1171,18 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
         assert_eq!(fs["result"]["username"], USER);
         let fs = nm(
             &a,
-            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":PASSWORD}),
+            json!({"type":"find_for_save","id":12,"url":"https://forge.test/x","username":user,"password":PASSWORD,"candidates":true}),
         )
         .await;
         assert_eq!(fs["result"], json!({"action":"same"}));
     }
+    // A browser that can't ask which login it is for gets the old answer; one that can, and a page
+    // without logins: an empty list.
+    let nameless = |url: &str, candidates: bool| json!({"type":"find_for_save","id":12,"url":url,"username":"","password":"new-Pw-9","candidates":candidates});
+    let r = nm(&a, nameless("https://forge.test/x", false)).await;
+    assert_eq!(r["result"], json!({"action":"new"}));
+    let r = nm(&a, nameless("https://nothing-here.test/", true)).await;
+    assert_eq!(r["result"], json!({"action":"new","candidates":[]}));
     let up = nm(
         &a,
         json!({"type":"update_password","id":13,"vault_id":vault,"item_id":forge,"url":"https://forge.test/x","password":"new-Pw-9"}),
@@ -1242,7 +1249,7 @@ async fn d65_pairing_auth_paired_requests_lock_follow_and_removal() {
         .unwrap()
         .to_owned();
     let ask = |user: &str, pw: &str, item: Option<&str>| {
-        let mut q = json!({"type":"find_for_save","id":16,"url":"https://new.test/account","username":user,"password":pw});
+        let mut q = json!({"type":"find_for_save","id":16,"url":"https://new.test/account","username":user,"password":pw,"candidates":true});
         if let Some(i) = item {
             q["vault_id"] = json!(vault);
             q["item_id"] = json!(i);

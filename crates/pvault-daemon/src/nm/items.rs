@@ -614,9 +614,9 @@ const MAX_CANDIDATES: usize = 10;
 /// `same`, `update` (the login to update), `never` (the host is on the "Never here" list, D115) or
 /// `new` (form-fill.md §7.3). A sensitive login is never compared (P4B-2).
 ///
-/// With a username, the logins of the page with that username count. Without one (a change-password
-/// form often has none) all of the page's logins do: one that can be written is the one to update,
-/// of several the browser gets the list (`candidates`). `vault_id` + `item_id` name the login the
+/// The logins of the page with that username count. Without one (a change-password form often has
+/// none), and when the browser asks for `candidates`, all of the page's logins do: one that can be
+/// written is the one to update; else the answer lists those that can (`candidates`, maybe empty). `vault_id` + `item_id` name the login the
 /// browser filled in this tab: if it is the page's, writable and the username agrees, it is the one.
 async fn find_for_save<T: DaemonTransport>(
     d: &D<T>,
@@ -635,6 +635,7 @@ async fn find_for_save<T: DaemonTransport>(
         (Some(_), Some(_)) => Some(parse_ids(m)?),
         _ => None,
     };
+    let any_user = username.is_empty() && (m.candidates || named.is_some());
     let rows = rows(d, vault, paired).await?;
     let writable: Vec<VaultId> = writable(d, vault, paired)
         .await?
@@ -649,7 +650,7 @@ async fn find_for_save<T: DaemonTransport>(
             OverviewBody::Login(l) => Some((*r, l.username.as_deref().unwrap_or(""))),
             _ => None,
         })
-        .filter(|(_, u)| username.is_empty() || *u == username)
+        .filter(|(_, u)| any_user || *u == username)
         .collect();
     let used = named.and_then(|(v, i)| {
         (found.iter())
@@ -678,7 +679,7 @@ async fn find_for_save<T: DaemonTransport>(
             "sensitive": r.overview.common.details_need_reauth(),
         })
     };
-    let several = username.is_empty() && found.len() > 1;
+    let several = any_user && found.len() > 1;
     Ok(plain(
         &m.id,
         match found.first() {
@@ -688,8 +689,8 @@ async fn find_for_save<T: DaemonTransport>(
                 out
             }
             _ if vault.client().await.is_never_save(url) => json!({ "action": "never" }),
-            None => json!({ "action": "new" }),
-            Some(_) => json!({
+            _ if !any_user => json!({ "action": "new" }),
+            _ => json!({
                 "action": "new",
                 "candidates": found.iter().take(MAX_CANDIDATES).map(login).collect::<Vec<_>>(),
             }),

@@ -510,7 +510,9 @@ fn on_loaded(s: &mut State, q: RotationQueueView, now_ms: i64) {
     s.group_sizes = all()
         .map(|e| (e.item_id.clone(), e.reuse_group_size))
         .collect();
-    s.selected.retain(|id| all().any(|e| e.item_id == *id));
+    // Only what the list shows (not what is set to "Never ask again").
+    s.selected
+        .retain(|id| model::active(&q).any(|e| e.item_id == *id));
     s.partners.retain(|id| all().any(|e| e.item_id == *id));
     if s.goal_text.is_empty() {
         s.goal_text = q.progress.daily_goal.to_string();

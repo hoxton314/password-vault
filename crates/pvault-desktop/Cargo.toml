@@ -13,7 +13,7 @@ rust-version.workspace = true
 pvault-core = { workspace = true, features = ["qr"] }
 # The clipboard image's "unchanged?" check before the clear offered after an import (TM-R64).
 sha2.workspace = true
-pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc"] }
+pvault-native = { path = "../pvault-native", default-features = false, features = ["ipc", "ssh"] }
 # The design system shared with pvault-picker (tokens, fonts, icons, widget builders).
 pvault-ui.workspace = true
 iced.workspace = true

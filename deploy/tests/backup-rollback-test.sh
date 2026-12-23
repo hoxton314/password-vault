@@ -122,7 +122,7 @@ backup() {
   env PATH="$BIN:$PATH" NOTIFIED="$NOTIFIED" STUB_PID="$F/pid" PVAULT_ARRAY="$F/array" PVAULT_RUN_AS="$(id -un)" \
     PVAULT_NVME_DEST="${SECOND-}" PVAULT_SECOND_COPY_MOUNT="${SECOND:+$F/second}" \
     PVAULT_AGE_RECIPIENTS="$F/recipients" PVAULT_LOCK="$F/lock" PVAULT_ADMIN="$BIN/pvault-admin" \
-    PVAULT_NOTIFY="${NOTIFY-$BIN/notify}" PVAULT_DEPLOY_ENV="$F/none" PVAULT_OFFBOX_GROUP="$(id -gn)" \
+    PVAULT_NOTIFY="${NOTIFY-$BIN/notify}" PVAULT_DEPLOY_ENV="$F/none" PVAULT_PRE_UPGRADE="$F/pre-upgrade" PVAULT_OFFBOX_GROUP="$(id -gn)" \
     bash -c 'echo $$ > "$STUB_PID"; exec bash "$@"' - "$DEPLOY/backup.sh" "$@" > "$LOG" 2>&1
   rc=$?
   [ -z "${TEST_DEBUG:-}" ] || sed 's/^/     | /' "$LOG"
@@ -136,6 +136,14 @@ backup
 is "good run: exit 0" "$rc" 0
 is "good run: no alert" "$(alerts)" 0
 [ -n "$(db last_ok)" ] && [ "$(db last_ok)" = "$(db last_encrypted)" ] && ok "good run: both times recorded" || bad "good run: times not recorded"
+
+fixture keeps
+backup
+first=$(basename "$(find "$DEST/snapshots" -mindepth 1 -maxdepth 1 -name 'pvault-*')")
+echo "/elsewhere/snapshots/$first" > "$F/pre-upgrade"
+for _ in 1 2 3 4 5 6 7 8; do wait_second; backup; done
+[ -d "$DEST/snapshots/$first" ] && ok "the snapshot from before the upgrade is kept" || bad "the snapshot from before the upgrade is gone"
+is "of the others, 7 are kept" "$(count snapshots 'pvault-*')" 8
 
 fixture fails
 touch "$F/flag"; STUB_FAIL_BACKUP=$F/flag backup
@@ -399,6 +407,26 @@ write three
 setup - --rollback
 is "no schema change: rollback exit 0" "$rc" 0
 is "no schema change: old image, newer data kept" "$(image) $(entries)" "$A one three"
+
+setup "$B"
+write four
+# A rollback that stops half way: the snapshot can't be put back, and the next try finishes it.
+snap=$(cat "$STATE/pre-upgrade-snapshot")
+(flock 9; setup - --rollback --discard-changes; exit "$rc") 9> "$R/run/password-vault-deploy/lock"
+is "a backup is running: rollback refuses" "$?" 1
+said "a backup is running: says so" "nothing was changed"
+[ "$(image)" = "$B" ] && [ -e "$S/ready" ] && ok "a backup is running: the server runs on" || bad "a backup is running: something changed"
+ln -s /etc/hostname "$snap/blobs/odd"
+setup - --rollback --discard-changes
+is "the snapshot can't be put back: exit 1" "$rc" 1
+said "the snapshot can't be put back: says to run it again" "the rollback did not finish"
+setup - --rollback
+is "half way, without --discard-changes: refused" "$rc" 1
+said "half way: doesn't say the server was started" "The server stays stopped"
+rm "$snap/blobs/odd"
+setup - --rollback --discard-changes
+is "second try: exit 0" "$rc" 0
+is "second try: old image, old data" "$(image) $(db schema) $(entries)" "$A 1 one three"
 
 setup "$X"
 is "upgrade that is never ready: exit 1" "$rc" 1

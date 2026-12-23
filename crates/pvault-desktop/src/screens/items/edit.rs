@@ -306,6 +306,10 @@ pub struct State {
     pub sensitive: bool,
     /// Tags, comma-separated.
     pub tags: String,
+    /// The tags `tags` was made of: kept as they are (one may hold a comma) while it says the same.
+    stored_tags: Vec<String>,
+    /// Which editor this is: an answer meant for another one is not its own.
+    pub serial: u64,
     /// Fields.
     pub fields: Vec<FieldEdit>,
     /// URLs (logins).
@@ -368,8 +372,8 @@ pub enum Msg {
     Replace(usize),
     /// Reveal a kept value to edit it.
     RevealToEdit(usize),
-    /// Its value.
-    Revealed(usize, Outcome),
+    /// The value of the field with this id.
+    Revealed(String, Outcome),
     /// Remove a field.
     RemoveField(usize),
     /// Add a field of this kind.
@@ -538,6 +542,8 @@ impl State {
             favorite: false,
             sensitive: false,
             tags: String::new(),
+            stored_tags: Vec::new(),
+            serial: next_serial(),
             fields: template(kind)
                 .into_iter()
                 .map(|(l, k, v)| field(l, k, v))
@@ -623,6 +629,8 @@ impl State {
             favorite: it.favorite,
             sensitive: it.sensitive,
             tags: it.tags.join(", "),
+            stored_tags: it.tags.clone(),
+            serial: next_serial(),
             fields,
             urls,
             notes,
@@ -659,6 +667,12 @@ impl State {
             Target::Edit { item, .. } => Some(item),
             Target::New { .. } => None,
         }
+    }
+
+    /// Sets the tags, each as it is.
+    pub fn set_tags(&mut self, tags: Vec<String>) {
+        self.tags = tags.join(", ");
+        self.stored_tags = tags;
     }
 
     /// The draft, or why it can't be saved.
@@ -741,14 +755,13 @@ impl State {
             }
         };
         let mut tags: Vec<String> = Vec::new();
-        for t in self
-            .tags
-            .split(',')
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-        {
-            if !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
-                tags.push(t.to_owned());
+        if self.tags == self.stored_tags.join(", ") {
+            tags.clone_from(&self.stored_tags);
+        } else {
+            for t in (self.tags.split(',').map(str::trim)).filter(|t| !t.is_empty()) {
+                if !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
+                    tags.push(t.to_owned());
+                }
             }
         }
         Ok(ItemDraft {
@@ -787,6 +800,12 @@ impl State {
     }
 }
 
+fn next_serial() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Whether `msg` changes what would be saved.
 fn changes(msg: &Msg) -> bool {
     match msg {
@@ -816,6 +835,10 @@ fn changes(msg: &Msg) -> bool {
 /// Update.
 pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
     if changes(&msg) {
+        // The save is on its way: what came now wouldn't be in it, and the editor closes after it.
+        if s.busy {
+            return Effect::None;
+        }
         s.dirty = true;
     }
     match msg {
@@ -865,14 +888,18 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
                     .filter(|f| f.kind != kinds::OTP)
                     .and_then(|f| f.id.clone()),
             ) {
+                let field = id.clone();
                 return Effect::call(Request::RevealField { item, field: id }, move |o| {
-                    Msg::Revealed(i, o)
+                    Msg::Revealed(field, o)
                 });
             }
         }
-        Msg::Revealed(i, o) => match o.as_deref() {
+        Msg::Revealed(id, o) => match o.as_deref() {
             Ok(Reply::Secret { value, .. }) => {
-                if let (Some(f), Some(v)) = (s.fields.get_mut(i), value.expose_str()) {
+                // Not over a value that was typed meanwhile, nor under a save.
+                let f = (s.fields.iter_mut())
+                    .find(|f| f.id.as_deref() == Some(&id) && matches!(f.value, Value::Kept));
+                if let (Some(f), Some(v), false) = (f, value.expose_str(), s.busy) {
                     f.value = if multiline_kind(&f.kind) {
                         Value::Multi(text_editor::Content::with_text(v))
                     } else {

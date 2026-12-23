@@ -217,7 +217,8 @@ die() { echo "!! $*" >&2; exit 1; }
 
 MODE=install; ADD=""; REMOVE=""; ROTATE=0; REV=HEAD; REBUILD=0; OUT=""; APPLE_TEAM=""; APPLE_BUNDLE=""
 ROLLBACK=0; DISCARD=0
-ROLLING=0   # 1 while rollback() has the server stopped or half changed
+ROLL_TMP=""
+ROLLING=0   # rollback(): 1 while it has the server stopped and nothing changed, 2 while half changed
 INTERACTIVE=0; POLICY_IN=""; SHOW=0; ACCEPT=0
 nargs=$#
 while [ $# -gt 0 ]; do
@@ -442,7 +443,12 @@ save_pending() {
 on_exit() {
   [ -z "${CTX:-}" ] || rm -rf "$CTX"
   if [ "$POLICY_PENDING" = 1 ]; then POLICY_PENDING=0; save_pending; fi
-  [ "$ROLLING" = 0 ] || echo "!! the rollback did not finish. Fix the cause and run it again: sudo bash $REPO/deploy/setup.sh --rollback" >&2
+  [ -z "$ROLL_TMP" ] || rm -rf "$ROLL_TMP"
+  if [ "$ROLLING" = 1 ]; then
+    systemctl start --no-block "$UNIT" || true
+    echo "!! not rolled back; nothing was changed and the server was started again as it was." >&2
+  fi
+  [ "$ROLLING" != 2 ] || echo "!! the rollback did not finish. Fix the cause and run it again: sudo bash $REPO/deploy/setup.sh --rollback" >&2
 }
 trap on_exit EXIT
 # done_pending: the policy is written; saved answers are no longer needed.
@@ -1858,31 +1864,48 @@ rollback() {
     [ -n "$snap" ] && [ -f "$snap/pvault.db" ] && [ "$(admin backup info "$snap/backup.json" schema-version)" = "$old_schema" ] \
       || die "the newer version changed the database, and the snapshot from before the upgrade (${snap:-not recorded}) is gone or doesn't fit ${prev##*:}; nothing was changed"
   fi
-  [ ! -e "$LOCK" ] || flock -n "$LOCK" true || die "a backup or restore is running ($LOCK); nothing was changed"
+  # Held to the end, so no backup starts in between; restore.sh gets it as descriptor 9.
+  install -d -m 0700 -o root -g root "$(dirname "$LOCK")"
+  exec 9>"$LOCK"
+  flock -n 9 || die "a backup or restore is running ($LOCK); nothing was changed"
+  # What can fail is done before the server stops.
+  if [ -n "$snap" ]; then
+    local need free
+    need=$(du -sb "$snap" | cut -f1)
+    free=$(df --output=avail -B1 "$BACKUPS" | tail -n 1 | tr -d ' ')
+    [ "$free" -gt "$need" ] || die "not enough free space on $BACKUPS to put $snap back; nothing was changed"
+    ROLL_TMP=$(mktemp -d /var/tmp/pvault-rollback.XXXXXX)
+    chown pvault:pvault "$ROLL_TMP"
+    install -m 0600 -o pvault -g pvault "$snap/pvault.db" "$ROLL_TMP/before.db"
+  fi
 
-  ROLLING=1
+  # Once the old version is in place (an earlier try that stopped half way), it can't open the newer data.
+  local half=0
+  [ "$cur" != "$prev" ] || half=1
+  ROLLING=$((1 + half))
   systemctl stop "$UNIT"
   if [ -n "$snap" ]; then
     # With the server stopped, so nothing is added after the check.
-    local chk args=("$snap")
-    chk=$(mktemp -d /var/tmp/pvault-rollback.XXXXXX)
-    chown pvault:pvault "$chk"
-    install -m 0600 -o pvault -g pvault "$snap/pvault.db" "$chk/before.db"
-    rc=0; list=$(as_pvault "$ADMIN_BIN" restore changes "$DATA/pvault.db" --since "$chk/before.db" 2>&1) || rc=$?
-    rm -rf "$chk"
+    local args=("$snap") state="The server was started again as it was."
+    rc=0; list=$(as_pvault "$ADMIN_BIN" restore changes "$DATA/pvault.db" --since "$ROLL_TMP/before.db" 2>&1) || rc=$?
+    rm -rf "$ROLL_TMP"; ROLL_TMP=""
     [ "$rc" = 0 ] || [ "$rc" = 4 ] || list="unknown: the check failed ($list)"
     if [ "$rc" = 0 ]; then
       echo "  nothing was changed since the upgrade: the data from before it can come back as it was"
       args+=(--no-restore-pending)
     elif [ "$DISCARD" = 0 ]; then
-      systemctl start --no-block "$UNIT"
+      if [ "$half" = 1 ]; then
+        state="The server stays stopped: an earlier try already put the older version back, and it can't open the newer data."
+      else
+        systemctl start --no-block "$UNIT"
+      fi
       ROLLING=0
       cat >&2 <<EOF
 
 !! Not rolled back. The newer version changed the database, so going back also means going back to the data
    from before the upgrade ($snap). These changes since then would be lost:
 $(printf '%s\n' "$list" | sed 's/^/     /')
-   The server was started again as it was. To go back and lose them (your devices will then ask you to
+   $state To go back and lose them (your devices will then ask you to
    confirm the restore):
      sudo bash $REPO/deploy/setup.sh --rollback --discard-changes
 EOF
@@ -1890,6 +1913,7 @@ EOF
     fi
   fi
 
+  ROLLING=2
   if [ "$(cat "$kept/image" 2>/dev/null)" = "$prev" ]; then
     local f
     for f in "${VERSION_FILES[@]}"; do

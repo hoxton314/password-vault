@@ -918,20 +918,7 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                 }
                 Ok(_) => {
                     s.error = None;
-                    let t = match op {
-                        Op::Trash => "Moved to the trash.",
-                        Op::Restore => "Restored.",
-                        Op::Unarchive => "Taken out of the archive.",
-                        Op::Reopen => "Back in your items, and in the rotation queue.",
-                        Op::Delete => "Deleted for good.",
-                        Op::AddAttachment => "Attachment added.",
-                        Op::SaveAttachment => "Saved (readable by you only).",
-                        Op::RemoveAttachment => "Attachment removed.",
-                        Op::RemoveCorrection => "Fixed field removed.",
-                        Op::KeyringMove => "Moved. The old copy is in the trash.",
-                        Op::RenamePasskey | Op::DeletePasskey => "Saved.",
-                    };
-                    return Effect::Notify(Toast::safe(t));
+                    return Effect::Notify(Toast::safe(done_text(op)));
                 }
                 // Archived because its account was closed: it only comes back to be rotated.
                 Err(e) if op == Op::Unarchive && e.code == Some(ErrorCode::Rotation) => {
@@ -948,6 +935,23 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
         Msg::Edit | Msg::OpenOriginal(_) | Msg::CopyRole(_) | Msg::OpenRotationQueue => {}
     }
     Effect::None
+}
+
+/// The toast after `op`.
+pub fn done_text(op: Op) -> &'static str {
+    match op {
+        Op::Trash => "Moved to the trash.",
+        Op::Restore => "Restored.",
+        Op::Unarchive => "Taken out of the archive.",
+        Op::Reopen => "Back in your items, and in the rotation queue.",
+        Op::Delete => "Deleted for good.",
+        Op::AddAttachment => "Attachment added.",
+        Op::SaveAttachment => "Saved (readable by you only).",
+        Op::RemoveAttachment => "Attachment removed.",
+        Op::RemoveCorrection => "Fixed field removed.",
+        Op::KeyringMove => "Moved. The old copy is in the trash.",
+        Op::RenamePasskey | Op::DeletePasskey => "Saved.",
+    }
 }
 
 /// Opens the system's file dialog for `ask` (one at a time).
@@ -1016,14 +1020,14 @@ fn transfer(s: &mut State, ask: &PathAsk, path: String) -> Effect<Msg> {
     Effect::call(request, move |o| Msg::Done(op, o))
 }
 
-/// Whether the ssh-agent offers the key with this public key line. RSA keys are stored but not
-/// offered yet; when the daemon learns it, this is the one place to change.
+/// Whether the ssh-agent offers the key with this public key line (the daemon's rule). A line that
+/// can't be read: `true`, there is nothing to warn about yet.
 pub fn offered_to_ssh(public_key_line: &str) -> bool {
-    !public_key_line.trim_start().starts_with("ssh-rsa")
+    pvault_native::ssh::line_served(public_key_line).unwrap_or(true)
 }
 
 /// What the item and the editor say about a key that isn't offered.
-pub const NOT_OFFERED_TO_SSH: &str = "RSA keys aren't offered to ssh yet. Use an Ed25519 key.";
+pub const NOT_OFFERED_TO_SSH: &str = "This key can't be used by ssh from here. Ed25519, ECDSA and RSA keys of at least 2048 bits can.";
 
 // --- view ---------------------------------------------------------------------------------------
 
@@ -2767,10 +2771,13 @@ mod tests {
         assert!(e.has("Address copied."), "{e:?}");
     }
 
+    const RSA_1024: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDO0x4NfBKqcF0TgCEs0gbKtrnCzQDZlDzTQT4jqKr3HeT9iWD85+6Lo4DHortxV5fsz7nixhNunLzkNp7HD/FmuOFeTCGzA3PCYNe/zw6wdWcoswih2D/LrS/auK5G7LaEhWIFTsCemHyyULVFpiK/vNxxymetlZKXHdQms6wpMw== test";
+    const RSA_2048: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCGNjK0zMemOGSl8CGhUIFWuVBHKXldXGNGH2rqiLpQvnJrcEZ0bKzcFhXvERp0XUF5xgpEjYMue2jFQyJCp3IXTKikhD9wF5GWTEVyvxrsmQtK/J1NfsN17Pdf+BAfndgYZeg+UmMnyclwyqI61illQyS9CFAASxG9e/DtA2cYBqFuMFhc9LscO4DkOEu1Vomlic1biHTjroeiW/Dp2uECOqMyv/Jr7klf6Uwvgeq02yV3NUZQvcx4YgsNKBBKHtr1JIPlTJ47YNJbziAzk1z2p1C1r7Bu2uDh30NAMLulGt3gXmJMPrMt8o0dRfiQkpxe/zGA+qahqIHN8J7J9D99 test";
+
     #[test]
-    fn rsa_keys_say_they_are_not_offered() {
-        assert!(!offered_to_ssh("ssh-rsa AAAAB3Nza someone"));
-        assert!(offered_to_ssh("ssh-ed25519 AAAAC3Nza someone"));
+    fn keys_the_agent_does_not_serve_say_so() {
+        assert!(!offered_to_ssh(RSA_1024));
+        assert!(offered_to_ssh(RSA_2048));
         assert!(offered_to_ssh(""), "no key yet: nothing to warn about");
         let mut v = view(false);
         v.summary.kind = kinds::SSH_KEY.into();
@@ -2779,10 +2786,10 @@ mod tests {
             label: "Public key".into(),
             kind: kinds::SSH_PUBLIC_KEY.into(),
             concealed: false,
-            value: Some("ssh-rsa AAAAB3Nza".into()),
+            value: Some(RSA_1024.into()),
         }];
         assert!(State::new(v.clone(), 0).not_offered_to_ssh());
-        v.fields[0].value = Some("ssh-ed25519 AAAAC3Nza".into());
+        v.fields[0].value = Some(RSA_2048.into());
         assert!(!State::new(v, 0).not_offered_to_ssh());
     }
 

@@ -157,9 +157,21 @@ pub(crate) fn problem(e: &ClientError, restored: bool) -> Option<SyncProblem> {
         ClientError::Transport(TransportError::TooLarge) => SyncProblem::Refused,
         ClientError::Transport(_) => SyncProblem::Unreachable,
         ClientError::NotSignedIn | ClientError::MasterPasswordRequired => SyncProblem::Session,
-        _ if e.is_api("unauthenticated") || e.is_api("mp_required") => SyncProblem::Session,
+        _ if ["unauthenticated", "session_expired", "mp_required"]
+            .iter()
+            .any(|c| e.is_api(c)) =>
+        {
+            SyncProblem::Session
+        }
         _ => SyncProblem::Refused,
     })
+}
+
+/// Whether the server's answer to a sign-in is a no. A `429` or an answer of a server in trouble isn't:
+/// the next sync tries again.
+fn refused_for_good(e: &ClientError) -> bool {
+    e.api()
+        .is_some_and(|e| (400..500).contains(&e.status) && ![408, 429].contains(&e.status))
 }
 
 impl<T: Transport> Vault<T> {
@@ -184,7 +196,7 @@ impl<T: Transport> Vault<T> {
                 if SESSION_GONE.iter().any(|gone| e.is_api(gone)) {
                     self.mark_ended();
                 }
-                if e.api().is_some() {
+                if refused_for_good(&e) {
                     lock(&self.sync_ram.0).sign_in_refused = true;
                 }
                 false

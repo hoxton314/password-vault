@@ -79,7 +79,8 @@ if [ "$REQUIRE_MOUNT" = 1 ]; then mountpoint -q "$ARRAY" || fail "data root not 
 
 # Same lock as the nightly backup and setup.sh's pre-upgrade backup: none of them may run meanwhile.
 install -d -m 0700 -o root -g root "$(dirname "$LOCK")"
-exec 9>"$LOCK"
+# `setup.sh --rollback` holds it already and passes it on as descriptor 9: then this is the same lock.
+[ "$(readlink -f /proc/self/fd/9 2>/dev/null || true)" = "$(readlink -f "$LOCK" 2>/dev/null || echo none)" ] || exec 9>"$LOCK"
 flock -n 9 || fail "a backup or upgrade is running ($LOCK)"
 
 work=$BACKUPS/.restore-$STAMP

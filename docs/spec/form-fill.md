@@ -283,9 +283,11 @@ types don't decide.
 **Which login it is** (`find_for_save`; the core matcher's logins for the page, a sensitive one is never compared):
 
 - With a username: the login with that username. Its password is the captured one → `same`; else `update`.
-- Without a username (a change-password form often has none; D123): every login of the page counts. One has this
-  password → `same`; exactly one can be written → `update` of that one; several → `new` with `candidates` (at most 10,
-  best match first), so the prompt can ask which one.
+- Without a username (a change-password form often has none; D123), when the client asks for it with
+  `candidates: true`: every login of the page counts. One has this password → `same`; exactly one can be written →
+  `update` of that one; else → `new` with `candidates` (the ones that can be written: at most 10, best match first,
+  maybe none), so the prompt can ask which one. A client that doesn't ask gets the logins without a username only, as
+  before: the extension finds the page's single account itself.
 - The client may name the login it filled in this tab (`vault_id`, `item_id`): if it matches the page, can be written
   and the username is empty or the same, only that one is compared or updated.
 - `update` says the login's `title` and `username`, so the prompt can name it.
@@ -336,8 +338,10 @@ The answer is `{kind, offer, sure, ask?}`, `kind` one of `login`, `signup`, `cha
 A wrong "no" must not lose a password: the client keeps a way to save the last sent password by hand.
 
 `ask` is there only when the answer is unsure: the form in words (labels, placeholders, the field's
-code name, headings, buttons; at most 80 characters each, e-mails, links and numbers of three digits or
-more masked), whether an account name was sent, nothing else: **no value, no address of the page**. A client
+code name, headings, buttons; at most 80 characters each, e-mails, links, numbers of three digits or
+more, codes of letters and digits, the account name and the site's own name masked; the client passes the
+last two as `username` and `host`), whether an account name was sent, nothing else: **no value, no address
+of the page**. A client
 may give it to an outside classifier if the owner turned that on (off by default; Goon can use
 TypeSafe's Jev with the owner's own key) and replace `offer` with its answer; without an answer
 `offer` stands.

@@ -59,7 +59,7 @@
 # but a step after it failed (the copy on the second disk, or recording the time); 1 failure.
 # Overrides (for tests only): PVAULT_ARRAY, PVAULT_DATA, PVAULT_BACKUP_DEST, PVAULT_NVME_DEST,
 # PVAULT_SECOND_COPY_MOUNT, PVAULT_AGE_RECIPIENTS, PVAULT_RUN_AS, PVAULT_AGE, PVAULT_LOCK, PVAULT_OFFBOX_GROUP, PVAULT_ADMIN,
-# PVAULT_NOTIFY, PVAULT_DEPLOY_ENV.
+# PVAULT_NOTIFY, PVAULT_DEPLOY_ENV, PVAULT_PRE_UPGRADE.
 set -euo pipefail
 
 # kv <KEY>: the value of KEY=value in the deploy settings (read, never sourced; root-owned file).
@@ -86,6 +86,7 @@ OFFBOX_GROUP=${OFFBOX_GROUP:-root}
 KEEP=7
 NVME_KEEP=3
 SNAPS=$DEST/snapshots
+PRE_UPGRADE=${PVAULT_PRE_UPGRADE:-/var/lib/password-vault-deploy/pre-upgrade-snapshot}   # setup.sh writes it
 ENC=$DEST/age
 STAMP=$(date +%Y%m%d-%H%M%S)
 ROOT=0; [ "$(id -u)" -eq 0 ] && ROOT=1
@@ -183,7 +184,8 @@ newer=()
 size=$({
   find "$DATA" -maxdepth 1 -type f \( -name pvault.db -o -name pvault.db-wal \) -printf '%s\n'
   for sub in blobs paste-blobs; do
-    [ ! -d "$DATA/$sub" ] || find "$DATA/$sub" -type f "${newer[@]}" -printf '%s\n'
+    # An estimate: a file that is deleted meanwhile (a paste that expires) must not stop the backup.
+    [ ! -d "$DATA/$sub" ] || find "$DATA/$sub" -type f "${newer[@]}" -printf '%s\n' 2>/dev/null || true
   done
 } | awk '{ s += $1 } END { printf "%.0f", s }') || fail "cannot read the size of the data in $DATA"
 need_space "$size" "the snapshot"
@@ -281,7 +283,10 @@ record() {
 }
 record --ok-ms
 
-find "$SNAPS" -mindepth 1 -maxdepth 1 -type d -name 'pvault-*' | sort | head -n -"$KEEP" | xargs -r rm -rf
+# The snapshot `setup.sh --rollback` goes back to stays until the next upgrade records another one.
+before_upgrade=$(cat "$PRE_UPGRADE" 2>/dev/null || true)
+find "$SNAPS" -mindepth 1 -maxdepth 1 -type d -name 'pvault-*' ! -name "$(basename "${before_upgrade:-none}")" \
+  | sort | head -n -"$KEEP" | xargs -r rm -rf
 echo "OK snapshot $snap (schema $schema, db $(du -h "$snap/pvault.db" | cut -f1), blobs $(du -sh "$snap/blobs" | cut -f1), paste-blobs $(du -sh "$snap/paste-blobs" | cut -f1))"
 
 # --- 2. encrypted copies ------------------------------------------------------------------------

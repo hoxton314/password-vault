@@ -149,7 +149,10 @@ fn create_new(p: &Path) -> Result<std::fs::File, IpcError> {
     )
     .map_err(|e| {
         if e == rustix::io::Errno::EXIST {
-            bad(format!("{}: the file exists", p.display()))
+            bad(format!(
+                "{}: the file exists, and an existing file is never replaced. Choose another name.",
+                p.display()
+            ))
         } else {
             io_err(p, e.into())
         }
@@ -163,7 +166,10 @@ fn create_new(p: &Path) -> Result<std::fs::File, IpcError> {
 fn create_new(p: &Path) -> Result<std::fs::File, IpcError> {
     pvault_win::private_file::create_new(p).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            bad(format!("{}: the file exists", p.display()))
+            bad(format!(
+                "{}: the file exists, and an existing file is never replaced. Choose another name.",
+                p.display()
+            ))
         } else {
             io_err(p, e)
         }

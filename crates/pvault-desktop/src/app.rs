@@ -171,6 +171,8 @@ pub struct App {
     known_theme: Theme,
     /// Where the user wants to be (kept across a lock).
     pub wanted: Route,
+    /// The item the rotation queue opens at, while going there waits for the items screen.
+    rotation_item: Option<String>,
     /// The open screen.
     pub screen: Screen,
     /// Daemon prompts.
@@ -278,6 +280,7 @@ impl App {
                 ..Default::default()
             },
             wanted: Route::Items,
+            rotation_item: None,
             screen: Screen::Connect,
             prompts: Prompts::default(),
             toasts: Vec::new(),
@@ -393,13 +396,24 @@ impl App {
     /// Goes to `route`, as the user asked. Unsaved changes in the item editor are asked about
     /// first (D123); a lock or a lost connection doesn't come through here.
     pub fn navigate(&mut self, route: Route) -> Effect<Message> {
+        let item = self
+            .rotation_item
+            .take()
+            .filter(|_| route == Route::Rotation);
         if let Some(s) = self.screen.items_mut()
             && items::ask_first(s, items::Leave::Go(route))
         {
+            self.rotation_item = item;
             return Effect::None;
         }
         self.wanted = route;
-        self.reroute(route, true)
+        let e = self.reroute(route, true);
+        match item {
+            Some(item) if self.screen.route() == Route::Rotation => e.and(self.update(
+                Message::Screen(screens::Msg::Rotation(screens::rotation::Msg::GoTo(item))),
+            )),
+            _ => e,
+        }
     }
 
     /// The window should close: asks about unsaved changes first.
@@ -414,13 +428,8 @@ impl App {
 
     /// Opens the rotation queue at `item`.
     fn open_rotation(&mut self, item: String) -> Effect<Message> {
-        let e = self.navigate(Route::Rotation);
-        if self.screen.route() != Route::Rotation {
-            return e;
-        }
-        e.and(self.update(Message::Screen(screens::Msg::Rotation(
-            screens::rotation::Msg::GoTo(item),
-        ))))
+        self.rotation_item = Some(item);
+        self.navigate(Route::Rotation)
     }
 
     /// Asks for the rotation queue's count (one at a time; the open queue screen has its own).

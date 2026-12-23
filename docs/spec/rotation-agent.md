@@ -448,9 +448,9 @@ a site** (M14). Online-only (D3) means "stored" is the server, not local disk.
    history (`unresolved_candidate`). A candidate is **never** discarded automatically.
 
 While an item is `in_progress`, the extension's ordinary "Update password?" prompt is suppressed for
-that item's host, so it doesn't race the rotation flow. (Goon, D123: from the moment
-a candidate exists or the change runs in a tab. Before that the owner may as well change the password by
-hand, and that change has to be saved.)
+that item's host, so it doesn't race the rotation flow. (Goon, D123: only
+for the candidate Goon itself sent, which its bar asks about already. Any other password is one the owner
+typed, and that change has to be saved.)
 
 ### 2.7 Extra sub-tasks for imported items
 
