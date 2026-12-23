@@ -254,7 +254,7 @@ fn service_banner<'a>(state: PasteServiceState, ctx: &Ctx<'a>) -> Option<Element
         PasteServiceState::Unavailable => ui::banner(
             Tone::Attention,
             "Can't reach the server.",
-            "Pastes come back when it answers; the daemon keeps trying.",
+            "Pastes come back when it answers; Password Vault keeps trying.",
             None,
         ),
         PasteServiceState::NeedsReset => ui::banner(
@@ -520,7 +520,7 @@ fn paste_row<'a>(
         }
     } else {
         words = words.push(ui::caption(
-            "This device can't read it (it was sealed to another key, or it failed a check).",
+            "This device can't read it (it was meant for another device, or it was damaged).",
         ));
     }
     // Actions.

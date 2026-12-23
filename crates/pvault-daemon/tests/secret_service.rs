@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use pvault_daemon::secret_service::client::{self, PromptOutcome};
 use pvault_daemon::secret_service::wire::{BUS_NAME, COLLECTION_PATH, DEFAULT_ALIAS_PATH, Secret};
-use pvault_daemon::secret_service::{Access, Config, SecretService, StartError};
+use pvault_daemon::secret_service::{Access, Config, FailedWrite, SecretService, StartError};
 use ss_common::{FakeStore, PrivateBus, attrs, text};
 use zbus::{Connection, OwnedObjectPath, Variant};
 
@@ -773,4 +773,80 @@ async fn a_dismissed_prompt_completes_with_the_request_result_type() {
         completed_raw(&conn, &prompt, false).await,
         (false, "s".to_owned())
     );
+}
+
+/// D123: a write that fails after the approval, or with none needed, is said to the owner by name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_write_that_fails_is_reported() {
+    let Some(bus) = PrivateBus::start() else {
+        return;
+    };
+    let store = FakeStore::new(true);
+    let (_server, _ss) = start(&bus, store.clone(), None).await;
+    let conn = bus.connect().await;
+    let svc = client::service(&conn, BUS_NAME).await.unwrap();
+    let session = client::open_plain_session(&svc).await.unwrap();
+    let col = client::collection(&conn, BUS_NAME, op(DEFAULT_ALIAS_PATH))
+        .await
+        .unwrap();
+    let props = || {
+        HashMap::from([
+            (
+                "org.freedesktop.Secret.Item.Label",
+                Variant::from("Synthetic item"),
+            ),
+            (
+                "org.freedesktop.Secret.Item.Attributes",
+                Variant::from(HashMap::from([("service", "synthetic")])),
+            ),
+        ])
+    };
+    let failed = || store.failed.lock().unwrap().clone();
+
+    // Approved in the prompt, then the server is away: nothing is stored and the owner hears it.
+    store.server_away.store(true, Ordering::SeqCst);
+    let (_, prompt) = col
+        .create_item(props(), &plain(&session, b"synthetic-1"), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        client::run_prompt(&conn, BUS_NAME, &prompt, LONG)
+            .await
+            .unwrap(),
+        PromptOutcome::Dismissed
+    ));
+    assert!(store.metas().is_empty());
+    let save = (FailedWrite::Save, "Synthetic item".to_owned());
+    assert_eq!(failed(), std::slice::from_ref(&save));
+
+    // The server is back: stored, and nothing more to say.
+    store.server_away.store(false, Ordering::SeqCst);
+    let (_, prompt) = col
+        .create_item(props(), &plain(&session, b"synthetic-2"), true)
+        .await
+        .unwrap();
+    let PromptOutcome::Completed(v) = client::run_prompt(&conn, BUS_NAME, &prompt, LONG)
+        .await
+        .unwrap()
+    else {
+        panic!("prompt did not complete");
+    };
+    let item = OwnedObjectPath::try_from(v).unwrap();
+    assert_eq!(failed().len(), 1);
+
+    // Without a prompt (this connection made the item): the app gets the error, the owner the line.
+    store.server_away.store(true, Ordering::SeqCst);
+    let ip = client::item(&conn, BUS_NAME, item).await.unwrap();
+    ip.set_secret(&plain(&session, b"synthetic-3"))
+        .await
+        .unwrap_err();
+    col.create_item(props(), &plain(&session, b"synthetic-4"), true)
+        .await
+        .unwrap_err();
+    assert_eq!(failed(), [save.clone(), save.clone(), save]);
+    // An app's own mistake is only the app's.
+    ip.set_secret(&plain(&op("/org/freedesktop/secrets/session/none"), b"x"))
+        .await
+        .unwrap_err();
+    assert_eq!(failed().len(), 3);
 }

@@ -9,7 +9,7 @@ use zbus::{OwnedObjectPath, interface};
 use super::collection::locked_for;
 use super::prompt::PromptAction;
 use super::service::{Inner, no_object, sender_of};
-use super::store::{Access, ItemId, ItemMeta, ItemUpdate};
+use super::store::{Access, FailedWrite, ItemId, ItemMeta, ItemUpdate};
 use super::wire::{Secret, SsError};
 
 pub(crate) struct ItemIface {
@@ -24,6 +24,14 @@ impl ItemIface {
             return None;
         }
         self.inner.meta(&self.id).await.ok()
+    }
+
+    /// The item's label as the owner's prompts and notifications name it.
+    async fn label_for_owner(&self) -> String {
+        self.meta()
+            .await
+            .map(|m| self.inner.store.prompt_label(&m.id, &m.label))
+            .unwrap_or_default()
     }
 
     /// The caller's connection was approved for `access` on this item (P3B-5).
@@ -79,7 +87,9 @@ impl ItemIface {
             ));
         }
         if self.inner.allowed(&caller, Access::Delete, Some(&self.id)) {
-            self.inner.delete(&self.id).await?;
+            let label = self.label_for_owner().await;
+            let done = self.inner.delete(&self.id).await;
+            (self.inner).written(&caller, FailedWrite::Delete, &label, done)?;
             return Ok(no_object());
         }
         self.inner
@@ -118,7 +128,10 @@ impl ItemIface {
         self.inner.check_session(&sender, secret.session.as_str())?;
         self.require(&hdr, Access::Write).await?;
         let secret = self.inner.decode(&sender, secret)?;
-        self.inner
+        let caller = self.inner.caller(&hdr).await?;
+        let label = self.label_for_owner().await;
+        let done = self
+            .inner
             .update(
                 &self.id,
                 ItemUpdate {
@@ -126,7 +139,8 @@ impl ItemIface {
                     ..ItemUpdate::default()
                 },
             )
-            .await
+            .await;
+        (self.inner).written(&caller, FailedWrite::Save, &label, done)
     }
 
     #[zbus(property)]

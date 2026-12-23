@@ -1,16 +1,10 @@
 // Submit capture for the save/update prompt, the save bar, and the generator's in-page fill
 // (content script side; BRIEF-P4 save agent).
 //
-// Capture: a form `submit`, Enter in a field, a click on a submit-like control, or (fetch-driven
-// logins) a password field that disappears after the page made a fetch/XHR. The fields are read in
-// the frame they're in and sent as `content.saveCapture`; the service worker takes the frame URL from
-// the browser (`sender.url`) and ignores cross-origin frames. Nothing is sent when the password is
-// empty, when it is a vault fill left unchanged (`markFilled`), or when it repeats the last capture.
-//
-// Only user actions count (P4A-2): the triggering submit/click/Enter must be a trusted event (a submit
-// also needs the page's transient user activation), and a password counts only if the user typed it
-// or we filled it (provenance.ts): a value set by script reads as empty. Otherwise a page could submit
-// its own guesses and learn from the bar whether one equals the stored password.
+// Capture (capture.ts): the fields are read in the frame they're in and sent as `content.saveCapture`; the
+// service worker takes the frame URL from the browser (`sender.url`) and ignores cross-origin frames.
+// Nothing is sent when the password is empty, when it is a vault fill left unchanged (`markFilled`), or
+// when it repeats the last capture.
 //
 // The save bar is an extension-origin iframe (notify.html, web-accessible with use_dynamic_url) in a
 // closed shadow root at the top of the top frame. The page only ever sees a boolean ("a save is
@@ -31,12 +25,12 @@ import {
 import { type ContentRequest, parseReply } from "../shared/messages.js";
 import { parseTheme } from "../shared/theme.js";
 import { isObj, isStr } from "../shared/validate.js";
-import { classes } from "./classify.js";
+import { watchSubmits } from "./capture.js";
 import { detectFields, isShown } from "./detect.js";
 import { guardHost, lockHost, pageStyleOk, registerOwnUi, showOnTop, watchTopLayer } from "./in-page-guard.js";
 import { cornerBox, cornerCss, frameBoxCss, rootZoom, setInPageTheme, visibleView } from "./in-page-style.js";
-import { isFilledUnchanged, isTrustedValue, markGenerated, trackProvenance } from "./provenance.js";
-import { type Captured, type ClickInfo, type FieldInfo, isSubmitLike, pickCredentials } from "./save-heuristics.js";
+import { markGenerated, trackProvenance } from "./provenance.js";
+import type { Captured } from "./save-heuristics.js";
 import { captureIdentity } from "./identity.js";
 import { captureCard } from "./card.js";
 
@@ -54,50 +48,12 @@ async function ask(req: ContentRequest): Promise<unknown> {
 export { markFilled } from "./provenance.js";
 
 // ---------------------------------------------------------------------------------------------------
-// Reading fields
-
-const TEXT_TYPES = new Set(["text", "email", "tel", ""]);
-
-function describe(i: HTMLInputElement): FieldInfo | null {
-  const t = i.type.toLowerCase();
-  const autocomplete = (i.getAttribute("autocomplete") ?? "").toLowerCase();
-  const shown = isShown(i);
-  let kind: FieldInfo["kind"];
-  if (t === "password") kind = "password";
-  else if (TEXT_TYPES.has(t)) kind = !shown && /\busername\b/.test(autocomplete) ? "hidden-username" : "text";
-  else if (t === "hidden" && /\busername\b/.test(autocomplete)) kind = "hidden-username";
-  else return null;
-  // P4A-2: a password the page set by script reads as empty.
-  const value = kind === "password" && !isTrustedValue(i) ? "" : i.value;
-  // The classifier's last answer (form-fill.md §7.3); null = not classified (autocomplete + structure).
-  return { kind, autocomplete, role: classes.typeOf(i), value, shown, filledUnchanged: isFilledUnchanged(i) };
-}
-
-function fieldsIn(scope: ParentNode): { infos: FieldInfo[]; inputs: HTMLInputElement[] } {
-  const infos: FieldInfo[] = [];
-  const inputs: HTMLInputElement[] = [];
-  for (const i of Array.from(scope.querySelectorAll("input"))) {
-    const f = describe(i);
-    if (f) {
-      infos.push(f);
-      inputs.push(i);
-    }
-  }
-  return { infos, inputs };
-}
-
-function scopeOf(e: Element | null): ParentNode {
-  return (e instanceof HTMLInputElement || e instanceof HTMLButtonElement ? e.form : null) ?? e?.closest("form") ?? document;
-}
-
-// ---------------------------------------------------------------------------------------------------
 // Capture
 
 let lastKey = "";
 let lastAt = 0;
 
-function send(c: Captured | null): void {
-  if (!c) return;
+function send(c: Captured): void {
   const key = `${c.username}\n${c.password}`;
   const now = Date.now();
   if (key === lastKey && now - lastAt < 10_000) return;
@@ -111,52 +67,6 @@ function send(c: Captured | null): void {
       setTimeout(() => void checkPending(), 1_500);
     }
   });
-}
-
-function captureFrom(scope: ParentNode): void {
-  send(pickCredentials(fieldsIn(scope).infos));
-}
-
-/** Last state of a typed-in password field, for fetch-driven logins where the field just goes away. */
-let snapshot: { pw: HTMLInputElement; captured: Captured | null; at: number } | null = null;
-
-function takeSnapshot(target: HTMLInputElement): void {
-  const scope = scopeOf(target);
-  const { infos, inputs } = fieldsIn(scope);
-  const pw = inputs.find((i) => i.type === "password" && isTrustedValue(i));
-  if (!pw) {
-    snapshot = null;
-    return;
-  }
-  snapshot = { pw, captured: pickCredentials(infos), at: performance.now() };
-}
-
-function fetchedSince(t: number): boolean {
-  return performance
-    .getEntriesByType("resource")
-    .some((e) => (e as PerformanceResourceTiming).startTime >= t && ["fetch", "xmlhttprequest"].includes((e as PerformanceResourceTiming).initiatorType));
-}
-
-function checkDisappeared(): void {
-  const s = snapshot;
-  if (!s || performance.now() - s.at > 60_000) return;
-  if (s.pw.isConnected && isShown(s.pw)) return;
-  snapshot = null;
-  if (fetchedSince(s.at)) send(s.captured);
-}
-
-function clickInfo(e: Element): ClickInfo {
-  return {
-    tag: e.tagName.toLowerCase(),
-    type: (e.getAttribute("type") ?? "").toLowerCase(),
-    role: (e.getAttribute("role") ?? "").toLowerCase(),
-    inForm: e.closest("form") !== null,
-    submitText: classes.submitOf(e),
-  };
-}
-
-function hasTypedPassword(scope: ParentNode): boolean {
-  return Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="password"]')).some((i) => isTrustedValue(i));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -316,65 +226,16 @@ export function generatedTargets(doc: Document): HTMLInputElement[] {
 // ---------------------------------------------------------------------------------------------------
 // Wiring
 
-/** A submit the user caused: trusted, with transient user activation (a scripted click gives neither). */
-function userSubmit(e: Event): boolean {
-  if (!e.isTrusted) return false;
-  const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
-  return ua === undefined || ua.isActive;
-}
-
 export function initSave(): void {
   trackProvenance();
-  window.addEventListener(
-    "submit",
-    (e) => {
-      if (userSubmit(e) && e.target instanceof HTMLFormElement) {
-        captureFrom(e.target);
-        // F3 (form-fill.md §11.7): an identity group's typed values, for "Save address".
-        captureIdentity(e.target);
-        // F4 (form-fill.md §12.7): a card group's typed values, for "Save card".
-        captureCard(e.target as Element | null);
-      }
+  watchSubmits({
+    submitted: send,
+    sent: (from) => {
+      // F3 (form-fill.md §11.7): an identity group's typed values, for "Save address".
+      captureIdentity(from);
+      // F4 (form-fill.md §12.7): a card group's typed values, for "Save card".
+      captureCard(from);
     },
-    true,
-  );
-  window.addEventListener(
-    "keydown",
-    (e) => {
-      if (!e.isTrusted || e.key !== "Enter" || !(e.target instanceof HTMLInputElement)) return;
-      const scope = scopeOf(e.target);
-      if (hasTypedPassword(scope)) captureFrom(scope);
-    },
-    true,
-  );
-  window.addEventListener(
-    "click",
-    (e) => {
-      if (!e.isTrusted) return;
-      const t = e.target instanceof Element ? e.target.closest('button, input[type="submit"], input[type="button"], input[type="image"], [role="button"], a') : null;
-      if (!t || !isSubmitLike(clickInfo(t))) return;
-      const scope = scopeOf(t);
-      if (hasTypedPassword(scope)) captureFrom(scope);
-      else if (scope !== document && hasTypedPassword(document)) captureFrom(document);
-      // F3: a submit-like click of an identity group (SPA checkouts submit without a form submit).
-      captureIdentity(t);
-      captureCard(t);
-    },
-    true,
-  );
-  window.addEventListener(
-    "input",
-    (e) => {
-      // Only what the user typed (P4A-2).
-      if (e.isTrusted && e.target instanceof HTMLInputElement) takeSnapshot(e.target);
-    },
-    true,
-  );
-  new MutationObserver(() => checkDisappeared()).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["style", "class", "hidden"],
   });
 
   platform.onMessage((message, sender) => {
@@ -401,8 +262,5 @@ export function initSave(): void {
     return undefined;
   });
 
-  window.addEventListener("pagehide", () => {
-    snapshot = null;
-  });
   void checkPending();
 }

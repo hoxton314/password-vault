@@ -153,6 +153,8 @@ impl std::fmt::Debug for Conn {
 }
 
 /// Messages.
+// A few per prompt, never stored: no box.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum Message {
     /// The daemon answered a [`Request::PromptShown`].

@@ -11,8 +11,14 @@
 //! letter group), Ctrl+N new login, Ctrl+E edit, Ctrl+S save, Esc close / clear, Delete trash,
 //! Ctrl+G generator, Ctrl+Shift+C copy password, Ctrl+Shift+U copy username, Ctrl+Shift+O copy the
 //! one-time code, Ctrl+I import, Ctrl+Z restore a trashed item (only while no text field has
-//! focus). In the open New… menu: ↑ ↓, Enter, or the type's letter (L N C I S).
+//! focus), Ctrl+Shift+W open the item's website. In the open New… menu: ↑ ↓, Enter, or the type's
+//! letter (L N C I S). Several items ([`bulk`]): Ctrl+click, Shift+click, Ctrl+A; Delete and Ctrl+Z
+//! then act on all of them, Esc unmarks them.
+//!
+//! The editor's unsaved changes never go without a question: everything that would replace it asks
+//! first ([`ask_first`]), whichever screen, item or window button it was.
 
+pub mod bulk;
 pub mod detail;
 pub mod edit;
 pub mod fork;
@@ -32,14 +38,14 @@ use pvault_ui::item_icon::{IconImage, IconStore};
 use pvault_ui::v3_items::{IconMenuItem, group_count, icon_menu, list_footer, pane_empty};
 use pvault_ui::widget::ButtonSize;
 
-use super::Ctx;
+use super::{Ctx, Route};
 use crate::ipc::{Effect, Outcome};
 use crate::widgets::Toast;
 use list::{Filter, View};
 use pvault_ui::Icon;
 use pvault_ui::blocks;
 use pvault_ui::widget as ui;
-use pvault_ui::{Tone, space};
+use pvault_ui::{Tone, color, space};
 
 /// Clipboard clear time when the daemon doesn't say (an older daemon sends 0; D22 default).
 /// Replies that carry a value to copy give the daemon's `clear_after_seconds` (its lock policy).
@@ -98,6 +104,20 @@ pub enum Panel {
     Fork(fork::State),
 }
 
+/// What was asked for while the editor had unsaved changes (or an action on several items ran):
+/// done once that is settled.
+#[derive(Debug, Clone)]
+pub enum Leave {
+    /// Close the editor.
+    Close,
+    /// Something else on this screen (another item, New, the generator…).
+    Then(Box<Msg>),
+    /// Another screen.
+    Go(Route),
+    /// Close the window.
+    Quit,
+}
+
 /// State.
 pub struct State {
     /// Vaults, once loaded.
@@ -126,6 +146,14 @@ pub struct State {
     pub new_menu_sel: usize,
     /// Item icons for the list and the item header (RAM only, dropped with the screen at lock).
     pub icons: IconStore,
+    /// "Save changes?" is up: what to do after the answer.
+    pub leaving: Option<Leave>,
+    /// The keyboard modifiers held now (the app keeps them current; clicks don't carry them).
+    pub mods: Modifiers,
+    /// Several marked items and what runs over them.
+    pub bulk: bulk::State,
+    /// An item opened from another screen before the list came: its place is shown with the list.
+    reveal: Option<String>,
 }
 
 /// What the New… menu offers, in order: (type, icon, the letter that picks it). The last entry
@@ -181,8 +209,22 @@ pub enum Msg {
     ToggleNewMenu,
     /// Close the New… menu.
     CloseNewMenu,
+    /// A click on a list row: opens the item; with Ctrl or Shift held it marks instead.
+    Click(String),
     /// Select an item.
     Select(String),
+    /// Open an item from another screen, whatever the list was filtered to.
+    OpenItem(String),
+    /// Several items.
+    Bulk(bulk::Msg),
+    /// Search every item: drop the filter, keep the words.
+    SearchAll,
+    /// "Save changes?": save, then go on.
+    LeaveSave,
+    /// "Save changes?": drop the changes, then go on.
+    LeaveDiscard,
+    /// "Save changes?": go back to the editor.
+    LeaveStay,
     /// The selected item (id, answer).
     ItemLoaded(String, Outcome),
     /// New item of a type.
@@ -205,8 +247,12 @@ pub enum Msg {
     Escape,
     /// Detail pane.
     Detail(detail::Msg),
+    /// How an action on this item went ([`detail::Msg::Done`]).
+    DetailDone(String, Box<detail::Msg>),
     /// Editor.
     Edit(edit::Msg),
+    /// The daemon's answer for the editor with this [`edit::State::serial`].
+    EditAnswer(u64, Box<edit::Msg>),
     /// Generator.
     Gen(generator::Msg),
     /// Import.
@@ -231,6 +277,10 @@ pub fn enter(_: &Ctx<'_>) -> (State, Effect<Msg>) {
         new_menu_open: false,
         new_menu_sel: 0,
         icons: IconStore::new(),
+        leaving: None,
+        mods: Modifiers::empty(),
+        bulk: bulk::State::default(),
+        reveal: None,
     };
     let e = load(&mut s).and(Effect::Focus(SEARCH_INPUT));
     (s, e)
@@ -320,6 +370,16 @@ impl State {
         matches!(self.panel, Panel::Edit(_) | Panel::Import(_))
     }
 
+    /// How many days the shown trash is kept.
+    pub fn trash_days(&self) -> Option<u32> {
+        list::trash_days(self.vaults.as_deref(), self.filter.vault.as_deref())
+    }
+
+    /// The editor is open and something in it isn't saved.
+    pub fn unsaved(&self) -> bool {
+        matches!(&self.panel, Panel::Edit(e) if e.dirty)
+    }
+
     /// The vault a new item or import goes to: the one filtered on (the Keyring vault too), else
     /// the first one that isn't the daemon's Keyring vault (its `keyring` flag, core's rule); never
     /// the Keyring vault by default.
@@ -354,9 +414,84 @@ fn dialog_open(s: &State) -> bool {
     s.detail.as_ref().is_some_and(|d| d.confirm.is_some())
 }
 
+/// Asks "Save changes?" when `leave` would drop unsaved changes: true = the question is up and
+/// `leave` waits for the answer. An action running over several items is finished first, too
+/// (closing the window a second time doesn't wait).
+pub fn ask_first(s: &mut State, leave: Leave) -> bool {
+    if s.unsaved() {
+        s.new_menu_open = false;
+        s.leaving = Some(leave);
+        return true;
+    }
+    if let Some(job) = s.bulk.job.as_mut()
+        && matches!(leave, Leave::Go(_) | Leave::Quit)
+    {
+        if matches!((&job.leave, &leave), (Some(Leave::Quit), Leave::Quit)) {
+            return false;
+        }
+        job.leave = Some(leave);
+        return true;
+    }
+    false
+}
+
+/// Whether `m` would replace the open editor.
+fn replaces_editor(s: &State, m: &Msg) -> bool {
+    match m {
+        // The item that is being edited is already open.
+        Msg::Select(id) => !matches!(&s.panel, Panel::Edit(e) if e.item_id() == Some(id.as_str())),
+        Msg::New(_) | Msg::OpenGenerator | Msg::OpenImport | Msg::OpenFork | Msg::OpenItem(_) => {
+            true
+        }
+        Msg::Bulk(b) => bulk::starts(b),
+        _ => false,
+    }
+}
+
+/// Leaves the screen or the window. Both ask again first: something may have been typed, or an action
+/// started, since it was asked for ([`Effect::Navigate`] does it itself).
+fn go(s: &mut State, leave: Leave) -> Effect<Msg> {
+    match leave {
+        Leave::Go(r) => Effect::Navigate(r),
+        Leave::Quit if ask_first(s, Leave::Quit) => Effect::None,
+        Leave::Quit => Effect::CloseWindow,
+        Leave::Close | Leave::Then(_) => Effect::None,
+    }
+}
+
+/// Goes on with what waited for the "Save changes?" answer.
+fn leave_now(s: &mut State, leave: Leave, ctx: &Ctx<'_>) -> Effect<Msg> {
+    match leave {
+        Leave::Then(m) => update(s, *m, ctx),
+        l => go(s, l),
+    }
+}
+
+/// Opens `id` from another screen: without a filter, in the list that holds it.
+fn open_item(s: &mut State, id: String) -> Effect<Msg> {
+    s.filter = Filter::default();
+    s.bulk.unmark();
+    if s.items.is_none() {
+        s.reveal = Some(id.clone());
+    }
+    show_place(s, &id);
+    select(s, id)
+}
+
+/// Shows the list `id` is in (the trash, the archive, or all items).
+fn show_place(s: &mut State, id: &str) {
+    if let Some(it) = s.summary(id) {
+        s.filter.view = match (it.trashed, it.archived) {
+            (true, _) => View::Trash,
+            (false, true) => View::Archived,
+            _ => View::All,
+        };
+    }
+}
+
 fn select(s: &mut State, id: String) -> Effect<Msg> {
     if s.selected.as_deref() == Some(id.as_str()) && s.current_detail().is_some() {
-        if !s.editing() {
+        if !matches!(s.panel, Panel::Import(_)) {
             s.panel = Panel::Detail;
         }
         return Effect::None;
@@ -401,6 +536,10 @@ fn hide_system_items(s: &mut State) {
 
 /// Update.
 pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
+    if s.unsaved() && replaces_editor(s, &msg) {
+        ask_first(s, Leave::Then(Box::new(msg)));
+        return Effect::None;
+    }
     match msg {
         Msg::Reload => return load(s),
         Msg::Vaults(o) => match o.as_deref() {
@@ -418,6 +557,12 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                     s.items = Some(v.clone());
                     hide_system_items(s);
                     s.error = None;
+                    if let Some(id) = s.reveal.take() {
+                        show_place(s, &id);
+                    }
+                    if s.bulk.job.is_none() {
+                        bulk::prune(s);
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => s.error = Some(e.text()),
@@ -444,6 +589,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         },
         Msg::Query(q) => {
             s.filter.query = q;
+            bulk::prune(s);
             // Keep the selection on a hit while typing (search is the navigation).
             let first = s.shown().first().map(|i| i.id.clone());
             let still_shown = s.shown().iter().any(|i| Some(&i.id) == s.selected.as_ref());
@@ -454,17 +600,57 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 return select(s, id);
             }
         }
-        Msg::Vault(v) => s.filter.vault = v,
+        Msg::Vault(v) => {
+            s.filter.vault = v;
+            s.bulk.ask = None;
+            s.bulk.unmark();
+        }
         Msg::Pick(v, k) => {
             s.filter.view = v;
             s.filter.kind = k;
+            s.bulk.ask = None;
+            s.bulk.unmark();
+        }
+        Msg::SearchAll => {
+            s.filter = Filter {
+                query: std::mem::take(&mut s.filter.query),
+                ..Filter::default()
+            };
+            let q = s.filter.query.clone();
+            return update(s, Msg::Query(q), ctx);
         }
         Msg::ToggleNewMenu => {
             s.new_menu_open = !s.new_menu_open;
             s.new_menu_sel = 0;
         }
         Msg::CloseNewMenu => s.new_menu_open = false,
-        Msg::Select(id) => return select(s, id),
+        Msg::Click(id) if s.mods.control() || s.mods.shift() => bulk::click(s, id),
+        Msg::Click(id) => return update(s, Msg::Select(id), ctx),
+        Msg::Select(id) => {
+            s.bulk.opened(&id);
+            // The item in the editor is already open.
+            if matches!(&s.panel, Panel::Edit(e) if e.item_id() == Some(id.as_str())) {
+                return Effect::None;
+            }
+            return select(s, id);
+        }
+        Msg::OpenItem(id) => return open_item(s, id),
+        Msg::Bulk(m) => return bulk::update(s, m),
+        Msg::LeaveStay => s.leaving = None,
+        Msg::LeaveDiscard => {
+            if let Some(leave) = s.leaving.take() {
+                close_panel(s);
+                return leave_now(s, leave, ctx);
+            }
+        }
+        Msg::LeaveSave => {
+            let e = edit_msg(s, edit::Msg::Save, ctx);
+            // Nothing was sent (a field needs attention): back to the editor, which says so.
+            if matches!(&s.panel, Panel::Edit(ed) if !ed.busy) {
+                s.leaving = None;
+            }
+            return e;
+        }
         Msg::ItemLoaded(id, o) => {
             if s.selected.as_deref() != Some(id.as_str()) {
                 return Effect::None;
@@ -536,6 +722,14 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 s.new_menu_open = false;
                 return Effect::None;
             }
+            if s.bulk.tag.is_some() {
+                s.bulk.tag = None;
+                return Effect::None;
+            }
+            if !s.bulk.marked.is_empty() && s.bulk.job.is_none() {
+                s.bulk.unmark();
+                return Effect::None;
+            }
             if let (Panel::Detail, Some(d)) = (&s.panel, s.detail.as_mut())
                 && d.menu_open
             {
@@ -555,7 +749,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             }
             match s.panel {
                 // The editor asks before dropping unsaved changes.
-                Panel::Edit(_) => return edit_msg(s, edit::Msg::AskCancel),
+                Panel::Edit(_) => return edit_msg(s, edit::Msg::Cancel, ctx),
                 Panel::Generator(_) | Panel::Import(_) | Panel::Fork(_) => {
                     close_panel(s);
                 }
@@ -566,7 +760,33 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             }
         }
         Msg::Detail(m) => return detail_msg(s, m, ctx),
-        Msg::Edit(m) => return edit_msg(s, m),
+        Msg::DetailDone(id, m) => {
+            if s.detail.as_ref().is_some_and(|d| d.view.summary.id == id) {
+                return detail_msg(s, *m, ctx);
+            }
+            // Another item is open by now: only how it went.
+            if let detail::Msg::Done(op, o) = *m {
+                return match o {
+                    Ok(_) => Effect::Notify(Toast::safe(detail::done_text(op))).and(load(s)),
+                    Err(e) if e.is_cancel() => Effect::None,
+                    Err(e) => Effect::Notify(Toast::danger(e.text())),
+                };
+            }
+        }
+        Msg::Edit(m) => return edit_msg(s, m, ctx),
+        Msg::EditAnswer(serial, m) => {
+            if matches!(&s.panel, Panel::Edit(ed) if ed.serial == serial) {
+                return edit_msg(s, *m, ctx);
+            }
+            // That editor is closed: only how its save went.
+            return match *m {
+                edit::Msg::Saved(Ok(_)) => Effect::Notify(Toast::safe("Saved.")).and(load(s)),
+                edit::Msg::Saved(Err(e)) if !e.is_cancel() => {
+                    Effect::Notify(Toast::danger(format!("Not saved: {}", e.text())))
+                }
+                _ => Effect::None,
+            };
+        }
         Msg::Gen(generator::Msg::Close) => close_panel(s),
         Msg::Gen(m) => {
             if let Panel::Generator(g) = &mut s.panel {
@@ -619,12 +839,10 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
     }
     match m {
         detail::Msg::CopyRole(kind) => copy_shortcut(s, kind),
-        detail::Msg::OpenRotationQueue => {
-            s.filter.view = View::NeedsRotation;
-            s.filter.kind = None;
-            s.filter.query.clear();
-            Effect::None
-        }
+        detail::Msg::OpenRotationQueue => s
+            .selected
+            .clone()
+            .map_or(Effect::None, Effect::OpenRotation),
         detail::Msg::Edit => {
             if let Some(d) = s.current_detail()
                 && d.view.summary.kind != kinds::KEYRING_SECRET
@@ -635,11 +853,7 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             }
             Effect::None
         }
-        detail::Msg::OpenOriginal(id) => {
-            s.filter.view = View::All;
-            s.filter.query.clear();
-            select(s, id)
-        }
+        detail::Msg::OpenOriginal(id) => open_item(s, id),
         m => {
             let Some(d) = s.detail.as_mut() else {
                 return Effect::None;
@@ -649,15 +863,29 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 _ => None,
             };
             let item = d.view.summary.id.clone();
-            let mut e = detail::update(d, m, ctx.now_ms).map(Msg::Detail);
+            let of = item.clone();
+            let mut e = detail::update(d, m, ctx.now_ms).map(move |m| match m {
+                m @ detail::Msg::Done(..) => Msg::DetailDone(of.clone(), Box::new(m)),
+                m => Msg::Detail(m),
+            });
             match after {
                 Some(detail::Op::Delete | detail::Op::KeyringMove) => {
-                    s.selected = None;
                     s.detail = None;
-                    s.panel = Panel::Empty;
+                    if s.selected.as_ref() == Some(&item) {
+                        s.selected = None;
+                        // An editor that was opened meanwhile stays.
+                        if matches!(s.panel, Panel::Detail) {
+                            s.panel = Panel::Empty;
+                        }
+                    }
                     e = e.and(load(s));
                 }
-                Some(detail::Op::Trash | detail::Op::Restore) => {
+                Some(
+                    detail::Op::Trash
+                    | detail::Op::Restore
+                    | detail::Op::Unarchive
+                    | detail::Op::Reopen,
+                ) => {
                     e = e.and(load(s)).and(get_item(item));
                 }
                 Some(
@@ -676,13 +904,15 @@ fn detail_msg(s: &mut State, m: detail::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
     }
 }
 
-fn edit_msg(s: &mut State, m: edit::Msg) -> Effect<Msg> {
+fn edit_msg(s: &mut State, m: edit::Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
     let Panel::Edit(ed) = &mut s.panel else {
         return Effect::None;
     };
     match m {
         edit::Msg::Cancel => {
-            close_panel(s);
+            if !ask_first(s, Leave::Close) {
+                close_panel(s);
+            }
             Effect::None
         }
         edit::Msg::Saved(Ok(r)) => {
@@ -691,6 +921,12 @@ fn edit_msg(s: &mut State, m: edit::Msg) -> Effect<Msg> {
                 _ => None,
             };
             let mut e = Effect::Notify(Toast::safe(saved_text(&ed.title)));
+            let leave = s.leaving.take();
+            // Off this screen: nothing to load here any more.
+            if let Some(l @ (Leave::Go(_) | Leave::Quit)) = leave {
+                close_panel(s);
+                return e.and(go(s, l));
+            }
             match id {
                 Some(id) => {
                     s.selected = Some(id.clone());
@@ -702,9 +938,19 @@ fn edit_msg(s: &mut State, m: edit::Msg) -> Effect<Msg> {
                     e = e.and(load(s));
                 }
             }
-            e
+            match leave {
+                Some(l) => e.and(leave_now(s, l, ctx)),
+                None => e,
+            }
         }
-        m => edit::update(ed, m).map(Msg::Edit),
+        m => {
+            // Not saved: the question closes, the editor shows why.
+            if matches!(m, edit::Msg::Saved(Err(_))) {
+                s.leaving = None;
+            }
+            let serial = ed.serial;
+            edit::update(ed, m).map(move |m| Msg::EditAnswer(serial, Box::new(m)))
+        }
     }
 }
 
@@ -739,6 +985,8 @@ fn new_menu_key(s: &mut State, key: &Key, captured: bool, ctx: &Ctx<'_>) -> Opti
 /// Daemon events.
 pub fn on_event(s: &mut State, ev: &Event, ctx: &Ctx<'_>) -> Effect<Msg> {
     match ev {
+        // An action over several items reloads once, at its end.
+        Event::ItemsChanged if s.bulk.job.is_some() => Effect::None,
         Event::ItemsChanged => {
             let mut e = load(s);
             if let (Some(id), Panel::Detail) = (s.selected.clone(), &s.panel) {
@@ -773,6 +1021,40 @@ pub fn on_event(s: &mut State, ev: &Event, ctx: &Ctx<'_>) -> Effect<Msg> {
     }
 }
 
+/// Keys while a question of this screen is up ("Save changes?", deleting several items): Esc goes
+/// back, Enter does what the main button does, and no other key reaches the page under it (the
+/// window's own Ctrl shortcuts still work). `None`: no question. A text field under the question
+/// may have the focus, so it doesn't matter whether the key was captured.
+fn question_key(
+    s: &mut State,
+    key: &Key,
+    mods: Modifiers,
+    ctx: &Ctx<'_>,
+) -> Option<Option<Effect<Msg>>> {
+    let (back, go) = match (&s.leaving, &s.panel) {
+        (Some(_), Panel::Edit(ed)) => (
+            Msg::LeaveStay,
+            (!ed.busy && !ed.conflict).then_some(Msg::LeaveSave),
+        ),
+        _ if s.bulk.ask.is_some() => (
+            Msg::Bulk(bulk::Msg::Keep),
+            Some(Msg::Bulk(bulk::Msg::Confirm)),
+        ),
+        _ => return None,
+    };
+    if mods.control() {
+        return Some(None);
+    }
+    Some(Some(match key {
+        Key::Named(Named::Escape) => update(s, back, ctx),
+        Key::Named(Named::Enter) if !mods.alt() && !mods.shift() => match go {
+            Some(m) => update(s, m, ctx),
+            None => Effect::None,
+        },
+        _ => Effect::None,
+    }))
+}
+
 /// Keyboard shortcuts of this screen (`None` = not ours).
 pub fn on_key(
     s: &mut State,
@@ -781,6 +1063,9 @@ pub fn on_key(
     captured: bool,
     ctx: &Ctx<'_>,
 ) -> Option<Effect<Msg>> {
+    if let Some(e) = question_key(s, key, mods, ctx) {
+        return e;
+    }
     // Not while editing: a pick would replace the open form without asking.
     if s.new_menu_open
         && !s.editing()
@@ -798,7 +1083,7 @@ pub fn on_key(
             }
             let next =
                 list::jump_letter(&s.shown(), s.selected.as_deref(), *n == Named::ArrowDown)?;
-            return Some(select(s, next));
+            return Some(update(s, Msg::Select(next), ctx));
         }
         let Key::Character(c) = key else {
             return None;
@@ -808,7 +1093,19 @@ pub fn on_key(
             ("c", true) => copy_shortcut(s, kinds::PASSWORD),
             ("u", true) => copy_shortcut(s, kinds::USERNAME),
             ("o", true) => copy_shortcut(s, kinds::OTP),
+            ("w", true) if matches!(s.panel, Panel::Detail) => {
+                update(s, Msg::Detail(detail::Msg::OpenFirstWebsite), ctx)
+            }
             ("f" | "k", false) => Effect::Focus(SEARCH_INPUT),
+            // Every item of the list. A text field keeps the key for its own text; an empty
+            // search field (it has the focus at the start) has none.
+            ("a", false) if !s.editing() && !captured => {
+                update(s, Msg::Bulk(bulk::Msg::MarkAll), ctx)
+            }
+            ("a", false) if !s.editing() && s.filter.query.is_empty() => Effect::Task(
+                iced::widget::operation::is_focused(SEARCH_INPUT)
+                    .map(|f| Msg::Bulk(bulk::Msg::MarkAllIf(f))),
+            ),
             // Plain Ctrl+C copies the generated value unless a text field has the selection.
             ("c", false) if !captured && matches!(s.panel, Panel::Generator(_)) => {
                 update(s, Msg::Gen(generator::Msg::Copy), ctx)
@@ -818,7 +1115,17 @@ pub fn on_key(
             ("i", false) if !s.editing() && !dialog_open(s) => update(s, Msg::OpenImport, ctx),
             // Restore, as the trashed item's header button. iced's text fields don't take
             // Ctrl+Z, so ask whether the search field has focus before acting (the only text
-            // field left once the editor, import and the path field are ruled out).
+            // field left once the editor, import, the path and the tag field are ruled out).
+            ("z", false) if matches!(s.bulk.tag, Some(bulk::TagLine::Add(_))) => return None,
+            ("z", false) if !captured && restore_target(s).is_none() && s.bulk.can_undo() => {
+                if s.editing() {
+                    return None;
+                }
+                Effect::Task(
+                    iced::widget::operation::is_focused(SEARCH_INPUT)
+                        .map(|f| Msg::Bulk(bulk::Msg::UndoUnless(f))),
+                )
+            }
             ("z", false) if !captured => {
                 let item = restore_target(s)?;
                 Effect::Task(iced::widget::operation::is_focused(SEARCH_INPUT).map(
@@ -855,7 +1162,15 @@ pub fn on_key(
         Key::Named(n @ (Named::ArrowDown | Named::ArrowUp)) => {
             let delta = if *n == Named::ArrowDown { 1 } else { -1 };
             let next = list::step(&s.shown(), s.selected.as_deref(), delta)?;
-            Some(select(s, next))
+            Some(update(s, Msg::Select(next), ctx))
+        }
+        Key::Named(Named::Delete) if !captured && !s.bulk.marked.is_empty() => {
+            let m = if s.filter.view == View::Trash {
+                bulk::Msg::Ask(bulk::Ask::Delete)
+            } else {
+                bulk::Msg::Trash
+            };
+            Some(update(s, Msg::Bulk(m), ctx))
         }
         Key::Named(Named::Delete) if !captured && matches!(s.panel, Panel::Detail) => {
             let trashed = s.current_detail()?.view.summary.trashed;
@@ -1057,20 +1372,39 @@ fn list_column(s: &State, width: f32) -> Element<'_, Msg> {
                 .items
                 .as_deref()
                 .map_or(0, |i| list::count(i, &Filter::default(), View::All));
-            let (h, b) = list::empty_text(&s.filter, live);
-            container(list::empty_state(h, b)).padding(space::L).into()
+            let vault = s.filter.vault.as_deref().unwrap_or("");
+            let vault = list::vault_name(s.vaults.as_deref(), vault);
+            let (h, b) = list::empty_text(&s.filter, live, vault, s.trash_days());
+            let mut c = column![list::empty_state(h, b)].spacing(space::M);
+            if !s.filter.query.trim().is_empty() && s.filter.narrowed(vault).is_some() {
+                c = c.push(ui::button(
+                    "Search all items",
+                    UiKind::Secondary,
+                    ButtonSize::Compact,
+                    None,
+                    Some(Msg::SearchAll),
+                ));
+            }
+            container(c).padding(space::L).into()
         }
         Some(_) => list::list_view(
             &shown,
             s.selected.as_deref(),
+            &s.bulk.marked,
             width,
             |it| s.icon_of(it),
-            Msg::Select,
+            Msg::Click,
         ),
     };
-    let mut col = column![head, ui::divider(), body]
+    let mut col = column![head, ui::divider()]
         .width(width)
         .height(Length::Fill);
+    // The bar goes under the list: above it, the rows would move away under the pointer between
+    // two Ctrl+clicks.
+    col = col.push(container(body).height(Length::Fill));
+    if let Some(b) = bulk::bar(s) {
+        col = col.push(ui::divider()).push(b);
+    }
     if s.filter.query.trim().is_empty()
         && let Some(f) = list::letter_footer(&shown, s.selected.as_deref())
     {
@@ -1095,20 +1429,6 @@ fn list_column(s: &State, width: f32) -> Element<'_, Msg> {
     .into()
 }
 
-/// The place of `id` in the rotation queue (1-based) and the queue's length.
-fn queue_place(s: &State, id: &str) -> Option<(usize, usize)> {
-    let items = s.items.as_deref()?;
-    let q = list::visible(
-        items,
-        &Filter {
-            view: View::NeedsRotation,
-            ..Filter::default()
-        },
-    );
-    let pos = q.iter().position(|i| i.id == id)?;
-    Some((pos + 1, q.len()))
-}
-
 fn panel<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     let vaults = s.vaults.as_deref().unwrap_or(&[]);
     // The vault's name only when there is more than one.
@@ -1125,7 +1445,7 @@ fn panel<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
             Some(d) => {
                 let info = detail::Info {
                     vault: vault(&d.view.summary.vault),
-                    queue: queue_place(s, &d.view.summary.id),
+                    trash_days: list::trash_days(Some(vaults), Some(&d.view.summary.vault)),
                     icon: s.icon_of(&d.view.summary),
                 };
                 detail::overlay(d, blocks::pane_frame(detail::view(d, info, ctx.now_ms)))
@@ -1135,7 +1455,7 @@ fn panel<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
                 Some(it) => {
                     let info = detail::Info {
                         vault: vault(&it.vault),
-                        queue: None,
+                        trash_days: None,
                         icon: s.icon_of(it),
                     };
                     blocks::pane_frame(detail::loading(it, info, ctx.now_ms)).map(Msg::Detail)
@@ -1143,7 +1463,7 @@ fn panel<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
                 None => blocks::pane_frame(ui::caption("Loading…")),
             },
         },
-        Panel::Edit(e) => edit::overlay(e, blocks::pane_frame(edit::view(e))).map(Msg::Edit),
+        Panel::Edit(e) => blocks::pane_frame(edit::view(e)).map(Msg::Edit),
         Panel::Generator(g) => blocks::pane_frame(generator::view(g, false).map(Msg::Gen)),
         Panel::Import(i) => blocks::pane_frame(import::view(i, vaults).map(Msg::Import)),
         Panel::Fork(f) => {
@@ -1213,19 +1533,19 @@ fn empty_pane(s: &State) -> Element<'_, Msg> {
             ],
         ),
         EmptyPane::NoResults => pane_empty(
-            "Nothing selected",
+            "Nothing found",
             "Clear the search with Esc, or make a new login with Ctrl+N.",
             Vec::new(),
         ),
         EmptyPane::EmptyTrash => pane_empty(
             "Nothing in the trash",
-            "Deleted items wait here until the vault's trash retention ends; then one of your \
-             devices removes them from the server.",
+            "Deleted items wait here first, so you can still restore them.",
             Vec::new(),
         ),
         EmptyPane::NoneSelected => pane_empty(
             "No item selected",
-            "Search, or move with ↑ ↓ (Ctrl+↓ jumps a letter). Ctrl+N makes a new login.",
+            "Search, or move with ↑ ↓ (Ctrl+↓ jumps a letter). Ctrl+N makes a new login. Ctrl+click \
+             and Shift+click select several items.",
             Vec::new(),
         ),
     }
@@ -1272,6 +1592,53 @@ fn banners(s: &State) -> Vec<Element<'_, Msg>> {
     v
 }
 
+/// `page` with the "Save changes?" question on top while it is up ([`question_key`] has its keys).
+fn leave_question<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
+    let (Some(_), Panel::Edit(ed)) = (&s.leaving, &s.panel) else {
+        return page;
+    };
+    let what = match ed.title.trim() {
+        "" => format!("new {}", list::type_label(&ed.kind).to_lowercase()),
+        t => ui::ellipsize(t, 40).into_owned(),
+    };
+    let body = if ed.conflict {
+        "This item changed on another device, so what you typed here can't be saved over it."
+    } else {
+        "You changed something here and didn't save it yet."
+    };
+    let save = (!ed.busy && !ed.conflict).then_some(Msg::LeaveSave);
+    let button = |label, kind, hint, m| ui::button(label, kind, ButtonSize::Dialog, hint, m).into();
+    let actions = ui::dialog_actions(
+        Some(button(
+            "Discard",
+            UiKind::Danger,
+            None,
+            (!ed.busy).then_some(Msg::LeaveDiscard),
+        )),
+        vec![
+            button(
+                "Keep editing",
+                UiKind::Secondary,
+                Some("Esc"),
+                Some(Msg::LeaveStay),
+            ),
+            button(
+                if ed.busy { "Saving…" } else { "Save" },
+                UiKind::Primary,
+                Some("Enter"),
+                save,
+            ),
+        ],
+    );
+    let dialog = ui::dialog(
+        what,
+        "Save changes?",
+        column![ui::small(body).color(color::text_muted()), actions].spacing(20),
+        None,
+    );
+    ui::modal(page, dialog)
+}
+
 /// View.
 pub fn view<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     let ctx = *ctx;
@@ -1293,7 +1660,7 @@ pub fn view<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
         })
         .height(Length::Fill),
     );
-    c.into()
+    leave_question(s, bulk::overlay(s, c.into()))
 }
 
 #[cfg(test)]
@@ -1304,7 +1671,7 @@ mod tests {
     use list::tests::item;
     use pvault_native::ipc::{FieldView, ItemView, SessionState, SessionStatus};
 
-    fn ctx_with(st: &SessionStatus) -> Ctx<'_> {
+    pub(super) fn ctx_with(st: &SessionStatus) -> Ctx<'_> {
         Ctx {
             status: st,
             server: "https://passwords.example.invalid",
@@ -1314,7 +1681,7 @@ mod tests {
         }
     }
 
-    fn loaded(ctx: &Ctx<'_>) -> State {
+    pub(super) fn loaded(ctx: &Ctx<'_>) -> State {
         let (mut s, e) = enter(ctx);
         assert_eq!(e.requests(), ["list_vaults", "list_items"]);
         update(
@@ -1325,6 +1692,7 @@ mod tests {
                 items: 3,
                 keyring: false,
                 keyring_role: None,
+                trash_retention_days: None,
             }]))),
             ctx,
         );
@@ -1402,6 +1770,7 @@ mod tests {
             items: 1,
             keyring,
             keyring_role: None,
+            trash_retention_days: None,
         };
         update(
             &mut s,
@@ -1422,7 +1791,7 @@ mod tests {
         assert_eq!(s.default_vault().as_deref(), Some("k"));
     }
 
-    fn view_of(id: &str) -> ItemView {
+    pub(super) fn view_of(id: &str) -> ItemView {
         ItemView {
             summary: item(id, "v1", kinds::LOGIN, "Alpha"),
             fields: vec![
@@ -1446,7 +1815,7 @@ mod tests {
         }
     }
 
-    fn key(s: &mut State, k: Key, mods: Modifiers, ctx: &Ctx<'_>) -> Effect<Msg> {
+    pub(super) fn key(s: &mut State, k: Key, mods: Modifiers, ctx: &Ctx<'_>) -> Effect<Msg> {
         on_key(s, &k, mods, false, ctx).unwrap_or(Effect::None)
     }
 
@@ -1620,11 +1989,249 @@ mod tests {
             Panel::Edit(e) => assert_eq!(e.target, edit::Target::New { vault: "v1".into() }),
             _ => panic!(),
         }
-        // Esc asks the editor (nothing changed: it closes itself).
-        let e = update(&mut s, Msg::Escape, &ctx);
-        assert!(matches!(e, Effect::Task(_)));
-        update(&mut s, Msg::Edit(edit::Msg::Cancel), &ctx);
-        assert!(matches!(s.panel, Panel::Empty));
+        // Nothing changed: Esc closes the editor without a question.
+        update(&mut s, Msg::Escape, &ctx);
+        assert!(matches!(s.panel, Panel::Empty) && s.leaving.is_none());
+    }
+
+    /// "a" open in the editor, with a new title that isn't saved.
+    fn changed_editor(ctx: &Ctx<'_>) -> State {
+        let mut s = loaded(ctx);
+        let e = update(&mut s, Msg::Select("a".into()), ctx);
+        let m = e.answer(ok(Reply::Item(view_of("a")))).unwrap();
+        update(&mut s, m, ctx);
+        update(&mut s, Msg::Detail(detail::Msg::Edit), ctx);
+        assert!(!s.unsaved(), "opening the editor changes nothing");
+        update(&mut s, Msg::Edit(edit::Msg::Title("Alpha 2".into())), ctx);
+        assert!(s.unsaved());
+        s
+    }
+
+    #[test]
+    fn a_late_answer_leaves_another_editor_alone() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        // "a" is saved unchanged, and before the answer a new item is typed.
+        let mut s = loaded(&ctx);
+        let e = update(&mut s, Msg::Select("a".into()), &ctx);
+        let m = e.answer(ok(Reply::Item(view_of("a")))).unwrap();
+        update(&mut s, m, &ctx);
+        update(&mut s, Msg::Detail(detail::Msg::Edit), &ctx);
+        let saving = update(&mut s, Msg::Edit(edit::Msg::Save), &ctx);
+        // Under a running save nothing is typed.
+        update(&mut s, Msg::Edit(edit::Msg::Title("late".into())), &ctx);
+        assert!(!s.unsaved());
+        update(&mut s, Msg::New(NewChoice(kinds::LOGIN)), &ctx);
+        update(&mut s, Msg::Edit(edit::Msg::Title("New one".into())), &ctx);
+        let m = saving
+            .answer(ok(Reply::ItemSaved {
+                item: "a".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        let e = update(&mut s, m, &ctx);
+        assert!(e.has("Saved."), "{e:?}");
+        assert!(s.unsaved() && title_of(&s) == "New one");
+        // A refused save of a closed editor is still told.
+        let e = update(
+            &mut s,
+            Msg::EditAnswer(
+                0,
+                Box::new(edit::Msg::Saved(Err(crate::ipc::UiError::with_code(
+                    pvault_native::ipc::ErrorCode::NotFound,
+                    "no",
+                )))),
+            ),
+            &ctx,
+        );
+        assert!(e.has("Not saved"), "{e:?}");
+        // The item that was open is deleted for good meanwhile.
+        let e = update(
+            &mut s,
+            Msg::DetailDone(
+                "a".into(),
+                Box::new(detail::Msg::Done(detail::Op::Delete, ok(Reply::Ok))),
+            ),
+            &ctx,
+        );
+        assert!(e.has("Deleted for good."), "{e:?}");
+        assert!(s.selected.is_none() && s.unsaved() && title_of(&s) == "New one");
+    }
+
+    fn title_of(s: &State) -> &str {
+        match &s.panel {
+            Panel::Edit(e) => &e.title,
+            _ => panic!("the editor is closed"),
+        }
+    }
+
+    /// D123: whatever would replace the editor asks first when something isn't saved, and only
+    /// then.
+    #[test]
+    fn unsaved_changes_are_asked_about_before_anything_replaces_the_editor() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let ways: Vec<(&str, Msg)> = vec![
+            ("another item", Msg::Click("b".into())),
+            ("an item from another screen", Msg::OpenItem("b".into())),
+            ("New", Msg::New(NewChoice(kinds::CARD))),
+            ("Generator", Msg::OpenGenerator),
+            ("Import", Msg::OpenImport),
+            ("Compare", Msg::OpenFork),
+            ("Cancel", Msg::Edit(edit::Msg::Cancel)),
+            ("Esc", Msg::Escape),
+        ];
+        for (what, m) in &ways {
+            let mut s = changed_editor(&ctx);
+            let e = update(&mut s, m.clone(), &ctx);
+            assert!(e.requests().is_empty(), "{what}");
+            assert!(s.leaving.is_some(), "{what}");
+            let _: Element<'_, Msg> = view(&s, &ctx);
+            // Keep editing: the text is still there.
+            update(&mut s, Msg::LeaveStay, &ctx);
+            assert_eq!(title_of(&s), "Alpha 2", "{what}");
+            assert!(s.leaving.is_none() && s.unsaved(), "{what}");
+        }
+        for (what, m) in ways {
+            let mut s = loaded(&ctx);
+            update(&mut s, Msg::New(NewChoice(kinds::LOGIN)), &ctx);
+            update(&mut s, m, &ctx);
+            assert!(s.leaving.is_none(), "{what}: nothing changed, no question");
+        }
+        // The item that is being edited is already open; no question, no lost text.
+        let mut s = changed_editor(&ctx);
+        update(&mut s, Msg::Click("a".into()), &ctx);
+        assert!(s.leaving.is_none());
+        assert_eq!(title_of(&s), "Alpha 2");
+    }
+
+    #[test]
+    fn discard_and_save_go_on_with_what_was_asked() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let mut s = changed_editor(&ctx);
+        update(&mut s, Msg::Click("b".into()), &ctx);
+        let e = update(&mut s, Msg::LeaveDiscard, &ctx);
+        assert_eq!(e.requests(), ["get_item"]);
+        assert_eq!(s.selected.as_deref(), Some("b"));
+        assert!(!s.unsaved());
+
+        let mut s = changed_editor(&ctx);
+        update(&mut s, Msg::Click("b".into()), &ctx);
+        let e = update(&mut s, Msg::LeaveSave, &ctx);
+        assert_eq!(e.requests(), ["update_item"]);
+        assert!(s.leaving.is_some(), "waits for the answer");
+        let m = e
+            .answer(ok(Reply::ItemSaved {
+                item: "a".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        update(&mut s, m, &ctx);
+        assert_eq!(s.selected.as_deref(), Some("b"));
+        assert!(matches!(s.panel, Panel::Detail) && s.leaving.is_none());
+
+        // Another screen.
+        let mut s = changed_editor(&ctx);
+        assert!(ask_first(&mut s, Leave::Go(Route::Health)));
+        let e = update(&mut s, Msg::LeaveDiscard, &ctx);
+        assert_eq!(e.navigation(), Some(Route::Health));
+        let mut s = changed_editor(&ctx);
+        assert!(ask_first(&mut s, Leave::Quit));
+        let m = update(&mut s, Msg::LeaveSave, &ctx)
+            .answer(ok(Reply::ItemSaved {
+                item: "a".into(),
+                revision: 2,
+            }))
+            .unwrap();
+        assert!(update(&mut s, m, &ctx).has("CloseWindow"));
+    }
+
+    /// The question's Esc and Enter hints are true, wherever the focus is; nothing else gets
+    /// through to the editor under it.
+    #[test]
+    fn the_save_question_takes_esc_and_enter() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let none = Modifiers::empty();
+        for captured in [false, true] {
+            let mut s = changed_editor(&ctx);
+            update(&mut s, Msg::Click("b".into()), &ctx);
+            let esc = Key::Named(Named::Escape);
+            assert!(on_key(&mut s, &esc, none, captured, &ctx).is_some());
+            assert!(s.leaving.is_none() && s.unsaved());
+            assert_eq!(title_of(&s), "Alpha 2");
+
+            update(&mut s, Msg::Click("b".into()), &ctx);
+            let g = Key::Character("g".into());
+            assert!(on_key(&mut s, &g, Modifiers::CTRL, captured, &ctx).is_none());
+            let enter = Key::Named(Named::Enter);
+            let e = on_key(&mut s, &enter, none, captured, &ctx).unwrap();
+            assert_eq!(e.requests(), ["update_item"]);
+            // Enter again while it saves: once is enough.
+            let e = on_key(&mut s, &enter, none, captured, &ctx).unwrap();
+            assert!(e.requests().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_editor_and_its_text() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let mut s = changed_editor(&ctx);
+        update(&mut s, Msg::Click("b".into()), &ctx);
+        let m = update(&mut s, Msg::LeaveSave, &ctx)
+            .answer(Err(crate::ipc::UiError::not_connected()))
+            .unwrap();
+        let e = update(&mut s, m, &ctx);
+        assert!(e.requests().is_empty());
+        assert_eq!(title_of(&s), "Alpha 2");
+        assert!(s.leaving.is_none() && s.unsaved());
+        assert_eq!(s.selected.as_deref(), Some("a"));
+        // A field that needs attention: nothing is sent, the editor says why.
+        update(&mut s, Msg::Edit(edit::Msg::Title("  ".into())), &ctx);
+        update(&mut s, Msg::Click("b".into()), &ctx);
+        let e = update(&mut s, Msg::LeaveSave, &ctx);
+        assert!(e.requests().is_empty() && s.leaving.is_none());
+        assert_eq!(title_of(&s), "  ");
+    }
+
+    #[test]
+    fn an_item_opens_in_the_list_that_holds_it() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let mut s = loaded(&ctx);
+        s.filter.query = "zzz".into();
+        s.filter.kind = Some(kinds::CARD.into());
+        let e = update(&mut s, Msg::OpenItem("b".into()), &ctx);
+        assert_eq!(e.requests(), ["get_item"]);
+        assert_eq!(s.filter, Filter::default());
+        update(&mut s, Msg::OpenItem("t".into()), &ctx);
+        assert_eq!(s.filter.view, View::Trash);
+        // Before the list came: its place is shown once it does.
+        let (mut s, _) = enter(&ctx);
+        update(&mut s, Msg::OpenItem("x".into()), &ctx);
+        let mut x = item("x", "v1", kinds::LOGIN, "X");
+        x.archived = true;
+        update(&mut s, Msg::Items(ok(Reply::Items(vec![x]))), &ctx);
+        assert_eq!(s.filter.view, View::Archived);
+        assert_eq!(s.selected.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn search_all_keeps_the_words_and_drops_the_filter() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let mut s = loaded(&ctx);
+        update(&mut s, Msg::Pick(View::All, Some(kinds::CARD.into())), &ctx);
+        update(&mut s, Msg::Query("beta".into()), &ctx);
+        assert!(s.shown().is_empty());
+        let _: Element<'_, Msg> = view(&s, &ctx);
+        let e = update(&mut s, Msg::SearchAll, &ctx);
+        assert_eq!(s.filter.query, "beta");
+        assert_eq!(s.filter.kind, None);
+        assert_eq!(s.shown().len(), 1);
+        assert_eq!(e.requests(), ["get_item"], "the hit opens, as while typing");
     }
 
     #[test]
@@ -1860,23 +2467,17 @@ mod tests {
     }
 
     #[test]
-    fn rotation_queue_place_and_link() {
+    fn the_rotation_link_opens_the_queue_at_this_item() {
         let st = status(SessionState::Unlocked);
         let ctx = ctx_with(&st);
         let mut s = loaded(&ctx);
-        for it in s.items.as_mut().unwrap() {
-            it.needs_rotation = true;
-        }
-        assert_eq!(
-            queue_place(&s, "b"),
-            Some((2, 2)),
-            "trashed items aren't queued"
+        // The real queue opens, at this item.
+        s.selected = Some("b".into());
+        let e = update(&mut s, Msg::Detail(detail::Msg::OpenRotationQueue), &ctx);
+        assert!(
+            matches!(e, Effect::OpenRotation(ref id) if id == "b"),
+            "{e:?}"
         );
-        assert_eq!(queue_place(&s, "t"), None);
-        s.filter.query = "beta".into();
-        update(&mut s, Msg::Detail(detail::Msg::OpenRotationQueue), &ctx);
-        assert_eq!(s.filter.view, View::NeedsRotation);
-        assert!(s.filter.query.is_empty());
     }
 
     #[test]

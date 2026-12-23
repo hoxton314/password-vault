@@ -349,6 +349,7 @@ impl RescueSnapshot {
             recovery: None,
             events: Vec::new(),
             security_key_count: 0,
+            backup: None,
         };
         let pks = key.bundle.public_keys();
         let out = fetched.with_input(HeadKeys::from(&pks), key.kdf.as_ref(), now_ms, |i| {

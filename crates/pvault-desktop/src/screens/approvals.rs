@@ -166,7 +166,10 @@ fn on_reply(s: &mut State, op: Op, id: String, o: Outcome) -> Effect<Msg> {
             if let Reply::Approvals(list) = &*r {
                 set_list(s, list.clone());
             } else {
-                s.error = Some((None, "Unexpected answer from the daemon.".into()));
+                s.error = Some((
+                    None,
+                    "Something went wrong: an unexpected answer. Try again.".into(),
+                ));
             }
             Effect::None
         }

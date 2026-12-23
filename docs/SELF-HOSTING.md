@@ -481,6 +481,25 @@ before every upgrade.
   `setup.sh` and the backup **refuse** a `blobs/` or `paste-blobs/` that is a symlink (or not a
   directory) and stop with a message. That does not happen in normal operation; if you did not
   put it there yourself, treat the server as compromised.
+- The second disk is checked just before the copy. When it is missing or full, the backup itself is
+  still made and only that copy is reported as failed.
+- Before it starts, the backup checks that there is room for it (1 GiB must stay free).
+
+**When a backup fails** you hear about it in two ways; set up both
+([section 12](#12-health-checks-monitoring-and-notifications)):
+
+- At once, through `PVAULT_NOTIFY`: one message for every run that didn't fully succeed, also when it was
+  killed or couldn't start. `setup.sh` sends a test message when the command is new, and says so at the
+  end when none is set.
+- From the server itself, through Pushover: when the last good backup is over 36 hours old, once a day
+  until there is a new one. This also covers a timer that never ran.
+
+| Exit | Meaning |
+|---|---|
+| 0 | everything was made |
+| 1 | failed; if the snapshot was already made, it is kept |
+| 3 | snapshot made, no encrypted copy: no backup key (below) |
+| 4 | the backup is good, but the second disk's copy failed or its time couldn't be saved in the database |
 
 **The backup key** (do this once, on an offline machine if you can):
 
@@ -574,8 +593,8 @@ sudo bash deploy/restore.sh /path/pvault-<stamp>.tar.zst.age --identity /media/u
 - The review list names what the restored database forgot (device revocations, security-key
   changes, a master-password change, a kit regeneration since the backup). Repeat each one, then
   delete the `.replaced-*` directory.
-- `--no-restore-pending` is only for undoing a failed upgrade from the snapshot taken seconds
-  before it, when no client has written since.
+- `--no-restore-pending` is only for undoing an upgrade from the snapshot taken seconds before it,
+  when no client has written since. `setup.sh --rollback` does that for you, and checks it first.
 
 ## 11. Upgrades and rollback
 
@@ -585,10 +604,24 @@ sudo bash deploy/restore.sh /path/pvault-<stamp>.tar.zst.age --identity /media/u
    `/readyz`. It keeps the current and the previous image.
 3. `bash deploy/verify.sh`.
 
-Rollback: `sudo bash deploy/setup.sh --image <previous sha>` (printed at the end of every run). If
-the newer version migrated the database, the older one refuses it ("database too new"); restore the
-pre-upgrade snapshot named in `/var/lib/password-vault-deploy/pre-upgrade-snapshot` with
-`--no-restore-pending`. Use `--rebuild` to rebuild an existing tag (e.g. after a base-image change).
+**Rollback:** `sudo bash deploy/setup.sh --rollback` undoes the last upgrade. It stops the server, puts
+back the previous image with its units and `server.toml`, starts it, waits for `/readyz` and prints
+what it did. Your data:
+
+- If both versions use the same database format, the data isn't touched.
+- If the newer version changed the database, the older one can't open it, so the snapshot from just
+  before the upgrade is put back. The current data is moved aside, not deleted.
+- If something was changed since the upgrade (an entry saved, a device added, a paste, …), going back
+  would lose it. The command then lists the changes, starts the server again as it was and stops.
+  `--rollback --discard-changes` goes back anyway; it is then a normal restore, which you confirm from a
+  native app ([section 10](#10-restore)).
+
+It goes back one version. A second `--rollback` says there is nothing to go back to; running
+`setup.sh` without it upgrades again. The snapshot is one of the 7 that are kept: after 7 more backups
+a rollback that needs it is refused and changes nothing. If a rollback stops half-way, run it again.
+`setup.sh --image <previous sha>` is refused and points here.
+
+Use `--rebuild` to rebuild an existing tag (e.g. after a base-image change).
 
 Clients check their version against the server (`[min_client]`); rebuild and reinstall them after
 upgrades that need it.
@@ -612,11 +645,14 @@ upgrades that need it.
   from `tailscale-api` (gate `tailscale`); `pvault` in `tailscale-api` or the proxy group; members
   in the proxy group; no snapshot or no encrypted backup in the last 26 hours.
 - **Notifications (optional): Pushover.** The server sends alerts about security events (device and
-  security-key changes, recovery, restore, audit-chain breaks) through Pushover. Create a Pushover application used only by the vault
+  security-key changes, recovery, restore, audit-chain breaks) and when the last good backup is over 36
+  hours old through Pushover. Create a Pushover application used only by the vault
   and put its credentials in `/etc/pushover-password-vault.env` (root 0600):
   `PUSHOVER_TOKEN=…` and `PUSHOVER_USER=…` lines. `setup.sh` hands it to the container as a podman
   secret. Without it, alerts stay queued in the database. `PVAULT_NOTIFY` in `host.env` names a
-  separate command for the scripts' own alerts (failed upgrade, audit-chain check during backup).
+  separate command for the scripts' own alerts (failed backup, failed upgrade, audit-chain check during
+  backup), called as `<command> "<title>" "<message>" <priority>` (0 normal, 1 high). Set it: without it
+  a failed backup can't tell you by itself.
 - Logs: `sudo journalctl -u container-password-vault -u pvault-whois -u password-vault-backup`.
 
 ## 13. Clients
@@ -668,8 +704,11 @@ README's Building from source (internal development note).
 | Clients say Tailscale is not connected | Tailscale off on the device, or its VPN doesn't route both pinned addresses. |
 | TLS errors in clients | The certificate isn't for the profile's host, or the client was built with another profile (placeholder builds print a warning when built). |
 | `extension/build.sh prod` refuses | No deployment profile (section 3). |
+| "Password Vault: backup failed" or "backup incomplete" | The message says what; `sudo journalctl -u password-vault-backup` has the rest. Exit codes: section 9. |
+| "Password Vault: backup overdue" | No good backup for 36 hours: `systemctl list-timers password-vault-backup.timer`, then `sudo systemctl start password-vault-backup.service` and its log. |
 | Backup exits 3 | No `/etc/password-vault/backup-age-recipients` (section 9). |
-| Upgrade not ready | `sudo journalctl -u container-password-vault -n 50`; roll back (section 11). |
+| Backup exits 4 | The backup is good; the second disk is missing or full (section 9). |
+| Upgrade not ready | `sudo journalctl -u container-password-vault -n 50`; roll back with `sudo bash deploy/setup.sh --rollback` (section 11). |
 
 ## 15. Uninstall
 
@@ -678,7 +717,7 @@ stay until you delete them):
 
 ```sh
 sudo systemctl disable --now container-password-vault.service pvault-whois.service password-vault-backup.timer
-sudo rm -f /etc/systemd/system/{container-password-vault,pvault-whois,password-vault-backup}.service \
+sudo rm -f /etc/systemd/system/{container-password-vault,pvault-whois,password-vault-backup,password-vault-backup-failed}.service \
   /etc/systemd/system/password-vault-backup.timer /etc/tmpfiles.d/password-vault.conf \
   /usr/local/libexec/pvault-whois /usr/local/libexec/pvault-admin /usr/local/sbin/password-vault-backup.sh
 sudo systemctl daemon-reload

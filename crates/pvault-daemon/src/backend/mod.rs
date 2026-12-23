@@ -42,10 +42,12 @@ pub(crate) mod rescue_copy;
 pub(crate) mod rotation;
 mod seams;
 mod store;
+mod sync;
 mod tools;
 #[cfg(feature = "tpm")]
 pub mod tpm;
 mod transport;
+mod trash;
 mod trusted_keys;
 mod vault;
 // D66: wired on Linux only for now (passkeys); compiled everywhere.
@@ -245,6 +247,8 @@ impl Default for BackendParts {
 pub struct DaemonBackend<T: Transport> {
     transport: T,
     config: CoreConfig,
+    /// See [`Self::set_clock_ahead_for_tests`].
+    clock_ahead: Arc<AtomicU64>,
     store: Store,
     parts: BackendParts,
     /// The device state as last loaded or saved (for `has_account` / `username`).
@@ -586,12 +590,15 @@ impl<T: DaemonTransport> DaemonBackend<T> {
         boot_id: [u8; BOOT_ID_LEN],
     ) -> Result<Self, StoreError> {
         let device = store.load_device()?;
+        let clock_ahead = Arc::new(AtomicU64::new(0));
+        let ahead = clock_ahead.clone();
         Ok(Self {
             transport,
             config: CoreConfig::new(
                 format!("{}/{}", PLATFORM.as_str(), pvault_native::VERSION),
-                Arc::new(wall_clock_ms),
+                Arc::new(move || wall_clock_ms().saturating_add(ahead.load(Ordering::Relaxed))),
             ),
+            clock_ahead,
             store,
             parts,
             device: Mutex::new(device),
@@ -617,6 +624,13 @@ impl<T: DaemonTransport> DaemonBackend<T> {
     /// D119: notices about this computer's own copy, for a desktop notification.
     pub fn rescue_notices(&self) -> tokio::sync::broadcast::Receiver<RescueNotice> {
         self.rescue_notices.subscribe()
+    }
+
+    /// Test hook: the core client's clock goes `ms` ahead of the computer's (what is over in the
+    /// trash). Never set in a running daemon.
+    #[doc(hidden)]
+    pub fn set_clock_ahead_for_tests(&self, ms: u64) {
+        self.clock_ahead.store(ms, Ordering::Relaxed);
     }
 
     /// Test hook (D74 crash test): the next device key upgrade stops right after the server's
@@ -690,6 +704,8 @@ impl<T: DaemonTransport> DaemonBackend<T> {
         self.store
             .save_device(client.device_state())
             .map_err(|e| internal(e.to_string()))?;
+        // The device may sign in again by itself (D123) only where a quick unlock would do.
+        let sign_in_marker = self.quick_ok().then(|| self.marker(client.device_state()));
         let vault = Vault::new(
             client,
             self.store.clone(),
@@ -698,6 +714,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             kek,
             mp_entered,
         );
+        vault.sync_ram.set_marker(sign_in_marker);
         if let Err(e) = vault.sync().await
             && !self.restore.load(Ordering::SeqCst)
         {
@@ -1202,6 +1219,8 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             return Err(ce(e));
         }
         let vault = self.open_vault(client, prompts, session_kek, false).await?;
+        // D64: the marker this unlock used, not this boot's.
+        vault.sync_ram.set_marker(Some(marker));
         self.flush_persist_anchor(&vault).await;
         // D64 (review 5): a persistent record only with a current setting (the generation is
         // checked against the vault's record now that the vault is open). Otherwise the unlock
@@ -1449,6 +1468,7 @@ impl<T: DaemonTransport> DaemonBackend<T> {
             return Err(e);
         }
         vault.mp_login_entry();
+        vault.sync_ram.set_marker(self.quick_ok().then_some(marker));
         Ok(client)
     }
 
@@ -2137,7 +2157,12 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
                 vault.trash_item(&item, false).await?;
                 Ok(Reply::Ok)
             }
+            Request::UnarchiveItem { item } => {
+                vault.unarchive_item(&item).await?;
+                Ok(Reply::Ok)
+            }
             Request::Sync => {
+                vault.sync_ram.reset_pause();
                 vault.sync().await?;
                 Ok(Reply::Ok)
             }
@@ -2459,10 +2484,19 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
     }
 
     async fn background_sync(&self, vault: &Vault<T>, _prompts: &Prompter) {
-        if let Err(e) = vault.sync().await {
-            tracing::info!(code = ?e.code, server = ?e.server_code, "background sync failed");
+        let done = sync::background(vault, &self.transport, &self.config).await;
+        if let sync::Background::Done { server_time_ms } = done {
+            trash::empty_due(vault, (self.config.clock)(), server_time_ms).await;
         }
         rotation::after_sync(vault).await;
+    }
+
+    fn sync_status(&self, vault: &Vault<T>) -> Option<pvault_native::ipc::SyncStatus> {
+        Some(vault.sync_ram.status())
+    }
+
+    fn sync_soon(&self, vault: &Vault<T>) {
+        vault.sync_ram.reset_pause();
     }
 
     fn hibp_tick(&self, vault: &Arc<Vault<T>>) -> Option<crate::daemon::BoxedStep> {

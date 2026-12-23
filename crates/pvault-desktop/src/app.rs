@@ -16,7 +16,7 @@ use iced::{Alignment, Element, Length, Padding, Subscription, Task};
 use pvault_core::theme::Theme;
 use pvault_native::ipc::{
     AccountSecurityView, ErrorCode, Event, LockReason, ModuleStatus, PendingRecoveryView, Reply,
-    Request, SessionState, SessionStatus,
+    Request, SessionState, SessionStatus, SyncProblem,
 };
 use pvault_ui::ButtonKind as UiKind;
 use pvault_ui::text;
@@ -92,6 +92,12 @@ pub enum Message {
     Key(Key, Modifiers, bool),
     /// The user did something in the window.
     Activity,
+    /// The keyboard modifiers held now (a click doesn't carry them).
+    Modifiers(Modifiers),
+    /// The window's close button (or the desktop's close shortcut).
+    CloseRequested,
+    /// The rotation queue, for the sidebar's count.
+    RotationCount(Outcome),
     /// Go to a route.
     Nav(Route),
     /// Lock now.
@@ -165,6 +171,8 @@ pub struct App {
     known_theme: Theme,
     /// Where the user wants to be (kept across a lock).
     pub wanted: Route,
+    /// The item the rotation queue opens at, while going there waits for the items screen.
+    rotation_item: Option<String>,
     /// The open screen.
     pub screen: Screen,
     /// Daemon prompts.
@@ -184,9 +192,14 @@ pub struct App {
     pub items_sidebar: Option<Sidebar>,
     /// Registered security keys (sidebar count).
     pub key_count: Option<usize>,
-    /// Phase 6: the rotation queue's count (ready + waiting + needs you), once the queue screen
-    /// loaded it; until then the sidebar shows the items' "needs rotation" count.
+    /// Phase 6: the rotation queue's count (ready + waiting + needs you): the open queue screen's,
+    /// else asked for on unlock and whenever items or the queue changed. Until the first answer
+    /// the sidebar shows the items' "needs rotation" count.
     pub rotation_count: Option<usize>,
+    rotation_inflight: bool,
+    rotation_again: bool,
+    /// The keyboard modifiers held now.
+    mods: Modifiers,
     /// What the clipboard holds, for the footer and the clipboard toast.
     pub clip: Option<ClipShown>,
     copies: u64,
@@ -218,7 +231,7 @@ fn lock_words(r: &LockReason) -> Option<&'static str> {
         LockReason::ScreenLocked => "on screen lock",
         LockReason::Suspend => "before sleep",
         LockReason::MpExpired => "master password due",
-        LockReason::Shutdown => "daemon stopped",
+        LockReason::Shutdown => "Password Vault stopped",
         LockReason::SessionEnded => "session ended",
         LockReason::LoggedOut => "you signed out of the desktop",
         LockReason::Other => return None,
@@ -267,6 +280,7 @@ impl App {
                 ..Default::default()
             },
             wanted: Route::Items,
+            rotation_item: None,
             screen: Screen::Connect,
             prompts: Prompts::default(),
             toasts: Vec::new(),
@@ -278,6 +292,9 @@ impl App {
             recovery_banner: None,
             items_sidebar: None,
             rotation_count: None,
+            rotation_inflight: false,
+            rotation_again: false,
+            mods: Modifiers::empty(),
             key_count: None,
             clip: None,
             copies: 0,
@@ -365,13 +382,73 @@ impl App {
                 self.wanted = route;
                 Effect::None
             }
+            // Already there, with something typed: only bring the window to the front.
+            Route::Items
+                if route == Route::Items
+                    && self.screen.items().is_some_and(items::State::unsaved) =>
+            {
+                Effect::None
+            }
             _ => self.navigate(route),
         }
     }
 
+    /// Goes to `route`, as the user asked. Unsaved changes in the item editor are asked about
+    /// first (D123); a lock or a lost connection doesn't come through here.
     pub fn navigate(&mut self, route: Route) -> Effect<Message> {
+        let item = self
+            .rotation_item
+            .take()
+            .filter(|_| route == Route::Rotation);
+        if let Some(s) = self.screen.items_mut()
+            && items::ask_first(s, items::Leave::Go(route))
+        {
+            self.rotation_item = item;
+            return Effect::None;
+        }
         self.wanted = route;
-        self.reroute(route, true)
+        let e = self.reroute(route, true);
+        match item {
+            Some(item) if self.screen.route() == Route::Rotation => e.and(self.update(
+                Message::Screen(screens::Msg::Rotation(screens::rotation::Msg::GoTo(item))),
+            )),
+            _ => e,
+        }
+    }
+
+    /// The window should close: asks about unsaved changes first.
+    fn close_requested(&mut self) -> Effect<Message> {
+        if let Some(s) = self.screen.items_mut()
+            && items::ask_first(s, items::Leave::Quit)
+        {
+            return Effect::None;
+        }
+        Effect::CloseWindow
+    }
+
+    /// Opens the rotation queue at `item`.
+    fn open_rotation(&mut self, item: String) -> Effect<Message> {
+        self.rotation_item = Some(item);
+        self.navigate(Route::Rotation)
+    }
+
+    /// Asks for the rotation queue's count (one at a time; the open queue screen has its own).
+    fn rotation_call(&mut self) -> Effect<Message> {
+        if !self.unlocked() || matches!(self.screen, Screen::Rotation(_)) {
+            return Effect::None;
+        }
+        if self.rotation_inflight {
+            self.rotation_again = true;
+            return Effect::None;
+        }
+        self.rotation_inflight = true;
+        screens::rotation::queue_call(self.now_ms, Message::RotationCount)
+    }
+
+    fn forget_rotation_count(&mut self) {
+        self.rotation_count = None;
+        self.rotation_inflight = false;
+        self.rotation_again = false;
     }
 
     fn reroute(&mut self, want: Route, force_new: bool) -> Effect<Message> {
@@ -393,6 +470,10 @@ impl App {
         // The old screen (and every secret typed into it) is dropped here.
         self.screen = screen;
         self.screen.set_security(self.security.as_ref());
+        let mods = self.mods;
+        if let Some(s) = self.screen.items_mut() {
+            s.mods = mods;
+        }
         let e = e.map(Message::Screen);
         // Keys may have changed there: refresh the sidebar's count.
         if from == Route::SecurityKeys && target != from && self.unlocked() {
@@ -453,13 +534,14 @@ impl App {
             e = e
                 .and(recovery_banner_call())
                 .and(keys_call())
-                .and(self.security_call());
+                .and(self.security_call())
+                .and(self.rotation_call());
         }
         if !now_unlocked {
             self.forget_security();
             self.recovery_banner = None;
             self.items_sidebar = None;
-            self.rotation_count = None;
+            self.forget_rotation_count();
             self.key_count = None;
         }
         if was_unlocked && !now_unlocked {
@@ -516,14 +598,33 @@ impl App {
                 }
                 shown
             }
-            Message::Activity => {
-                if self.unlocked() && self.now_ms - self.last_activity_ms >= ACTIVITY_EVERY_MS {
-                    self.last_activity_ms = self.now_ms;
-                    return Effect::call(Request::ReportActivity, |_| Message::Ignored);
+            Message::Activity => self.activity(),
+            // Typing is activity as much as a click.
+            Message::Key(key, mods, captured) => {
+                let e = self.activity();
+                e.and(self.on_key(key, mods, captured))
+            }
+            Message::Modifiers(m) => {
+                self.mods = m;
+                if let Some(s) = self.screen.items_mut() {
+                    s.mods = m;
                 }
                 Effect::None
             }
-            Message::Key(key, mods, captured) => self.on_key(key, mods, captured),
+            Message::CloseRequested => self.close_requested(),
+            Message::RotationCount(o) => {
+                self.rotation_inflight = false;
+                if let Ok(Reply::RotationQueue(q)) = o.as_deref()
+                    && self.unlocked()
+                    && !matches!(self.screen, Screen::Rotation(_))
+                {
+                    self.rotation_count = Some(screens::rotation::queue_count(q));
+                }
+                if std::mem::take(&mut self.rotation_again) {
+                    return self.rotation_call();
+                }
+                Effect::None
+            }
             Message::Nav(r) => self.navigate(r),
             Message::Lock => {
                 if self.unlocked() {
@@ -677,6 +778,15 @@ impl App {
         }
     }
 
+    /// Tells the daemon the user is here (at most every 30 s; it keeps the vault from locking).
+    fn activity(&mut self) -> Effect<Message> {
+        if self.unlocked() && self.now_ms - self.last_activity_ms >= ACTIVITY_EVERY_MS {
+            self.last_activity_ms = self.now_ms;
+            return Effect::call(Request::ReportActivity, |_| Message::Ignored);
+        }
+        Effect::None
+    }
+
     // --- account security (IP-4) ----------------------------------------------------------------
 
     /// Asks for the account security view (while unlocked, one at a time, unless the daemon
@@ -786,7 +896,7 @@ impl App {
                 self.prompts.clear();
                 self.recovery_banner = None;
                 self.items_sidebar = None;
-                self.rotation_count = None;
+                self.forget_rotation_count();
                 self.key_count = None;
                 let e = self.follow_session();
                 e.and(Effect::Task(
@@ -819,7 +929,7 @@ impl App {
                     LockReason::ScreenLocked => "Locked with the screen.",
                     LockReason::Suspend => "Locked before sleep.",
                     LockReason::MpExpired => "Locked: the master password is due again.",
-                    LockReason::Shutdown => "Locked: the daemon is stopping.",
+                    LockReason::Shutdown => "Locked: Password Vault is stopping.",
                     LockReason::SessionEnded => "Locked: the server ended the session.",
                     LockReason::LoggedOut => "Locked: you signed out of the desktop.",
                     LockReason::Other => "Locked.",
@@ -838,19 +948,18 @@ impl App {
             }
             // A sync brought changes: the account's actions and approvals may have moved too.
             Event::ItemsChanged if self.now_ms - self.security_asked_ms >= 2_000 => {
-                self.security_call()
+                self.security_call().and(self.rotation_call())
             }
+            Event::ItemsChanged | Event::RotationChanged { .. } => self.rotation_call(),
             // TM-R21: a passive note only, never an unlock pop-up of its own.
             Event::UnlockRequested { reason } => {
                 Effect::Notify(Toast::info(format!("{reason} is waiting for the vault.")))
             }
-            Event::ItemsChanged
-            | Event::ForkSuspected
+            Event::ForkSuspected
             | Event::RecoveryChanged
             | Event::AttachmentProgress { .. }
             | Event::PairingRemoved { .. }
             | Event::PairedBrowsersChanged
-            | Event::RotationChanged { .. }
             | Event::HealthUpdated { .. }
             | Event::RotationOpen { .. }
             | Event::PastesChanged { .. }
@@ -951,6 +1060,15 @@ impl App {
                 let e = self.navigate(r);
                 self.run(e)
             }
+            Effect::OpenItem(id) => {
+                let e = self.update(Message::ToItems(items::Msg::OpenItem(id)));
+                self.run(e)
+            }
+            Effect::OpenRotation(id) => {
+                let e = self.open_rotation(id);
+                self.run(e)
+            }
+            Effect::CloseWindow => iced::exit(),
             Effect::Notify(t) if self.copy_toast_pending && t.tone == Tone::Safe => {
                 // The copy's own toast becomes the clipboard toast's label.
                 self.copy_toast_pending = false;
@@ -1189,9 +1307,12 @@ impl App {
             Some(Message::Retry),
         );
         let (heading, line) = match &self.conn_error {
-            None => ("Connecting…", "Looking for pvault-daemon on this computer."),
+            None => (
+                "Connecting…",
+                "Looking for Password Vault's background service.",
+            ),
             Some(_) => (
-                "Can't reach pvault-daemon",
+                "Can't reach Password Vault",
                 "The window works through the background service on this computer.",
             ),
         };
@@ -1227,7 +1348,7 @@ impl App {
         let left: Element<'_, Message> = if self.conn_error.is_some() {
             row![
                 icons::glyph(Glyph::DotSquare, 9.0, color::danger()),
-                text("Daemon unreachable")
+                text("Not running")
                     .size(size::CAPTION)
                     .font(pvault_ui::fonts::ui_medium())
                     .color(color::danger()),
@@ -1275,6 +1396,31 @@ impl App {
                 self.now_ms,
                 Some(Message::Nav(Route::Recovery)),
             ));
+        }
+        // D123: a sync that stopped, and server backups that stopped. A fork and a restored server have
+        // their own banner and screen.
+        if let Some(s) = self.status_ref().sync.filter(|_| self.unlocked()) {
+            let now = u64::try_from(self.now_ms).unwrap_or(0);
+            let own = matches!(
+                s.reason,
+                Some(SyncProblem::Fork | SyncProblem::RestorePending)
+            );
+            if let Some(line) = s.problem_line(now).filter(|_| !own) {
+                let more = "Your saved passwords still work; changes can't be saved.";
+                v.push(ui::banner(
+                    Tone::Attention,
+                    format!("{line}."),
+                    if s.reason == Some(SyncProblem::Unreachable) {
+                        more
+                    } else {
+                        ""
+                    },
+                    None,
+                ));
+            }
+            if let Some(line) = s.backup_line(now) {
+                v.push(ui::banner(Tone::Attention, "", line, None));
+            }
         }
         if let Some(sec) = &self.security {
             let route = self.screen.route();
@@ -1552,8 +1698,13 @@ impl App {
     fn footer(&self, rail: bool) -> Element<'_, Message> {
         let st = self.status_ref();
         let elapsed = ((self.now_ms - self.status_at_ms).max(0) / 1000) as u64;
-        let mut left = row![ui::connection_status(Connection::Connected {
-            server: server_label(&self.server),
+        let away = st.sync.and_then(|s| s.reason) == Some(SyncProblem::Unreachable);
+        let mut left = row![ui::connection_status(if away {
+            Connection::Reconnecting
+        } else {
+            Connection::Connected {
+                server: server_label(&self.server),
+            }
         })]
         .spacing(20)
         .align_y(Alignment::Center);
@@ -1857,7 +2008,15 @@ fn on_window_event(
         iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => Some(
             Message::Key(key, modifiers, status == iced::event::Status::Captured),
         ),
-        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => Some(Message::Activity),
+        iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(Message::Modifiers(m)),
+        // Released while another window had the keyboard: nothing is held here.
+        iced::Event::Window(iced::window::Event::Unfocused) => {
+            Some(Message::Modifiers(Modifiers::empty()))
+        }
+        iced::Event::Window(iced::window::Event::CloseRequested) => Some(Message::CloseRequested),
+        iced::Event::Mouse(
+            iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. },
+        ) => Some(Message::Activity),
         iced::Event::Window(iced::window::Event::Rescaled(f)) => Some(Message::ScaleFactor(f)),
         iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
         iced::Event::Window(
@@ -1972,6 +2131,75 @@ mod tests {
             "banner check on unlock"
         );
         assert!(e.requests().contains(&"list_devices"));
+        assert!(
+            e.requests().contains(&"rotation_queue"),
+            "the sidebar's count"
+        );
+    }
+
+    /// D123: leaving the item editor (another screen, closing the window) asks when something
+    /// isn't saved; a lock still drops the text at once.
+    #[test]
+    fn leaving_unsaved_changes_asks_but_a_lock_does_not() {
+        let changed = || {
+            let mut a = app();
+            connect(&mut a, status(SessionState::Unlocked));
+            let vault = pvault_native::ipc::VaultSummary {
+                id: "v1".into(),
+                name: "Personal".into(),
+                items: 0,
+                keyring: false,
+                keyring_role: None,
+                trash_retention_days: None,
+            };
+            for m in [
+                items::Msg::Vaults(crate::ipc::ok(Reply::Vaults(vec![vault]))),
+                items::Msg::New(items::NewChoice(pvault_native::ipc::kinds::LOGIN)),
+                items::Msg::Edit(items::edit::Msg::Title("Synthetic".into())),
+            ] {
+                a.update(Message::ToItems(m));
+            }
+            assert!(a.screen.items().unwrap().unsaved());
+            a
+        };
+        let ctrl = |c: &str| Message::Key(Key::Character(c.into()), Modifiers::CTRL, true);
+        for m in [
+            Message::Nav(Route::Health),
+            ctrl("3"),
+            Message::CloseRequested,
+        ] {
+            let mut a = changed();
+            let e = a.update(m.clone());
+            assert!(!e.has("CloseWindow"), "{m:?}");
+            assert_eq!(a.screen.route(), Route::Items, "{m:?}");
+            assert!(a.screen.items().unwrap().leaving.is_some(), "{m:?}");
+        }
+        // Discard goes on to where the owner wanted.
+        let mut a = changed();
+        a.update(Message::Nav(Route::Health));
+        let e = a.update(Message::ToItems(items::Msg::LeaveDiscard));
+        assert_eq!(e.navigation(), Some(Route::Health));
+        let mut a = changed();
+        a.set_status(status(SessionState::Locked));
+        assert_eq!(a.screen.route(), Route::Unlock);
+        // Nothing changed: the window closes at once.
+        let mut a = app();
+        assert!(a.update(Message::CloseRequested).has("CloseWindow"));
+        connect(&mut a, status(SessionState::Unlocked));
+        assert!(a.update(Message::CloseRequested).has("CloseWindow"));
+    }
+
+    /// Clicks don't carry the keyboard modifiers: the items screen gets them from the app, also
+    /// one that opens later.
+    #[test]
+    fn the_items_screen_knows_the_held_modifiers() {
+        let mut a = app();
+        connect(&mut a, status(SessionState::Unlocked));
+        a.update(Message::Modifiers(Modifiers::CTRL));
+        assert_eq!(a.screen.items().unwrap().mods, Modifiers::CTRL);
+        let _ = a.navigate(Route::Devices);
+        let _ = a.navigate(Route::Items);
+        assert_eq!(a.screen.items().unwrap().mods, Modifiers::CTRL);
     }
 
     /// `--open <screen>` (review): switches an unlocked window, but during a flow (here: the
@@ -2132,6 +2360,8 @@ mod tests {
     fn shortcuts() {
         let mut a = app();
         connect(&mut a, status(SessionState::Unlocked));
+        // The keys are activity too; that report is tested on its own.
+        a.last_activity_ms = a.now_ms;
         let e = a.update(Message::Key(
             Key::Character("3".into()),
             Modifiers::CTRL,
@@ -2188,6 +2418,94 @@ mod tests {
         assert!(a.update(Message::Activity).requests().is_empty());
         a.now_ms = 131_000;
         assert_eq!(a.update(Message::Activity).requests(), ["report_activity"]);
+        // Typing counts, in a text field too, with the same limit.
+        let typed = || Message::Key(Key::Character("x".into()), Modifiers::empty(), true);
+        a.now_ms = 140_000;
+        assert!(a.update(typed()).requests().is_empty());
+        a.now_ms = 162_000;
+        assert_eq!(a.update(typed()).requests(), ["report_activity"]);
+        a.set_status(status(SessionState::Locked));
+        a.now_ms = 200_000;
+        assert!(a.update(typed()).requests().is_empty(), "locked");
+    }
+
+    #[test]
+    fn scrolling_and_the_close_button_reach_the_app() {
+        use iced::event::Status::Captured;
+        let id = iced::window::Id::unique();
+        let at = |e| on_window_event(e, Captured, id);
+        assert!(matches!(
+            at(iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 }
+            })),
+            Some(Message::Activity)
+        ));
+        assert!(matches!(
+            at(iced::Event::Window(iced::window::Event::CloseRequested)),
+            Some(Message::CloseRequested)
+        ));
+        assert!(matches!(
+            at(iced::Event::Keyboard(keyboard::Event::ModifiersChanged(
+                Modifiers::SHIFT
+            ))),
+            Some(Message::Modifiers(Modifiers::SHIFT))
+        ));
+        assert!(matches!(
+            at(iced::Event::Window(iced::window::Event::Unfocused)),
+            Some(Message::Modifiers(m)) if m.is_empty()
+        ));
+    }
+
+    /// The sidebar's rotation count without opening the queue: asked for on unlock and after
+    /// every change, one request at a time.
+    #[test]
+    fn the_rotation_count_is_kept_fresh_from_any_screen() {
+        use pvault_native::ipc::{AvailabilityView, RotationEntryView, RotationQueueView};
+        let mut a = app();
+        let e = connect(&mut a, status(SessionState::Unlocked));
+        assert!(e.requests().contains(&"rotation_queue"));
+        let never = RotationEntryView {
+            availability: AvailabilityView::Snoozed { until: None },
+            ..Default::default()
+        };
+        let q = |ready: usize| {
+            crate::ipc::ok(Reply::RotationQueue(RotationQueueView {
+                ready: vec![RotationEntryView::default(); ready],
+                waiting: vec![never.clone()],
+                ..Default::default()
+            }))
+        };
+        let changed = || {
+            Message::Conn(Conn::Event(Event::RotationChanged {
+                vault_id: "v".into(),
+            }))
+        };
+        // A change while the first request runs: asked once more after it.
+        assert!(a.update(changed()).requests().is_empty());
+        let e = a.update(Message::RotationCount(q(3)));
+        assert_eq!(a.rotation_count, Some(3), "without “Never ask again”");
+        assert_eq!(e.requests(), ["rotation_queue"]);
+        a.update(Message::RotationCount(q(2)));
+        a.refresh_sidebar();
+        assert_eq!(a.rotation_count, Some(2));
+        assert!(a.update(changed()).requests().contains(&"rotation_queue"));
+        // An answer after the lock says nothing.
+        a.set_status(status(SessionState::Locked));
+        a.update(Message::RotationCount(q(9)));
+        assert_eq!(a.rotation_count, None);
+    }
+
+    #[test]
+    fn other_screens_open_an_item_and_the_queue_at_it() {
+        let mut a = app();
+        connect(&mut a, status(SessionState::Unlocked));
+        let e = a.open_rotation("b".into());
+        assert_eq!(a.screen.route(), Route::Rotation);
+        assert!(e.requests().contains(&"rotation_queue"));
+        assert!(matches!(&a.screen, Screen::Rotation(s) if s.goto.as_deref() == Some("b")));
+        a.update(Message::ToItems(items::Msg::OpenItem("b".into())));
+        assert_eq!(a.screen.route(), Route::Items);
+        assert_eq!(a.screen.items().unwrap().selected.as_deref(), Some("b"));
     }
 
     #[test]
@@ -2532,6 +2850,41 @@ mod tests {
                 a.update(e.answer(ipc::ok(Reply::AccountSecurity(v))).unwrap());
                 assert!(a.banners().is_empty());
             });
+        }
+    }
+
+    /// D123: a sync that stopped shows in the window, and so do server backups that stopped.
+    #[test]
+    fn a_stopped_sync_and_stopped_backups_show() {
+        let mut a = app();
+        let with = |sync| {
+            let mut st = status(SessionState::Unlocked);
+            st.sync = Some(sync);
+            st
+        };
+        let ok = pvault_native::ipc::SyncStatus {
+            last_ok_ms: Some(1),
+            ..Default::default()
+        };
+        connect(&mut a, with(ok));
+        assert!(a.banners().is_empty());
+        for (reason, backup, n) in [
+            (Some(SyncProblem::Unreachable), None, 1),
+            (Some(SyncProblem::Session), Some(1), 2),
+            (Some(SyncProblem::Fork), None, 0),
+            (None, Some(1), 1),
+        ] {
+            connect(
+                &mut a,
+                with(pvault_native::ipc::SyncStatus {
+                    failing_since_ms: reason.map(|_| 1),
+                    reason,
+                    backup_overdue_since_ms: backup,
+                    ..ok
+                }),
+            );
+            assert_eq!(a.banners().len(), n, "{reason:?}");
+            let _ = a.view();
         }
     }
 

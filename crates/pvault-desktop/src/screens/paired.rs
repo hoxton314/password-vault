@@ -133,7 +133,7 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
                     }
                 }
                 Err(e) if e.code == Some(ErrorCode::Unsupported) => {
-                    s.error = Some("Not available: this daemon doesn't pair browsers.".into());
+                    s.error = Some("Pairing browsers isn't available in this version.".into());
                 }
                 Err(e) => s.error = Some(e.text()),
             }
@@ -356,7 +356,7 @@ mod tests {
             e,
             Err(UiError::with_code(ErrorCode::Unsupported, "no")),
         );
-        assert!(s.error.as_deref().unwrap().starts_with("Not available"));
+        assert!(s.error.as_deref().unwrap().contains("isn't available"));
         let _ = section(&s);
     }
 

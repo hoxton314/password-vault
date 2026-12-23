@@ -938,6 +938,11 @@ old token stops working at once.
 A `refresh` challenge of this device that is already used → `409 already_processed` (§1.6); the client
 signs in again. The `auth/challenge {purpose: refresh}` fallback (§4.2) gives a new one.
 
+If the server no longer knows the session (`401 unauthenticated`), an unlocked daemon signs in again by
+itself with `auth/unlock` (§4.6), where quick unlock is possible on the device, and goes on (D123). If the
+server refuses that, the owner is told to lock and unlock. An ended session or a revoked device still locks
+the vault.
+
 So a stolen token is useful for at most 5 minutes and can't be extended without `DeviceSignKP`. An
 unlocked client refreshes in the background for as long as it is unlocked; user-idle locking is the
 client's job (D22, TM-R19). A per-request signature scheme was considered (OPEN-API-1).
@@ -1388,13 +1393,18 @@ Rules:
                                                          //     node_name, device_name, platform} while pending/claimed (D34, §4.12)
   "vaults": [ { "vault_id", "role", "vault_key_epoch", "grant", "head_seq", "head_hash" } ],
   "events": [ { "id", "ts", "kind", "detail" } ],        // account_events after events_after
-  "security_key_count": 2, "server_time": 0 }
+  "security_key_count": 2, "server_time": 0,
+  "backup": { "last_ok_ms": 0, "last_encrypted_ms": 0 } } // D123: last good snapshot and encrypted copy, null = none
 ```
 
 `bundle_kek` is the 105 B blob exactly as the client uploaded it (no server-side wrap, D32, crypto §2.6);
 `bundle_recovery` is returned for the kit self-test (crypto §7.4). Both must hash to the head's
 `bundle_*_hash`. A `web` session gets the same response (the viewer needs `bundle_kek` to decrypt);
 `recovery` is shown by every client so the cancel banner appears everywhere.
+`backup` (D123) holds the times `backup.sh` recorded (`pvault-admin backup record`: `server_meta`
+`backup_last_ok_ms`, `backup_last_encrypted_ms`), so that a client can warn when backups stop: the
+PC shows a notification and a line in the window once the last good one is over 36 h old. It is
+optional: older servers don't send it and older clients ignore it.
 
 If `account_after` is above the head, or `account_after_hash` doesn't match the stored manifest at that
 seq, the server returns `chain` starting at the **latest kind 0x02 (restore) manifest** and sets
@@ -1476,6 +1486,18 @@ re-anchors automatically only through a checkpoint in the verified account chain
 re-anchor needs `head.seq ≥ HWM.seq`, local `MP` re-entry, a YubiKey step-up (purpose `reanchor`) and a
 warning, and is done from a native app (§4.16). The client then posts a `client-events` entry `reanchor {vault_id, from_seq, to_seq}` (§7.2),
 which also becomes an account event so other devices alert on their next sync.
+
+**Background sync of the daemon (D123).** Every 2 minutes while unlocked, and it must never make the
+owner wait for a server that is away:
+
+- First `GET /v1/meta`, for at most 4 s and without holding the vault. No answer: the sync has failed.
+- Then the reads above, for at most 8 s (twice as long after each one that took too long, up to 32 s).
+  A read that is cut short is dropped whole: nothing of it is verified, applied or remembered.
+- After failures the next one waits 2, 4, 8, then 15 minutes. A success, an unlock, a sync or save the
+  owner starts, or a server that answers again ends the pause.
+- The daemon's status says when the last sync finished, since when syncs fail, and why: `unreachable`,
+  `session`, `fork`, `restore_pending` or `refused`. The owner sees it in the tray and in one
+  notification per outage (`docs/linux-tray.md`).
 
 ### 5.2a Restore from backup (DC-26, crypto §5.5)
 
@@ -1828,6 +1850,7 @@ Events and alerts:
 | `recovery_started`, `recovery_failed`, `recovery_cancelled`, `recovery_finished` | yes, high priority (D34); a refused second start (`recovery_started`, outcome `denied`) in bands per open recovery: 1st, 10th, 50th, 100th, … in 24 h (§4.12, D105 (f)) |
 | `recovery_expired`, recovery reminder 1 h before `not_before` | yes, normal |
 | `restore_pending`, `restore_acknowledged` | yes |
+| `backup_overdue` (Pushover only, no audit row; D123) | yes, high priority, at most once in 24 h |
 | `gate_denied` (aggregated; unlisted owner nodes named, §1.2) | no |
 | `rate_limited` | no |
 | client events (below) | no |
@@ -1894,7 +1917,12 @@ reads "(unnamed)" (D100 Q1).
   `AuthKey` failures, WebAuthn failures, setup-token failure), then `Device: <name>`, `From:
   <node_name>`, `Time: YYYY-MM-DD HH:MM UTC`. Names are client-chosen, so control characters are dropped
   and each is cut to 64 characters. Recovery started/failed/cancelled/finished are priority 1 (D34),
-  everything else 0. Feature code queues alerts with `enqueue_alert` inside the event's own transaction.
+  and `backup_overdue` too, everything else 0. Feature code queues alerts with `enqueue_alert` inside the
+  event's own transaction.
+- **Backup overdue** (D123; `routes::misc::backup`): an hourly job (first check one hour after a start)
+  queues `backup_overdue` when the last good backup is over 36 h old, or when none was ever recorded and
+  the database is over 36 h old; at most one in 24 h (`server_meta.backup_alerted_ms`). A run that failed
+  is reported at once by the server's scripts (`PVAULT_NOTIFY`); this alert covers a backup that never ran.
 
 ### 7.3 Meta
 

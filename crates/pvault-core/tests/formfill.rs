@@ -98,3 +98,42 @@ fn corpus_accuracy() {
     );
     assert!(r.card_group_misses.is_empty(), "{:#?}", r.card_group_misses);
 }
+
+/// Which sent passwords are offered for saving (form-fill.md §7.6): every account password of the
+/// corpus, and nothing else that looks like one.
+#[test]
+fn corpus_save_offers() {
+    use pvault_core::formfill::save::{Shape, verdict};
+    let mut wrong = Vec::new();
+    let (mut accounts, mut others) = (0, 0);
+    for p in &corpus().pages {
+        for (gi, g) in p.expect.iter().enumerate() {
+            let account = g
+                .fields
+                .iter()
+                .any(|f| f.field_type == "username" && !f.hidden);
+            for (fi, f) in g.fields.iter().enumerate() {
+                let rec = &p.record.groups[gi].fields[fi];
+                if f.hidden || !rec.visible || rec.input_type != "password" {
+                    continue;
+                }
+                let password = matches!(
+                    f.field_type.as_str(),
+                    "current_password" | "new_password" | "confirm_password"
+                );
+                // "Create an account (optional)" of a checkout is one too
+                let want = password
+                    && (f.field_type != "current_password"
+                        || matches!(g.intent.as_str(), "login" | "signup" | "change_password"));
+                *(if want { &mut accounts } else { &mut others }) += 1;
+                let v = verdict(&p.record, gi, fi, account, Shape::Plain).expect("a field");
+                if v.offer != want {
+                    wrong.push(format!("{}#{}: want {want}, {v:?}", p.name, f.fx));
+                }
+            }
+        }
+    }
+    eprintln!("{accounts} account passwords, {others} others");
+    assert!(accounts >= 50 && others >= 5, "corpus too small");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

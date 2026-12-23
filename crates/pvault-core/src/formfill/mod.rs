@@ -19,6 +19,7 @@ mod model;
 mod prior;
 pub mod recipe;
 mod record;
+pub mod save;
 pub mod teach;
 pub mod template;
 mod text;

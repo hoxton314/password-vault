@@ -533,7 +533,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome, ctx: &Ctx<'_>) -> Effect<Msg> {
             finish(s, flow)
         }
         _ => {
-            s.error = Some("Unexpected answer from the daemon.".into());
+            s.error = Some("Something went wrong: an unexpected answer. Try again.".into());
             Effect::None
         }
     }

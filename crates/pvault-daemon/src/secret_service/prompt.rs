@@ -19,7 +19,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, interface};
 
 use super::caller::CallerInfo;
 use super::service::{Ask, Inner, lock, sender_of, variant_empty, variant_path, variant_paths};
-use super::store::{Access, Attributes, ItemId, KeyringSecret};
+use super::store::{Access, Attributes, FailedWrite, ItemId, KeyringSecret};
 use super::wire::SsError;
 
 /// What a prompt does once the vault is open for the caller.
@@ -171,9 +171,9 @@ async fn run(
                     labels: vec![inner.store.prompt_label(&old.id, &old.label)],
                 };
                 inner.approve(&caller, &ask).await?;
+                let done = inner.replace(&old.id, label.clone(), secret).await;
                 inner
-                    .replace(&old.id, label, secret)
-                    .await
+                    .written(&caller, FailedWrite::Save, &label, done)
                     .map(|id| variant_path(Inner::item_path(&id)))
             }
             Ok(None) => {
@@ -184,10 +184,13 @@ async fn run(
                     labels: vec![label.clone()],
                 };
                 let epoch = inner.approve(&caller, &ask).await?;
-                inner.create_new(label, attributes, secret).await.map(|id| {
-                    inner.grant_created(&caller, epoch, &id);
-                    variant_path(Inner::item_path(&id))
-                })
+                let done = inner.create_new(label.clone(), attributes, secret).await;
+                inner
+                    .written(&caller, FailedWrite::Save, &label, done)
+                    .map(|id| {
+                        inner.grant_created(&caller, epoch, &id);
+                        variant_path(Inner::item_path(&id))
+                    })
             }
         },
         PromptAction::Delete { id } => {
@@ -198,13 +201,18 @@ async fn run(
                 whole: false,
             };
             inner.approve(&caller, &ask).await?;
-            inner.delete(&id).await.map(|()| variant_empty())
+            let label = ask.labels.first().map_or("", String::as_str);
+            let done = inner.delete(&id).await;
+            inner
+                .written(&caller, FailedWrite::Delete, label, done)
+                .map(|()| variant_empty())
         }
     };
     match result {
         Ok(v) => Some(v),
         Err(e) => {
-            // The spec gives a prompt no error channel: report it as dismissed.
+            // The spec gives a prompt no error channel: report it as dismissed. The owner was told
+            // (`Inner::written`).
             tracing::warn!(error = %e, "secret service: prompted operation failed");
             None
         }

@@ -173,15 +173,13 @@ impl Panel {
         column![
             self.header_bar(
                 icons::glyph(Glyph::DotSquare, 9.0, color::danger()),
-                "Daemon unreachable".into(),
+                "Password Vault isn't running".into(),
                 None
             ),
             container(
                 column![
                     ui::error_line(ui::ellipsize(&c(e), 80).into_owned()),
-                    ui::caption(
-                        "Check that pvault-daemon runs: systemctl --user status pvault-daemon"
-                    ),
+                    ui::caption("Check it with: systemctl --user status pvault-daemon"),
                 ]
                 .spacing(space::S)
             )
@@ -257,11 +255,16 @@ impl Panel {
         .style(pvault_ui::style::button(ButtonKind::Ghost))
         .on_press(Message::Lock)
         .into();
-        let header = self.header_bar(
-            icons::glyph(Glyph::Dot, 9.0, color::safe()),
-            self.lock_line(),
-            Some(lock_btn),
-        );
+        // D123: a sync that stopped is said here, as in the tray; else how long it stays open.
+        let not_syncing = (self.status.sync).and_then(|s| s.problem_line(super::pastes::now_ms()));
+        let (dot, line) = match not_syncing {
+            Some(why) => (icons::glyph(Glyph::DotRing, 9.0, color::attention()), why),
+            None => (
+                icons::glyph(Glyph::Dot, 9.0, color::safe()),
+                self.lock_line(),
+            ),
+        };
+        let header = self.header_bar(dot, line, Some(lock_btn));
         let mut col = column![header, self.tab_bar()];
         let logins = self.view == View::Home;
         if logins {

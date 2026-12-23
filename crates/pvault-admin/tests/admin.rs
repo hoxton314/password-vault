@@ -291,6 +291,175 @@ fn restore_mark_pending_and_review() {
 }
 
 #[test]
+fn backup_times_are_recorded_and_survive_a_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let live = server_db(dir.path(), "live.db");
+    let times = |p: &Path| {
+        let c = Connection::open(p).unwrap();
+        let get = |k| meta::get_ms(&c, k).unwrap();
+        (
+            get(meta::BACKUP_LAST_OK_MS),
+            get(meta::BACKUP_LAST_ENCRYPTED_MS),
+        )
+    };
+    let now = 1_000_000;
+    db::record_backup(&live, Some(100), None, None, now).unwrap();
+    assert_eq!(times(&live), (Some(100), None));
+    db::record_backup(&live, None, Some(100), None, now).unwrap();
+    db::record_backup(&live, Some(200), None, None, now).unwrap();
+    assert_eq!(times(&live), (Some(200), Some(100)));
+
+    // The backup of t=200 restored: the replaced database knows about later backups.
+    let restored = server_db(dir.path(), "restored.db");
+    db::record_backup(&restored, Some(50), Some(50), None, now).unwrap();
+    db::record_backup(&live, Some(300), Some(280), None, now).unwrap();
+    db::record_backup(&restored, Some(200), None, Some(&live), now).unwrap();
+    assert_eq!(times(&restored), (Some(300), Some(280)));
+    // A later value is never replaced by an earlier one, and a time from the future isn't believed.
+    db::record_backup(&live, Some(now + 1), Some(100), None, now).unwrap();
+    db::record_backup(&restored, Some(400), None, Some(&live), now).unwrap();
+    assert_eq!(times(&restored), (Some(400), Some(280)));
+
+    let empty = dir.path().join("empty.db");
+    Connection::open(&empty)
+        .unwrap()
+        .execute_batch("CREATE TABLE t (x)")
+        .unwrap();
+    assert!(db::record_backup(&empty, Some(1), None, None, now).is_err());
+    assert!(db::record_backup(&dir.path().join("none.db"), Some(1), None, None, now).is_err());
+
+    let bin = env!("CARGO_BIN_EXE_pvault-admin");
+    let run = |args: &[&str]| {
+        let mut a = vec!["backup", "record", live.to_str().unwrap()];
+        a.extend(args);
+        Command::new(bin).args(a).status().unwrap().code()
+    };
+    assert_eq!(run(&["--ok-ms", "500", "--encrypted-ms", "500"]), Some(0));
+    assert_eq!(times(&live), (Some(500), Some(500)));
+    assert_eq!(run(&[]), Some(2));
+    assert_eq!(run(&["--ok-ms", "-5"]), Some(2));
+}
+
+/// What a rollback would lose (D123): nothing after sign-ins and locks, one line per kind of change
+/// otherwise.
+#[test]
+fn restore_changes_lists_what_clients_did_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let live = server_db(dir.path(), "live.db");
+    seed(&live, &[(&[1; 16], "Laptop", None)], &[(b"A", "Key A")], 1);
+    let account = [1u8; 16];
+    {
+        let c = Connection::open(&live).unwrap();
+        for (seq, id) in [(1i64, 1u8), (2, 2)] {
+            c.execute(
+                "INSERT INTO account_manifests (account_id, seq, kind, user_key_epoch, manifest, hash,
+                     writer_device_id, created_at)
+                 VALUES (?1, ?2, 0, 1, x'00', ?3, ?4, 1)",
+                params![&account[..], seq, &[id; 32][..], &[1u8; 16][..]],
+            )
+            .unwrap();
+        }
+        c.execute(
+            "INSERT INTO vaults (vault_id, created_by, created_at, vault_key_epoch, head_seq)
+             VALUES (?1, ?2, 1, 1, 5)",
+            params![&[9u8; 16][..], &account[..]],
+        )
+        .unwrap();
+        for id in [1u8, 2] {
+            c.execute(
+                "INSERT INTO sessions (session_id, token_hash, account_id, device_id, kind, peer_key,
+                     created_at, last_used_at, token_expires_at, absolute_expires_at)
+                 VALUES (?1, ?2, ?3, ?4, 'mp', 'n', 1, 1, 9, 9)",
+                params![&[id; 16][..], &[id; 32][..], &account[..], &[1u8; 16][..]],
+            )
+            .unwrap();
+        }
+        for (id, expires) in [(1u8, Some(1_000i64)), (2, None)] {
+            c.execute(
+                "INSERT INTO pastes (paste_id, account_id, sender_device_id, sender_session_id,
+                     paste_root_epoch, client_created_at, created_at, expires_at, burn, pinned, record,
+                     state, updated_at)
+                 VALUES (?1, ?2, ?3, ?3, 1, 1, 1, ?4, 0, 0, x'00', 'complete', 1)",
+                params![&[id; 16][..], &account[..], &[1u8; 16][..], expires],
+            )
+            .unwrap();
+        }
+    }
+    record(&live, &["signup", "login"]);
+    let snap = dir.path().join("snap.db");
+    db::backup(&live, &snap, 1, "/data").unwrap();
+    let now = 2_000;
+    let changes = || restore::changes(&live, &snap, now).unwrap();
+    let sql = |s: &str| {
+        assert_eq!(Connection::open(&live).unwrap().execute(s, []).unwrap(), 1);
+    };
+    assert!(changes().is_empty());
+    // Signing in, locking and an expired paste lose nothing.
+    record(&live, &["login", "unlock", "stepup"]);
+    sql(
+        "UPDATE sessions SET ended_at = 5, end_reason = 'lock' WHERE session_id = x'01010101010101010101010101010101'",
+    );
+    sql("DELETE FROM pastes WHERE paste_id = x'01010101010101010101010101010101'");
+    {
+        let c = Connection::open(&live).unwrap();
+        let e = AuditEntry::new("mp_changed", Outcome::Fail);
+        pvault_server::db::audit::record(&c, 1_500, &e).unwrap();
+    }
+    assert_eq!(changes(), Vec::<String>::new());
+
+    let one = |want: &str| {
+        let c = changes();
+        assert!(
+            c.iter().any(|l| l.contains(want)),
+            "missing {want:?} in {c:?}"
+        );
+        c.len()
+    };
+    sql("UPDATE vaults SET head_seq = 8");
+    assert_eq!(one("entries were saved or deleted (3 change(s))"), 1);
+    sql("DELETE FROM pastes WHERE paste_id = x'02020202020202020202020202020202'");
+    assert_eq!(one("0 added or changed, 1 deleted or taken"), 2);
+    sql(
+        "UPDATE sessions SET ended_at = 5, end_reason = 'logout' WHERE session_id = x'02020202020202020202020202020202'",
+    );
+    assert_eq!(one("1 session(s) were signed out"), 3);
+    sql("DELETE FROM account_manifests WHERE seq = 2");
+    assert_eq!(one("the account changed"), 4);
+    // Events this version doesn't know count as changes.
+    record(&live, &["device_renamed", "something_new"]);
+    assert_eq!(one("something_new"), 6);
+
+    let bin = env!("CARGO_BIN_EXE_pvault-admin");
+    let run = |a: &Path, b: &Path| {
+        Command::new(bin)
+            .args(["restore", "changes"])
+            .arg(a)
+            .arg("--since")
+            .arg(b)
+            .output()
+            .unwrap()
+    };
+    let o = run(&live, &snap);
+    assert_eq!(o.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("something_new"));
+    let o = run(&snap, &snap);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        run(&live, &dir.path().join("none.db")).status.code(),
+        Some(1)
+    );
+    // Another history than the backup's.
+    let other = server_db(dir.path(), "other.db");
+    record(&other, &["login"]);
+    let c = restore::changes(&snap, &other, now).unwrap();
+    assert!(
+        c.iter()
+            .any(|l| l.contains("the audit log doesn't continue")),
+        "{c:?}"
+    );
+}
+
+#[test]
 fn cli_takes_only_named_operations() {
     let bin = env!("CARGO_BIN_EXE_pvault-admin");
     let run = |args: &[&str]| Command::new(bin).args(args).output().unwrap();

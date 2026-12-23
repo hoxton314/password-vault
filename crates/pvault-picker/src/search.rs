@@ -1,11 +1,12 @@
 //! Search by name and the selection (url-matching §7.5: the hotkey has no trustworthy URL, so the
 //! user searches; the window title never selects or filters anything).
 //!
-//! Matching is case-insensitive over the title, then the username, then the URLs' text. Every word
-//! of the query must match one of them. Ranking: title starts with the query, a title word starts
+//! Matching ignores case and accents ("lodz" finds "Łódź", core's `text::fold`) over the title, then
+//! the username, then the URLs' text. Every word of the query must match one of them. Ranking: title starts with the query, a title word starts
 //! with it, title contains it, then username, then URL; favourites first within a rank; then by
 //! title.
 
+use pvault_core::text::fold;
 use pvault_native::ipc::ItemSummary;
 
 /// Most rows shown.
@@ -24,9 +25,9 @@ pub struct Candidate {
     pub urls: Vec<String>,
     /// Favourite.
     pub favorite: bool,
-    lower_title: String,
-    lower_user: String,
-    lower_urls: String,
+    folded_title: String,
+    folded_user: String,
+    folded_urls: String,
 }
 
 impl Candidate {
@@ -49,27 +50,27 @@ impl Candidate {
             username: username.map(str::to_owned),
             urls: urls.to_vec(),
             favorite,
-            lower_title: title.to_lowercase(),
-            lower_user: username.unwrap_or_default().to_lowercase(),
-            lower_urls: urls.join(" ").to_lowercase(),
+            folded_title: fold(title),
+            folded_user: fold(username.unwrap_or_default()),
+            folded_urls: fold(&urls.join(" ")),
         }
     }
 
     /// Rank for one query word (lower is better), or `None`.
     fn word_rank(&self, w: &str) -> Option<u8> {
-        if self.lower_title.starts_with(w) {
+        if self.folded_title.starts_with(w) {
             Some(0)
         } else if self
-            .lower_title
+            .folded_title
             .split(|c: char| !c.is_alphanumeric())
             .any(|part| part.starts_with(w))
         {
             Some(1)
-        } else if self.lower_title.contains(w) {
+        } else if self.folded_title.contains(w) {
             Some(2)
-        } else if self.lower_user.contains(w) {
+        } else if self.folded_user.contains(w) {
             Some(3)
-        } else if self.lower_urls.contains(w) {
+        } else if self.folded_urls.contains(w) {
             Some(4)
         } else {
             None
@@ -119,11 +120,7 @@ impl SearchState {
     }
 
     fn refresh(&mut self) {
-        let words: Vec<String> = self
-            .query
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let words: Vec<String> = self.query.split_whitespace().map(fold).collect();
         let mut ranked: Vec<(u8, usize)> = self
             .items
             .iter()
@@ -134,8 +131,8 @@ impl SearchState {
             let (ca, cb) = (&self.items[a.1], &self.items[b.1]);
             a.0.cmp(&b.0)
                 .then(cb.favorite.cmp(&ca.favorite))
-                .then(ca.lower_title.cmp(&cb.lower_title))
-                .then(ca.lower_user.cmp(&cb.lower_user))
+                .then(ca.folded_title.cmp(&cb.folded_title))
+                .then(ca.folded_user.cmp(&cb.folded_user))
         });
         self.results = ranked
             .into_iter()
@@ -286,6 +283,24 @@ mod tests {
         assert_eq!(ids(&s), ["a"]);
         s.set_query("ŁUK");
         assert_eq!(ids(&s), ["b"]);
+    }
+
+    #[test]
+    fn accents_dont_matter_and_l_with_a_stroke_sorts_with_l() {
+        let mut s = SearchState::new(vec![
+            c("m", "Mail", None, "", false),
+            c("lodz", "Łódź tram", Some("żółw"), "", false),
+            c("lab", "Lab", None, "", false),
+            c("ls", "Lunch", None, "", false),
+        ]);
+        assert_eq!(ids(&s), ["lab", "lodz", "ls", "m"]);
+        s.set_query("lodz");
+        assert_eq!(ids(&s), ["lodz"]);
+        s.set_query("zolw");
+        assert_eq!(ids(&s), ["lodz"]);
+        // An accent typed in the query finds plain text too.
+        s.set_query("łab");
+        assert_eq!(ids(&s), ["lab"]);
     }
 
     #[test]

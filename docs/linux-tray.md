@@ -32,10 +32,16 @@ second zbus major).
 unlock attempts); the tray sends nothing itself. While locked nothing is sent, so the icon keeps the
 last outcome until the next unlock attempt.
 
+While syncs fail (D123), the icon is the "unreachable" one and the status line says since when and why:
+"Not syncing since 14:05: the server can't be reached". One notification per outage, "Passwords aren't
+syncing", says the same: at once when only the owner can fix it (sign in again, a restore to confirm, data
+that doesn't match), after 15 minutes when the server is only away or answers with errors. It closes when
+syncs work again. Code: `sync_notice.rs`.
+
 Left click: the quick-use panel ("Quick-use panel" below). Middle click: open or focus the
 window.
 
-Menu (right click): a greyed status line (`Locked`, `Unlocked`, `… · server unreachable`), **Open
+Menu (right click): a greyed status line (`Locked`, `Unlocked`, `… · server unreachable`, `Not syncing since …`), **Open
 Password Vault**, **Quick picker** (starts `pvault-picker`), **Lock now** (only while unlocked; the
 same as `pvault lock`). The tooltip says "Password Vault" and the status line. Nothing in the tray
 names an item, a secret or the account.

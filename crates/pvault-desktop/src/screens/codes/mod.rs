@@ -32,6 +32,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use pvault_core::text::fold;
 use pvault_native::ipc::{
     Event, ItemFilter, ItemSummary, MigrationChoiceView, MigrationPlanView, MigrationRowChoice,
     OtpKindView, Reply, Request, VaultSummary,
@@ -81,7 +82,7 @@ pub struct Row {
 }
 
 impl Row {
-    /// Whether the search `q` (lower-case) matches title, issuer or account label.
+    /// Whether the search `q` (folded, `text::fold`) matches title, issuer or account label.
     pub fn matches(&self, q: &str) -> bool {
         if q.is_empty() {
             return true;
@@ -89,7 +90,7 @@ impl Row {
         [Some(&self.title), self.issuer.as_ref(), self.label.as_ref()]
             .into_iter()
             .flatten()
-            .any(|s| s.to_lowercase().contains(q))
+            .any(|s| fold(s).contains(q))
     }
 
     /// Seconds left on the code at `now_ms` (0 once expired).
@@ -285,7 +286,7 @@ pub struct State {
 impl State {
     /// The rows the search shows.
     pub fn visible(&self) -> impl Iterator<Item = &Row> {
-        let q = self.query.trim().to_lowercase();
+        let q = fold(self.query.trim());
         self.rows.iter().filter(move |r| r.matches(&q))
     }
 
@@ -317,6 +318,8 @@ pub enum Msg {
     Logins(Outcome),
     /// Search text.
     Query(String),
+    /// Show a row's item.
+    OpenItem(String),
     /// Copy a row's TOTP code.
     Copy(String),
     /// A sensitive row: ask for its code (`true`: copy it instead of showing it).
@@ -712,11 +715,12 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                     .filter(|i| i.kind == "login" && !i.trashed && !i.archived)
                     .cloned()
                     .collect();
-                l.sort_by_key(|i| i.title.to_lowercase());
+                l.sort_by_cached_key(|i| fold(&i.title));
                 s.logins = l;
             }
         }
         Msg::Query(q) => s.query = q.chars().take(200).collect(),
+        Msg::OpenItem(id) => return Effect::OpenItem(id),
         Msg::Copy(item) => {
             if let Some(r) = s.rows.iter().find(|r| r.item == item) {
                 let left = r.remaining(now);

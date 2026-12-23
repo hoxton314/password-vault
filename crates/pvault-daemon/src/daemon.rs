@@ -118,7 +118,7 @@ use pvault_native::ipc::{
     ClientKind, CopyWhat, ErrorCode, Event, FieldDraft, FingerprintState, IpcError, ItemDraft,
     LockReason, ModuleStatus, PanelStatus, Prompt, PromptAnswer, PromptAudience, PromptKind,
     PromptUnlockMethod, RecoveryView, Reply, Request, SecretField, SessionState, SessionStatus,
-    SettingChange, Settings,
+    SettingChange, Settings, SyncProblem, SyncStatus,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
@@ -353,6 +353,15 @@ pub trait Backend: Send + Sync + 'static {
     ) -> impl Future<Output = ()> + Send {
         async {}
     }
+
+    /// How the vault's sync is doing ([`SessionStatus::sync`], D123).
+    fn sync_status(&self, _vault: &Self::Vault) -> Option<SyncStatus> {
+        None
+    }
+
+    /// The server answers again: the next [`background_sync`](Self::background_sync) runs, even in
+    /// a pause after failures.
+    fn sync_soon(&self, _vault: &Self::Vault) {}
 
     /// The shortest PIN a new quick-unlock record may be sealed under (D60: 4; more on a TPM
     /// without a lockout password, audit run 1 N3), so a PIN sent with the master password is
@@ -1923,6 +1932,8 @@ pub struct Daemon<B: Backend> {
     panel_hooks: std::sync::OnceLock<Arc<dyn PanelHooks>>,
     /// The server's reachability (the tray's), for [`SessionStatus::server_reachable`].
     reach: std::sync::OnceLock<crate::tray::reach::Reachability>,
+    /// The sync problem the connections were last told of ([`Daemon::announce_sync`]).
+    sync_said: Mutex<Option<(Option<u64>, SyncProblem)>>,
     /// Start at logon (Windows only).
     autostart: std::sync::OnceLock<Arc<dyn AutostartPort>>,
     /// Why the vault locked last.
@@ -2003,6 +2014,22 @@ fn keeps_keyring(reason: LockReason) -> bool {
     )
 }
 
+/// Waits until the server answers after it couldn't be reached (never, without a reachability).
+async fn answers_again(reach: &mut Option<watch::Receiver<crate::tray::reach::Reach>>) {
+    use crate::tray::reach::Reach;
+    let Some(rx) = reach else {
+        return std::future::pending().await;
+    };
+    loop {
+        if rx.changed().await.is_err() {
+            return std::future::pending().await;
+        }
+        if *rx.borrow_and_update() == Reach::Reachable {
+            return;
+        }
+    }
+}
+
 impl<B: Backend> Daemon<B> {
     /// A daemon after (re)start: locked, MP required (D22), or PIN allowed when quick unlock was set
     /// up earlier in this boot ([`Backend::quick_unlock_mp_age_ms`]).
@@ -2047,6 +2074,7 @@ impl<B: Backend> Daemon<B> {
             typed_epoch: Mutex::new(None),
             panel_hooks: std::sync::OnceLock::new(),
             reach: std::sync::OnceLock::new(),
+            sync_said: Mutex::new(None),
             autostart: std::sync::OnceLock::new(),
             last_lock: Mutex::new(None),
             policy_loaded: std::sync::atomic::AtomicBool::new(false),
@@ -2655,6 +2683,44 @@ impl<B: Backend> Daemon<B> {
         }
     }
 
+    /// The background syncs, until the daemon ends: every `every`, and as soon as the server answers
+    /// again after it couldn't be reached.
+    pub async fn sync_loop(&self, every: Duration) {
+        let mut t = tokio::time::interval(every);
+        t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut reach = self.reach.get().map(|r| r.subscribe());
+        loop {
+            tokio::select! {
+                _ = t.tick() => {}
+                () = answers_again(&mut reach) => {
+                    let Some(v) = self.vault() else { continue };
+                    let away = self.backend.sync_status(&v).and_then(|s| s.reason);
+                    if away != Some(SyncProblem::Unreachable) {
+                        continue;
+                    }
+                    self.backend.sync_soon(&v);
+                }
+            }
+            self.sync_now().await;
+        }
+    }
+
+    /// Tells every connection (and the tray) when the sync starts or stops failing, or fails for
+    /// another reason.
+    fn announce_sync(&self, vault: &B::Vault) {
+        let problem = (self.backend.sync_status(vault))
+            .and_then(|s| s.reason.map(|why| (s.failing_since_ms, why)));
+        if let Some((_, SyncProblem::Unreachable)) = problem
+            && let Some(r) = self.reach.get()
+        {
+            // A request that was dropped because no answer came recorded nothing itself.
+            r.record(crate::tray::reach::Reach::Unreachable);
+        }
+        if std::mem::replace(&mut *lock(&self.sync_said), problem) != problem {
+            let _ = self.events.send(Event::StateChanged(self.status()));
+        }
+    }
+
     /// The theme every window draws with now ([`SessionStatus::theme`]).
     pub fn theme(&self) -> Theme {
         *lock(&self.theme)
@@ -2710,7 +2776,9 @@ impl<B: Backend> Daemon<B> {
     }
 
     pub(crate) fn check_alive(&self, vault: &B::Vault) {
-        if !self.backend.vault_alive(vault) {
+        if self.backend.vault_alive(vault) {
+            self.announce_sync(vault);
+        } else {
             self.lock(LockReason::SessionEnded);
         }
     }
@@ -3287,6 +3355,7 @@ impl<B: Backend> Handler for Daemon<B> {
             crate::tray::reach::Reach::Reachable => Some(true),
             crate::tray::reach::Reach::Unreachable => Some(false),
         });
+        s.sync = self.vault().and_then(|v| self.backend.sync_status(&v));
         s.keyring_open = self.keep.is_held() && s.state != SessionState::Unlocked;
         s.keyring_claim_pending = self
             .keyring_claim_pending

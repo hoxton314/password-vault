@@ -19,8 +19,8 @@ use super::index::{IndexKey, LockedIndex};
 use super::item::ItemIface;
 use super::prompt::{PromptAction, PromptIface};
 use super::store::{
-    Access, Approval, ApprovalPart, ApprovalRequest, Attributes, DynStore, ItemId, ItemMeta,
-    ItemUpdate, KeyringSecret, LiveApproval, LiveSource, NewItem, TEXT_PLAIN, matches,
+    Access, Approval, ApprovalPart, ApprovalRequest, Attributes, DynStore, FailedWrite, ItemId,
+    ItemMeta, ItemUpdate, KeyringSecret, LiveApproval, LiveSource, NewItem, TEXT_PLAIN, matches,
 };
 use super::wire::{
     ALGO_DH, ALGO_PLAIN, COLLECTION_PATH, DEFAULT_ALIAS_PATH, NO_OBJECT, PROMPT_PREFIX,
@@ -917,6 +917,21 @@ impl Inner {
             return Ok(None);
         }
         Ok(pick_replace_target(self.list().await?, attributes))
+    }
+
+    /// Hands on the result of a write of `caller`; one that failed because of the vault or the server
+    /// is reported to the owner ([`KeyringStore::write_failed`](super::KeyringStore::write_failed)).
+    pub(crate) fn written<T>(
+        &self,
+        caller: &CallerInfo,
+        write: FailedWrite,
+        label: &str,
+        result: Result<T, SsError>,
+    ) -> Result<T, SsError> {
+        if let Err(SsError::Failed(_) | SsError::IsLocked(_)) = &result {
+            self.store.write_failed(caller, write, label);
+        }
+        result
     }
 
     /// Replaces the secret (and label) of the existing item `public`.

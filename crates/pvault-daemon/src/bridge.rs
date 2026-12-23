@@ -37,18 +37,20 @@ use pvault_core::model::{
     SecureNoteDetails,
 };
 use pvault_core::secret::SecretString;
-use pvault_native::ipc::{ErrorCode, Event, IpcError, PromptKind, SessionState};
+use pvault_native::ipc::{ErrorCode, Event, IpcError, PromptKind, SessionState, SyncProblem};
 use tokio::sync::{broadcast, watch};
 
 use crate::backend::keyring_vaults;
 use crate::backend::{DaemonBackend, DaemonClient, DaemonTransport, Vault};
 use crate::daemon::{Backend as _, Daemon, LivePrompt, as_approval};
 use crate::keyring_keep::{KeyringSnapshot, SnapshotItem, anchor_body, anchor_title, parse_anchor};
+use crate::notify::Notices;
 use crate::nudge::{self, Nudge};
 use crate::secret_service::store::keyring_label;
 use crate::secret_service::{
-    Access, Approval as SsAnswer, ApprovalRequest as SsApproval, Attributes, CallerInfo, ItemId,
-    ItemMeta, ItemUpdate, KeyringSecret, KeyringStore, NewItem, StoreError, StoreState,
+    Access, Approval as SsAnswer, ApprovalRequest as SsApproval, Attributes, CallerInfo,
+    FailedWrite, ItemId, ItemMeta, ItemUpdate, KeyringSecret, KeyringStore, NewItem, StoreError,
+    StoreState,
 };
 use crate::ssh_agent::{
     ApprovalRequest as SshApproval, Approver, Decision, LockState, SourceError, SshKeyId,
@@ -141,6 +143,7 @@ pub struct LockWatch {
     keyring: watch::Sender<StoreState>,
     ssh: watch::Sender<LockState>,
     nudge: Arc<std::sync::OnceLock<Nudge>>,
+    notices: Arc<std::sync::OnceLock<Notices>>,
 }
 
 impl LockWatch {
@@ -159,6 +162,7 @@ impl LockWatch {
             keyring,
             ssh,
             nudge: Arc::default(),
+            notices: Arc::default(),
         };
         let w = this.clone();
         let d = daemon.clone();
@@ -203,6 +207,17 @@ impl LockWatch {
     /// ignored).
     pub fn set_nudge(&self, n: Nudge) {
         let _ = self.nudge.set(n);
+    }
+
+    /// Sets where both bridges say what failed (D123; once, later calls are ignored).
+    pub fn set_notices(&self, n: Notices) {
+        let _ = self.notices.set(n);
+    }
+
+    fn say(&self, summary: &'static str, body: String) {
+        if let Some(n) = self.notices.get() {
+            n.say(summary, body);
+        }
     }
 
     fn nudge(&self, app: String) {
@@ -556,6 +571,41 @@ async fn refresh_keep<T: DaemonTransport>(daemon: &Arc<D<T>>) {
     if !vault.is_dead() && daemon.vault().is_some_and(|v| Arc::ptr_eq(&v, &vault)) {
         keep.set_snapshot(epoch, snapshot);
     }
+}
+
+/// What the owner reads when an app's keyring write failed (D123): what, for whom, why, and what to do.
+fn write_failed_line(
+    app: &str,
+    write: FailedWrite,
+    label: &str,
+    status: &pvault_native::ipc::SessionStatus,
+) -> String {
+    let what = match write {
+        FailedWrite::Save => "save",
+        FailedWrite::Delete => "delete",
+    };
+    let label = nudge::plain(label);
+    let label = if label.is_empty() {
+        "a secret".to_owned()
+    } else {
+        format!("'{label}'")
+    };
+    let app = if app.is_empty() { "an app" } else { app };
+    let why = if status.state != SessionState::Unlocked {
+        "the vault was locked. Unlock it and try again."
+    } else {
+        match status.sync.and_then(|s| s.reason) {
+            Some(SyncProblem::Unreachable) => {
+                "the server can't be reached. Try again when it is back."
+            }
+            Some(SyncProblem::Session) => "the server wants you to sign in again. Lock and unlock.",
+            _ if status.keyring_claim_pending => {
+                "this computer has no keyring of its own yet. Run: pvault keyring claim"
+            }
+            _ => "the server didn't take it. Try again.",
+        }
+    };
+    format!("Couldn't {what} {label} for {app}: {why}")
 }
 
 fn store_err(e: IpcError) -> StoreError {
@@ -936,6 +986,12 @@ impl<T: DaemonTransport> KeyringStore for KeyringBridge<T> {
         );
     }
 
+    fn write_failed(&self, caller: &CallerInfo, write: FailedWrite, label: &str) {
+        let status = crate::tray::TraySource::status(&*self.daemon);
+        let line = write_failed_line(&nudge::secret_service_app(caller), write, label, &status);
+        self.lock.say("Password Vault keyring", line);
+    }
+
     fn remembered(&self, caller: &CallerInfo, access: Access, id: &ItemId) -> bool {
         let Ok(who) = caller.remember_identity() else {
             return false;
@@ -1068,6 +1124,17 @@ impl<T: DaemonTransport> SshKeySource for SshBridge<T> {
             .unlock_needed(&self.daemon, nudge::ssh_app(client), wants, None);
     }
 
+    fn refused(&self, client: &crate::ssh_agent::ClientInfo, key: Option<&str>, why: &'static str) {
+        let line = match key {
+            Some(key) => format!("The key '{}' can't be used: {why}.", nudge::plain(key)),
+            None => match nudge::ssh_app(client).as_str() {
+                "" => format!("A sign-in was refused: {why}."),
+                app => format!("A sign-in by {app} was refused: {why}."),
+            },
+        };
+        self.lock.say("ssh keys in Password Vault", line);
+    }
+
     async fn list_keys(&self) -> Result<Vec<SshKeyInfo>, SourceError> {
         let vault = self.daemon.vault().ok_or(SourceError::Locked)?;
         // Install-policy options 37 and 13 (live, IP-4): no keys when the ssh-agent is off; every
@@ -1124,6 +1191,7 @@ impl<T: DaemonTransport> Approver for SshBridge<T> {
             return Decision::Deny;
         };
         let pid = request.client.pid;
+        let client = request.client.clone();
         match as_approval(
             pid,
             gated_approve(&self.daemon, &vault, request.prompt_kind()),
@@ -1133,6 +1201,11 @@ impl<T: DaemonTransport> Approver for SshBridge<T> {
             Ok(()) => Decision::Approve,
             Err(e) => {
                 tracing::info!(code = ?e.code, "ssh-agent: approval not given");
+                // `Cancelled` is the owner saying no.
+                if e.code != ErrorCode::Cancelled {
+                    let why = "it wasn't approved with the security key";
+                    self.refused(&client, None, why);
+                }
                 Decision::Deny
             }
         }
@@ -1639,6 +1712,36 @@ mod tests {
             items: items.iter().map(|s| (*s).to_owned()).collect(),
             whole_keyring: None,
         }
+    }
+
+    #[test]
+    fn a_failed_keyring_write_says_what_for_whom_and_why() {
+        let mut s = pvault_native::ipc::SessionStatus {
+            state: SessionState::Unlocked,
+            ..Default::default()
+        };
+        let line = |w, label, s: &_| write_failed_line("mail-client", w, label, s);
+        s.sync = Some(pvault_native::ipc::SyncStatus {
+            last_ok_ms: None,
+            failing_since_ms: Some(1),
+            reason: Some(SyncProblem::Unreachable),
+            ..Default::default()
+        });
+        assert_eq!(
+            line(FailedWrite::Save, "IMAP", &s),
+            "Couldn't save 'IMAP' for mail-client: the server can't be reached. Try again when it \
+             is back."
+        );
+        s.sync = None;
+        assert_eq!(
+            line(FailedWrite::Delete, "", &s),
+            "Couldn't delete a secret for mail-client: the server didn't take it. Try again."
+        );
+        s.state = SessionState::Locked;
+        assert!(
+            line(FailedWrite::Save, "IMAP", &s)
+                .ends_with("the vault was locked. Unlock it and try again.")
+        );
     }
 
     #[test]

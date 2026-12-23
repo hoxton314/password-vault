@@ -744,6 +744,7 @@ impl Handler for Fake {
                 items: 4,
                 keyring: false,
                 keyring_role: None,
+                trash_retention_days: None,
             }])),
             Request::ListItems { filter } => {
                 let mut items = self.items();

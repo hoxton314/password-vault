@@ -308,7 +308,7 @@ pub fn update(s: &mut State, msg: Msg, _: &Ctx<'_>) -> Effect<Msg> {
                 }
                 Err(e) if e.is_cancel() => {}
                 Err(e) if e.server_code.as_deref() == Some("min_security_keys") => {
-                    s.error = Some("At least two security keys must stay registered (D18).".into());
+                    s.error = Some("At least two security keys must stay registered.".into());
                 }
                 Err(e) if e.code == Some(ErrorCode::Locked) => {}
                 Err(e) => s.error = Some(e.text()),
@@ -343,11 +343,11 @@ pub fn view<'a>(s: &'a State, _: &Ctx<'a>) -> Element<'a, Msg> {
         None => {}
         Some(keys) => {
             for k in keys {
-                if let Some(status) = &k.mds_flag {
+                if k.mds_flag.is_some() {
                     c = c.push(ui::banner(
                         Tone::Danger,
                         "Replace this key.",
-                        mds_flag_text(k, status),
+                        mds_flag_text(k),
                         None,
                     ));
                 }
@@ -363,7 +363,7 @@ pub fn view<'a>(s: &'a State, _: &Ctx<'a>) -> Element<'a, Msg> {
                 c = c.push(ui::banner(
                     Tone::Attention,
                     format!("{n} of 2 keys."),
-                    "Register at least two (D18), for example after a recovery.",
+                    "Add a second one, so that losing one doesn't lock you out.",
                     None,
                 ));
             }
@@ -512,10 +512,11 @@ pub fn view<'a>(s: &'a State, _: &Ctx<'a>) -> Element<'a, Msg> {
     }
 }
 
-/// The api.md §20.3 sentence for a key whose model FIDO reported later.
-pub fn mds_flag_text(k: &SecurityKeyView, status: &str) -> String {
+/// The sentence for a key whose model was reported unsafe later (api.md §20.3; the app doesn't
+/// show the report's code).
+pub fn mds_flag_text(k: &SecurityKeyView) -> String {
     format!(
-        "Security key {} ({}): FIDO reports {status}. Replace it.",
+        "Security key {} ({}) has a known security problem. Replace it.",
         k.label,
         k.model.as_deref().unwrap_or("unknown model")
     )
@@ -674,15 +675,9 @@ fn key_row<'a>(s: &'a State, k: &'a SecurityKeyView, idle: bool, n: usize) -> El
     ])
 }
 
-/// The model line: model, certification level and MDS number (api.md §20.4), last use.
+/// The model line: model and last use.
 pub fn model_line(k: &SecurityKeyView) -> String {
     let mut m = k.model.as_deref().unwrap_or("Unknown model").to_owned();
-    if let Some(l) = &k.cert_level {
-        m.push_str(&format!(" · FIDO {l}"));
-    }
-    if let Some(n) = k.mds_no {
-        m.push_str(&format!(" · MDS {n}"));
-    }
     if let Some(t) = k.last_used_ms {
         m.push_str(&format!(" · used {}", parts::date(t)));
     }
@@ -816,10 +811,10 @@ mod tests {
         k.model = Some("YubiKey 5C".into());
         k.cert_level = Some("L2".into());
         k.mds_no = Some(42);
-        assert_eq!(model_line(&k), "YubiKey 5C · FIDO L2 · MDS 42");
+        assert_eq!(model_line(&k), "YubiKey 5C");
         assert_eq!(
-            mds_flag_text(&k, "REVOKED"),
-            "Security key YubiKey 1 (YubiKey 5C): FIDO reports REVOKED. Replace it."
+            mds_flag_text(&k),
+            "Security key YubiKey 1 (YubiKey 5C) has a known security problem. Replace it."
         );
         assert_eq!(model_line(&key(2)), "Unknown model");
     }

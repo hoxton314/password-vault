@@ -243,7 +243,7 @@ pub fn key_label(platform: &str, hardware_key: Option<bool>) -> Option<&'static 
     let tpm = matches!(platform.to_ascii_lowercase().as_str(), "linux" | "windows");
     hardware_key.map(|h| match (h, tpm) {
         (false, _) => "software key",
-        (true, true) => "TPM key",
+        (true, true) => "hardware key",
         (true, false) => "hardware key",
     })
 }
@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(platform_label("linux"), "Linux");
         assert_eq!(platform_label("iOS"), "iOS");
         assert_eq!(platform_label("plan9"), "plan9");
-        assert_eq!(key_label("linux", Some(true)), Some("TPM key"));
+        assert_eq!(key_label("linux", Some(true)), Some("hardware key"));
         assert_eq!(key_label("linux", Some(false)), Some("software key"));
         assert_eq!(key_label("ios", Some(true)), Some("hardware key"));
         assert_eq!(key_label("linux", None), None);

@@ -25,8 +25,8 @@ use crate::manifest::{
     VaultManifestBody, sign_account_manifest, sign_vault_manifest,
 };
 use crate::model::{
-    CommonDetails, CommonOverview, Details, DetailsBody, ItemType, Ms, Overview, OverviewBody,
-    VaultSettingsDetails, VaultSettingsOverview,
+    CommonDetails, CommonOverview, DEFAULT_TRASH_RETENTION_DAYS, Details, DetailsBody, ItemType,
+    Ms, Overview, OverviewBody, VaultSettingsDetails, VaultSettingsOverview,
 };
 use crate::rng::{OsRng, SecureRng};
 
@@ -309,6 +309,45 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             .await
     }
 
+    /// The items of a vault whose time in the trash is over (`now > trashed_at + retention`,
+    /// data-model §3.1; the retention of its `vault_settings`), longest there first. None in a vault
+    /// this account may only read.
+    pub fn trash_due(&self, vault_id: &VaultId) -> Result<Vec<ItemId>> {
+        let Some(days) = self.trash_retention_days(vault_id)? else {
+            return Ok(Vec::new());
+        };
+        let ovs = self.overviews(vault_id)?;
+        let now = self.config.now();
+        let mut due: Vec<(u64, ItemId)> = ovs
+            .iter()
+            .filter(|(_, ov)| ov.common.purge_due(now, u64::from(days)))
+            .map(|(id, ov)| (ov.common.trashed_at.unwrap_or(0), *id))
+            .collect();
+        due.sort_unstable();
+        Ok(due.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Purges those of `items` that are due ([`trash_due`](Self::trash_due)), in one commit. Unlike
+    /// [`purge`](Self::purge) it looks again after a conflict, so an item that another device took
+    /// out of the trash meanwhile stays. Returns the items it deleted.
+    pub async fn purge_due(&mut self, vault_id: VaultId, items: &[ItemId]) -> Result<Vec<ItemId>> {
+        let mut retries = 0;
+        loop {
+            let mut due = self.trash_due(&vault_id)?;
+            due.retain(|id| items.contains(id));
+            if due.is_empty() {
+                return Ok(due);
+            }
+            match self
+                .commit_once(vault_id, &mut [], &due, None, retries)
+                .await?
+            {
+                Some(_) => return Ok(due),
+                None => retries += 1,
+            }
+        }
+    }
+
     /// [`commit`](Self::commit) carrying `action_id` and the declared `params_hash` in the body
     /// (the keyless `policy` claim of [`Client::write_account_policy_claimed`]).
     pub(crate) async fn commit_with_action(
@@ -323,77 +362,96 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
         }
         let mut retries = 0;
         loop {
-            self.ensure_fresh().await?;
-            let mut notes = Vec::new();
-            let (puts, dels) = self.plan_commit(vault_id, &mut edits, &deletes, &mut notes)?;
-            if puts.len() > MAX_PUTS_PER_COMMIT {
-                return Err(Error::Protocol("more than 200 puts in one commit"));
+            match self
+                .commit_once(vault_id, &mut edits, &deletes, claim, retries)
+                .await?
+            {
+                Some(report) => return Ok(report),
+                None => retries += 1,
             }
-            let (m, base_seq) = self.next_vault_manifest(vault_id, &puts, &dels)?;
-            let body = to_body(&VaultCommitWire {
-                action_id: claim.map(|c| c.0),
-                params_hash: claim.map(|c| c.1),
-                base_seq,
-                manifest: m.bytes(),
-                puts: puts
+        }
+    }
+
+    /// One attempt of a commit, after `retries` earlier ones. `None`: the vault had moved, and this
+    /// client has read it again; try once more.
+    async fn commit_once(
+        &mut self,
+        vault_id: VaultId,
+        edits: &mut [ItemEdit],
+        deletes: &[ItemId],
+        claim: Option<(crate::encoding::ActionId, [u8; 32])>,
+        retries: usize,
+    ) -> Result<Option<CommitReport>> {
+        self.ensure_fresh().await?;
+        let mut notes = Vec::new();
+        let (puts, dels) = self.plan_commit(vault_id, edits, deletes, &mut notes)?;
+        if puts.len() > MAX_PUTS_PER_COMMIT {
+            return Err(Error::Protocol("more than 200 puts in one commit"));
+        }
+        let (m, base_seq) = self.next_vault_manifest(vault_id, &puts, &dels)?;
+        let body = to_body(&VaultCommitWire {
+            action_id: claim.map(|c| c.0),
+            params_hash: claim.map(|c| c.1),
+            base_seq,
+            manifest: m.bytes(),
+            puts: puts
+                .iter()
+                .map(|p| PutWire {
+                    record: &p.record,
+                    attachment_ids: p.attachment_ids.as_deref(),
+                })
+                .collect(),
+            deletes: &dels,
+        })?;
+        let res = self
+            .call(
+                Call::post(format!("/v1/vaults/{vault_id}/commit"))
+                    .json_bytes(body)
+                    .idem()?,
+            )
+            .await;
+        match res {
+            Ok(r) => {
+                let h: HeadWire = super::wire::parse(&r.body, "commit")?;
+                if h.head_seq != m.body().seq || h.head_hash != *m.hash() {
+                    return Err(Error::Protocol("commit head differs from the manifest"));
+                }
+                let written = puts
                     .iter()
-                    .map(|p| PutWire {
-                        record: &p.record,
-                        attachment_ids: p.attachment_ids.as_deref(),
-                    })
-                    .collect(),
-                deletes: &dels,
-            })?;
-            let res = self
-                .call(
-                    Call::post(format!("/v1/vaults/{vault_id}/commit"))
-                        .json_bytes(body)
-                        .idem()?,
-                )
-                .await;
-            match res {
-                Ok(r) => {
-                    let h: HeadWire = super::wire::parse(&r.body, "commit")?;
-                    if h.head_seq != m.body().seq || h.head_hash != *m.hash() {
-                        return Err(Error::Protocol("commit head differs from the manifest"));
-                    }
-                    let written = puts
-                        .iter()
-                        .map(|p| (p.record.item_id, p.record.revision))
-                        .collect();
-                    let view = self
-                        .account
-                        .as_mut()
-                        .and_then(|a| a.vaults.get_mut(&vault_id))
-                        .ok_or(Error::UnknownVault)?;
-                    for d in &dels {
-                        view.records.remove(d);
-                    }
-                    for p in puts {
-                        view.records.insert(p.record.item_id, p.record);
-                    }
-                    view.head = m;
-                    return Ok(CommitReport {
-                        head_seq: h.head_seq,
-                        written,
-                        notes,
-                        retries,
-                    });
+                    .map(|p| (p.record.item_id, p.record.revision))
+                    .collect();
+                let view = self
+                    .account
+                    .as_mut()
+                    .and_then(|a| a.vaults.get_mut(&vault_id))
+                    .ok_or(Error::UnknownVault)?;
+                for d in &dels {
+                    view.records.remove(d);
                 }
-                Err(e)
-                    if retries < CONFLICT_RETRIES
-                        && (e.is_api("manifest_conflict")
-                            || e.is_api("item_conflict")
-                            || e.is_api("item_deleted")) =>
-                {
-                    retries += 1;
-                    self.sync().await?;
+                for p in puts {
+                    view.records.insert(p.record.item_id, p.record);
                 }
-                Err(e) if e.is_api("manifest_conflict") || e.is_api("item_conflict") => {
-                    return Err(Error::ConflictRetriesExhausted);
-                }
-                Err(e) => return Err(e),
+                view.head = m;
+                Ok(Some(CommitReport {
+                    head_seq: h.head_seq,
+                    written,
+                    notes,
+                    retries,
+                }))
             }
+            Err(e)
+                if retries < CONFLICT_RETRIES
+                    && (e.is_api("manifest_conflict")
+                        || e.is_api("item_conflict")
+                        || e.is_api("item_deleted")) =>
+            {
+                self.sync().await?;
+                Ok(None)
+            }
+            Err(e) if e.is_api("manifest_conflict") || e.is_api("item_conflict") => {
+                Err(Error::ConflictRetriesExhausted)
+            }
+            Err(e) => Err(e),
         }
     }
 
@@ -536,6 +594,46 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// Takes an item out of the trash.
     pub async fn untrash(&mut self, vault_id: VaultId, item_id: ItemId) -> Result<CommitReport> {
         self.set_trashed(vault_id, item_id, false).await
+    }
+
+    /// Takes an item out of the archive ([`rotation::unarchive`](crate::rotation::unarchive), which
+    /// refuses a closed account). `None` when it wasn't archived.
+    pub async fn unarchive(
+        &mut self,
+        vault_id: VaultId,
+        item_id: ItemId,
+    ) -> Result<Option<CommitReport>> {
+        let base = self.edit_base(&vault_id, &item_id)?;
+        let (mut ov, det) = base.parts()?;
+        if !crate::rotation::unarchive(&mut ov)? {
+            return Ok(None);
+        }
+        ov.common.updated_at = self.config.now();
+        ov.common.updated_by = Some(self.device.device_id);
+        let edit = ItemEdit::update(base, &ov, &det)?;
+        self.commit(vault_id, vec![edit], vec![]).await.map(Some)
+    }
+
+    /// Days after which this vault's trash is emptied (`trash_retention_days` of its
+    /// `vault_settings`, the default without one; data-model §2.9, §3.1). `None` in a vault this
+    /// account may only read: this device purges nothing there.
+    pub fn trash_retention_days(&self, vault_id: &VaultId) -> Result<Option<u32>> {
+        let v = self.vault(vault_id)?;
+        if !matches!(v.role.as_str(), "owner" | "write") {
+            return Ok(None);
+        }
+        let settings = match self.settings_item_id(vault_id)? {
+            Some(id) => v.records.get(&id),
+            None => None,
+        };
+        let days = match settings.map(|r| open_overview(v, r)).transpose()? {
+            Some(Overview {
+                body: OverviewBody::VaultSettings(s),
+                ..
+            }) => s.effective_retention_days(),
+            _ => DEFAULT_TRASH_RETENTION_DAYS,
+        };
+        Ok(u32::try_from(days).ok())
     }
 
     async fn set_trashed(

@@ -15,7 +15,10 @@
 #   sudo bash deploy/setup.sh --add-client NAME     add a vault-client node (gate tailscale; name or StableID)
 #   sudo bash deploy/setup.sh --remove-client NAME  remove one
 #   sudo bash deploy/setup.sh --rotate-setup-token  new one-time sign-up token (only before sign-up)
-#   sudo bash deploy/setup.sh --image REV           deploy this commit instead of HEAD (rollback = old sha)
+#   sudo bash deploy/setup.sh --image REV           deploy this commit instead of HEAD
+#   sudo bash deploy/setup.sh --rollback            undo the last upgrade: the version before it and, when the
+#                         [--discard-changes]       upgrade changed the database, the data from before it. Refused
+#                                                   if clients changed something since, unless --discard-changes
 #   sudo bash deploy/setup.sh --rebuild             rebuild the image even if the tag exists
 #   sudo bash deploy/setup.sh --verify              checks only, changes nothing
 #   sudo bash deploy/setup.sh --apple TEAM BUNDLE   iOS app's AASA entry (api.md §4.5a); kept on later runs
@@ -53,7 +56,9 @@
 #   /usr/local/libexec/pvault-admin        deploy helper (D59: Rust, fixed named operations, no SQL
 #                                          argument), copied out of the same image
 #   password-vault-backup.{service,timer}  nightly 03:10, /usr/local/sbin/password-vault-backup.sh,
-#                                          installed from the same `git archive` tree as the image
+#                                          installed from the same `git archive` tree as the image;
+#                                          password-vault-backup-failed.service alerts when it was killed
+#                                          or couldn't start (D123)
 #   FIDO metadata                          with the terms accepted in policy.toml, the first BLOB is
 #                                          downloaded with `pvault-admin mds fetch` (api.md §20.2, D86)
 #   proxy gate                             the gate-1 part of the vhost (gate tailscale: remote_ip from
@@ -187,6 +192,7 @@ BACKUP_BIN=/usr/local/sbin/password-vault-backup.sh
 CADDYFILE=/etc/caddy/Caddyfile
 IMG=localhost/password-vault
 STATE_DIR=/var/lib/password-vault-deploy
+LOCK=/run/password-vault-deploy/lock   # held by backup.sh and restore.sh
 SERVER_DIR=/run/password-vault
 HEALTH_DIR=/run/password-vault-health
 WHOIS_DIR=/run/pvault-whois
@@ -205,12 +211,16 @@ CTX=""   # the `git archive` tree of the deployed commit (image(); removed on ex
 POLICY_FILE=$ETC/policy.toml
 WARNINGS_FILE=$REPO/deploy/policy-warnings.txt
 
-usage() { sed -n '8,23p' "$0" >&2; exit 2; }
+usage() { sed -n '8,26p' "$0" >&2; exit 2; }
 say() { printf '\n== %s\n' "$*"; }
 die() { echo "!! $*" >&2; exit 1; }
 
 MODE=install; ADD=""; REMOVE=""; ROTATE=0; REV=HEAD; REBUILD=0; OUT=""; APPLE_TEAM=""; APPLE_BUNDLE=""
+ROLLBACK=0; DISCARD=0
+ROLL_TMP=""
+ROLLING=0   # rollback(): 1 while it has the server stopped and nothing changed, 2 while half changed
 INTERACTIVE=0; POLICY_IN=""; SHOW=0; ACCEPT=0
+nargs=$#
 while [ $# -gt 0 ]; do
   case "$1" in
     --add-client) ADD=${2:?--add-client needs a name}; shift 2 ;;
@@ -219,6 +229,8 @@ while [ $# -gt 0 ]; do
     --image) REV=${2:?--image needs a commit}; shift 2 ;;
     --rebuild) REBUILD=1; shift ;;
     --verify) MODE=verify; shift ;;
+    --rollback) ROLLBACK=1; shift ;;
+    --discard-changes) DISCARD=1; shift ;;
     --dry-run) MODE=dry; OUT=${2:?--dry-run needs a directory}; shift 2 ;;
     --apple) APPLE_TEAM=${2:?--apple needs TEAM_ID BUNDLE_ID}; APPLE_BUNDLE=${3:?--apple needs TEAM_ID BUNDLE_ID}; shift 3 ;;
     --interactive) INTERACTIVE=1; shift ;;
@@ -233,6 +245,11 @@ done
 [ "$INTERACTIVE" = 0 ] || [ -z "$POLICY_IN" ] || { echo "--interactive and --policy exclude each other" >&2; exit 2; }
 [ "$SHOW" = 0 ] || [ "$INTERACTIVE" = 0 ] || { echo "--policy-show changes nothing; it doesn't ask either" >&2; exit 2; }
 [ -z "$POLICY_IN" ] || [ -r "$POLICY_IN" ] || { echo "--policy: $POLICY_IN is not readable" >&2; exit 2; }
+[ "$DISCARD" = 0 ] || [ "$ROLLBACK" = 1 ] || { echo "--discard-changes goes with --rollback" >&2; exit 2; }
+if [ "$ROLLBACK" = 1 ]; then
+  [ "$nargs" = $((ROLLBACK + DISCARD)) ] || { echo "--rollback goes alone (or with --discard-changes)" >&2; exit 2; }
+  MODE=rollback
+fi
 if [ "$SHOW" = 1 ] && { [ "$MODE" = verify ] || [ -n "$ADD$REMOVE$APPLE_TEAM" ] || [ "$ROTATE$REBUILD" != 00 ]; }; then
   echo "--policy-show goes alone (or with --policy FILE, or --dry-run DIR for DIR/policy.toml)" >&2; exit 2
 fi
@@ -315,7 +332,7 @@ policy_phase() {
   pol_load_profile "$prof_src" || die "$POL_ERR"
   OLD_CLIENT=$(pol_canonical_lines)
   kept_profile=$OLD_CLIENT
-  if env | grep -q '^PVAULT_POLICY_'; then
+  if grep -q '^PVAULT_POLICY_' < <(env); then
     echo "  note: PVAULT_POLICY_* environment variables override the profile in client builds; this script reads and writes the file only" >&2
   fi
   HAS_BLOB=$(mds_blob)
@@ -426,6 +443,12 @@ save_pending() {
 on_exit() {
   [ -z "${CTX:-}" ] || rm -rf "$CTX"
   if [ "$POLICY_PENDING" = 1 ]; then POLICY_PENDING=0; save_pending; fi
+  [ -z "$ROLL_TMP" ] || rm -rf "$ROLL_TMP"
+  if [ "$ROLLING" = 1 ]; then
+    systemctl start --no-block "$UNIT" || true
+    echo "!! not rolled back; nothing was changed and the server was started again as it was." >&2
+  fi
+  [ "$ROLLING" != 2 ] || echo "!! the rollback did not finish. Fix the cause and run it again: sudo bash $REPO/deploy/setup.sh --rollback" >&2
 }
 trap on_exit EXIT
 # done_pending: the policy is written; saved answers are no longer needed.
@@ -741,8 +764,14 @@ render_backup_units() {
 # Written by password-vault deploy/setup.sh — edit there, not here.
 [Unit]
 Description=password-vault nightly backup (SQLite online backup + blobs; age-encrypted copies)
-RequiresMountsFor=$ARRAY${SECOND_COPY_MOUNT:+ $SECOND_COPY_MOUNT}
+RequiresMountsFor=$ARRAY
+EOF
+  # Only wanted (systemd 256 and later; older ones ignore the line): the script checks this disk itself
+  # just before it copies to it, so a missing one never stops the backup.
+  [ -z "$SECOND_COPY_MOUNT" ] || echo "WantsMountsFor=$SECOND_COPY_MOUNT"
+  cat <<EOF
 After=$UNIT
+OnFailure=$BACKUP_NAME-failed.service
 
 [Service]
 Type=oneshot
@@ -750,6 +779,19 @@ ExecStart=$BACKUP_BIN
 Nice=10
 IOSchedulingClass=idle
 UMask=0077
+EOF
+}
+
+# The backup script sends its own alert; this covers a run that was killed or never started.
+render_backup_failed_unit() {
+  cat <<EOF
+# Written by password-vault deploy/setup.sh — edit there, not here.
+[Unit]
+Description=password-vault: alert about a failed backup that couldn't report itself
+
+[Service]
+Type=oneshot
+ExecStart=$BACKUP_BIN --failed
 EOF
 }
 
@@ -946,7 +988,7 @@ put() {
 }
 
 as_repo_user() { /usr/sbin/runuser -u "$(stat -c %U "$REPO")" -- "$@"; }
-in_group() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx "$2"; }
+in_group() { grep -qx "$2" < <(id -nG "$1" 2>/dev/null | tr ' ' '\n'); }
 ts_status() { tailscale status --json; }
 
 # The deploy helper from the deployed image (installed by image()). Never Python (D59).
@@ -1009,9 +1051,8 @@ print_rollback() {
   cat <<EOF
 
 Rollback
-  Older version:   sudo bash $REPO/deploy/setup.sh --image <previous sha>   (previous: $(cat "$STATE_DIR/previous-image" 2>/dev/null || echo none))
-                   if the newer version migrated the DB, the old one refuses to start ("too new"):
-                   restore the pre-upgrade snapshot: sudo bash $REPO/deploy/restore.sh <snapshot> --no-restore-pending
+  Older version:   sudo bash $REPO/deploy/setup.sh --rollback   (before the last upgrade: $(cat "$STATE_DIR/previous-image" 2>/dev/null || echo none))
+                   it also puts the data from before the upgrade back when the newer version changed the database
 EOF
   if [ "$POLICY_ACTIVE" = 1 ]; then
     echo "  Older policy:    restore a $POLICY_FILE.bak.* copy (and the profile's $(basename "$PROFILE").bak-* copy, then rebuild"
@@ -1021,14 +1062,14 @@ EOF
     cat <<EOF
   Remove entirely (data, config and backups stay):
     sudo systemctl disable --now $UNIT $WHOIS_UNIT $BACKUP_NAME.timer
-    sudo rm -f $UNIT_DIR/{$UNIT,$WHOIS_UNIT,$BACKUP_NAME.service,$BACKUP_NAME.timer} $TMPFILES $WHOIS_BIN $BACKUP_BIN
+    sudo rm -f $UNIT_DIR/{$UNIT,$WHOIS_UNIT,$BACKUP_NAME.service,$BACKUP_NAME-failed.service,$BACKUP_NAME.timer} $TMPFILES $WHOIS_BIN $BACKUP_BIN
     sudo systemctl daemon-reload
 EOF
   else
     cat <<EOF
   Remove entirely (data, config and backups stay):
     sudo systemctl disable --now $UNIT $BACKUP_NAME.timer
-    sudo rm -f $UNIT_DIR/{$UNIT,$WHOIS_UNIT,$BACKUP_NAME.service,$BACKUP_NAME.timer} $TMPFILES $WHOIS_BIN $BACKUP_BIN
+    sudo rm -f $UNIT_DIR/{$UNIT,$WHOIS_UNIT,$BACKUP_NAME.service,$BACKUP_NAME-failed.service,$BACKUP_NAME.timer} $TMPFILES $WHOIS_BIN $BACKUP_BIN
     sudo systemctl daemon-reload
 EOF
   fi
@@ -1085,6 +1126,7 @@ if [ "$MODE" = dry ]; then
   render_container_unit > "$OUT/$UNIT"
   render_server_toml > "$OUT/server.toml"
   render_backup_units > "$OUT/$BACKUP_NAME.service"
+  render_backup_failed_unit > "$OUT/$BACKUP_NAME-failed.service"
   render_backup_timer > "$OUT/$BACKUP_NAME.timer"
   render_healthcheck_block > "$OUT/healthcheck-block.sh"
   # The two host-file patches, on sample inputs (the real files are root-only or may differ).
@@ -1107,7 +1149,7 @@ if [ "$MODE" = dry ]; then
     echo "rendered into $OUT (client IPs: ${CLIENT_IPS:-none})"
   fi
   if command -v systemd-analyze >/dev/null; then
-    for u in "$WHOIS_UNIT" "$UNIT" "$BACKUP_NAME.service" "$BACKUP_NAME.timer"; do
+    for u in "$WHOIS_UNIT" "$UNIT" "$BACKUP_NAME.service" "$BACKUP_NAME-failed.service" "$BACKUP_NAME.timer"; do
       [ -f "$OUT/$u" ] || continue
       systemd-analyze verify "$OUT/$u" 2>&1 | grep -v -e 'not executable' -e 'Failed to prepare filename' -e '^$' | sed "s|^|  $u: |" || true
     done
@@ -1323,6 +1365,7 @@ config_rest() {
     echo "PVAULT_DATA_ROOT=$ARRAY"
     echo "PVAULT_REQUIRE_MOUNT=$REQUIRE_MOUNT"
     echo "PVAULT_SECOND_COPY_DIR=$SECOND_COPY_DIR"
+    echo "PVAULT_SECOND_COPY_MOUNT=$SECOND_COPY_MOUNT"
     echo "PVAULT_OFFBOX_GROUP=$OFFBOX_GROUP"
     echo "PVAULT_NOTIFY=$NOTIFY_CMD"
   } | put "$DEPLOY_ENV" 0644 root:root || true
@@ -1366,10 +1409,39 @@ data_dir() {
   echo "  OK pvault:pvault 0700"
 }
 
-image() {
-  say "image"
+# The image the server's unit starts (empty: not installed).
+installed_image() { grep -m 1 -oE "$IMG:[0-9a-f]{40}" "$UNIT_DIR/$UNIT" 2>/dev/null | head -n 1 || true; }
+
+# What the installed version runs with, kept for --rollback before this run replaces it: an older
+# server refuses a server.toml with keys it doesn't know. The backup script and pvault-admin are not in
+# the list: they work with an older database (they made its pre-upgrade backup).
+VERSION_FILES=("$UNIT_DIR/$UNIT" "$UNIT_DIR/$WHOIS_UNIT" "$WHOIS_BIN" "$TMPFILES" "$CONF")
+keep_previous() {
+  local cur f new=$STATE_DIR/previous-files.new
+  cur=$(installed_image)
+  [ -n "$cur" ] || return 0
+  # Kept by a run that stopped half-way: that copy is the untouched one.
+  [ "$(cat "$new/image" 2>/dev/null)" != "$cur" ] || return 0
+  rm -rf "$new"
+  install -d -m 0700 "$STATE_DIR" "$new"
+  for f in "${VERSION_FILES[@]}"; do [ ! -f "$f" ] || cp -a "$f" "$new/"; done
+  echo "$cur" > "$new/image"
+}
+
+# Which commit to deploy; everything that can refuse it, before anything is changed.
+pick_commit() {
   SHA=$(as_repo_user git -C "$REPO" rev-parse --verify "$REV^{commit}") || die "no commit $REV in $REPO"
   IMAGE_REF=$IMG:$SHA
+  # Deploying the version from before the last upgrade as if it were a newer one would overwrite what
+  # is recorded about it, and it can't open a database the newer version changed.
+  if [ "$IMAGE_REF" = "$(cat "$STATE_DIR/previous-image" 2>/dev/null)" ] && [ "$IMAGE_REF" != "$(installed_image)" ] \
+     && [ -f "$DATA/pvault.db" ]; then
+    die "$SHA is the version from before the last upgrade. To go back to it: sudo bash $REPO/deploy/setup.sh --rollback"
+  fi
+}
+
+image() {
+  say "image"
   echo "  commit $SHA ($(as_repo_user git -C "$REPO" log -1 --format='%cd %s' --date=short "$SHA"))"
   if [ "$REV" = HEAD ] && [ -n "$(as_repo_user git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
     echo "  note: the working tree has uncommitted changes; the image and the scripts are taken from the commit only"
@@ -1408,11 +1480,37 @@ copy_out() {
   mv -f "$tmpbin" "$3"; echo "  installed $3"
 }
 
+# run_backup: a backup now; true if the data is safe (also when only a later copy failed: exit 3 and 4,
+# see backup.sh, which has said and reported why).
+run_backup() {
+  local rc=0
+  "$BACKUP_BIN" || rc=$?
+  case $rc in 0|3|4) return 0 ;; *) return 1 ;; esac
+}
+
 units() {
   say "units"
-  OLD_IMAGE=$(grep -oE "$IMG:[0-9a-f]{40}" "$UNIT_DIR/$UNIT" 2>/dev/null | head -n 1 || true)
-  local reload=0 whois_unit=0
+  OLD_IMAGE=$(installed_image)
+  local reload=0 whois_unit=0 upgrade=0
   CONTAINER_UNIT_CHANGED=0
+  put "$BACKUP_BIN" 0755 root:root < "$CTX/deploy/backup.sh" || true
+  # An image change on an existing DB is an upgrade: back up first (one-way migrations), while the units
+  # still name the old image. If the backup fails, the next run starts here again. What --rollback goes
+  # back to is written only after a good backup.
+  if [ -n "$OLD_IMAGE" ] && [ "$OLD_IMAGE" != "$IMAGE_REF" ] && [ -f "$DATA/pvault.db" ]; then
+    upgrade=1
+    local schema snap
+    schema=$(db_query schema-version)
+    echo "  upgrade $OLD_IMAGE -> $IMAGE_REF: pre-upgrade backup"
+    run_backup || die "pre-upgrade backup failed; not upgrading"
+    snap=$(find "$BACKUPS/snapshots" -mindepth 1 -maxdepth 1 -name 'pvault-*' | sort | tail -n 1)
+    echo "$OLD_IMAGE" > "$STATE_DIR/previous-image"
+    echo "$schema" > "$STATE_DIR/previous-schema"
+    echo "$snap" > "$STATE_DIR/pre-upgrade-snapshot"
+    rm -rf "$STATE_DIR/previous-files"
+    mv -T "$STATE_DIR/previous-files.new" "$STATE_DIR/previous-files"
+    echo "  pre-upgrade snapshot: $snap"
+  fi
   if [ "$GATE_MODE" = tailscale ]; then
     render_whois_unit | put "$UNIT_DIR/$WHOIS_UNIT" 0644 root:root && { reload=1; whois_unit=1; }
   elif [ -e "$UNIT_DIR/$WHOIS_UNIT" ]; then
@@ -1423,8 +1521,8 @@ units() {
   fi
   render_container_unit | put "$UNIT_DIR/$UNIT" 0644 root:root && { reload=1; CONTAINER_UNIT_CHANGED=1; }
   render_backup_units | put "$UNIT_DIR/$BACKUP_NAME.service" 0644 root:root && reload=1
+  render_backup_failed_unit | put "$UNIT_DIR/$BACKUP_NAME-failed.service" 0644 root:root && reload=1
   render_backup_timer | put "$UNIT_DIR/$BACKUP_NAME.timer" 0644 root:root && reload=1
-  put "$BACKUP_BIN" 0755 root:root < "$CTX/deploy/backup.sh" || true
   [ "$reload" = 1 ] && systemctl daemon-reload
   if [ "$GATE_MODE" = tailscale ]; then
     systemctl enable "$WHOIS_UNIT" "$UNIT" >/dev/null 2>&1
@@ -1445,20 +1543,7 @@ units() {
     systemctl is-active --quiet "$WHOIS_UNIT" || die "$WHOIS_UNIT failed: journalctl -u $WHOIS_UNIT -n 30"
   fi
 
-  # The server. An image change on an existing DB is an upgrade: back up first (one-way migrations).
-  local upgrade=0
-  if [ -n "$OLD_IMAGE" ] && [ "$OLD_IMAGE" != "$IMAGE_REF" ] && [ -f "$DATA/pvault.db" ]; then
-    upgrade=1
-    install -d -m 0700 "$STATE_DIR"
-    echo "$OLD_IMAGE" > "$STATE_DIR/previous-image"
-    db_query schema-version > "$STATE_DIR/previous-schema"
-    echo "  upgrade $OLD_IMAGE -> $IMAGE_REF: pre-upgrade backup"
-    local rc=0
-    "$BACKUP_BIN" || rc=$?
-    [ "$rc" = 0 ] || [ "$rc" = 3 ] || die "pre-upgrade backup failed (rc $rc); not upgrading"
-    find "$BACKUPS/snapshots" -mindepth 1 -maxdepth 1 -name 'pvault-*' | sort | tail -n 1 > "$STATE_DIR/pre-upgrade-snapshot"
-    echo "  pre-upgrade snapshot: $(cat "$STATE_DIR/pre-upgrade-snapshot")"
-  fi
+  # The server.
   if [ "$CONTAINER_UNIT_CHANGED" = 1 ] || [ "$CONF_CHANGED" = 1 ] || [ "$WHOIS_CHANGED" = 1 ] \
      || ! systemctl is-active --quiet "$UNIT"; then
     systemctl restart "$UNIT"; echo "  (re)started $UNIT"
@@ -1470,14 +1555,13 @@ units() {
       [ -z "$NOTIFY_CMD" ] || "$NOTIFY_CMD" "password-vault upgrade not ready" "$IMAGE_REF failed /readyz; previous $OLD_IMAGE" 1 || true
       cat >&2 <<EOF
 !! The new version is not ready. Logs: sudo journalctl -u $UNIT -n 50
-   Back to the previous image:  sudo bash $REPO/deploy/setup.sh --image ${OLD_IMAGE##*:}
-   If the DB was migrated (schema $(cat "$STATE_DIR/previous-schema") before, $(db_query schema-version) now), the old
-   image refuses it; restore the pre-upgrade snapshot first:
-     sudo bash $REPO/deploy/restore.sh $(cat "$STATE_DIR/pre-upgrade-snapshot") --no-restore-pending
+   Back to the version from before (and to the data from before, if the new one changed the database):
+     sudo bash $REPO/deploy/setup.sh --rollback
 EOF
     fi
     die "$UNIT is not ready: sudo journalctl -u $UNIT -n 50"
   fi
+  rm -rf "$STATE_DIR/previous-files.new"   # not an upgrade: nothing to go back to
   # Keep the running image and the one before it; drop older tags and the dangling build stages.
   local keep_prev ref
   keep_prev=$(cat "$STATE_DIR/previous-image" 2>/dev/null || true)
@@ -1515,10 +1599,9 @@ backups() {
   next=$(systemctl show -p NextElapseUSecRealtime --value "$BACKUP_NAME.timer")
   [ -n "$next" ] || die "$BACKUP_NAME.timer is enabled but not scheduled: systemctl list-timers $BACKUP_NAME.timer"
   echo "  OK timer scheduled, next run $next"
-  if ! find "$BACKUPS/snapshots" -maxdepth 2 -name backup.json 2>/dev/null | grep -q .; then
+  if [ -z "$(find "$BACKUPS/snapshots" -maxdepth 2 -name backup.json 2>/dev/null)" ]; then
     echo "  first backup now"
-    local rc=0; "$BACKUP_BIN" || rc=$?
-    [ "$rc" = 0 ] || [ "$rc" = 3 ] || die "first backup failed (rc $rc)"
+    run_backup || die "first backup failed"
   fi
   if [ ! -s "$RECIPIENTS" ]; then
     cat <<EOF
@@ -1528,6 +1611,30 @@ backups() {
        sudo tee $RECIPIENTS <<< 'age1…'    # one recipient per line
        sudo systemctl start $BACKUP_NAME.service
 EOF
+  fi
+}
+
+# The way a failed backup reaches the owner (D123): said when there is none; tried once when it is new.
+notify_check() {
+  if [ -z "$NOTIFY_CMD" ]; then
+    local then="the server has no Pushover credentials ($PUSHOVER_ENV_OWN) either, so nothing will tell you."
+    [ "$PUSHOVER" = 0 ] || then="you only hear about it from the server, 36 hours after the last good backup."
+    cat <<EOF
+
+!! No alert command is set, so a failed backup can't tell you: $then
+   Set PVAULT_NOTIFY in $HOST_ENV to a command that sends you a message (called as
+   <command> "<title>" "<message>" <priority>), then run this script again.
+EOF
+    return 0
+  fi
+  [ "$(cat "$STATE_DIR/notify-tested" 2>/dev/null)" != "$NOTIFY_CMD" ] || return 0
+  say "alert command"
+  if "$NOTIFY_CMD" "Password Vault: test message" "A failed backup will be reported like this." 0; then
+    install -d -m 0700 "$STATE_DIR"
+    echo "$NOTIFY_CMD" > "$STATE_DIR/notify-tested"
+    echo "  sent a test message with $NOTIFY_CMD: check that it arrived"
+  else
+    echo "  !! $NOTIFY_CMD (PVAULT_NOTIFY in $HOST_ENV) failed: a failed backup can't reach you. Fix it and run this script again."
   fi
 }
 
@@ -1584,7 +1691,7 @@ nginx_vhost() {
   command -v nginx >/dev/null || die "nginx not installed (PVAULT_PROXY=nginx in $HOST_ENV)"
   install -d -m 0755 "$(dirname "$NGINX_GATE_FILE")"
   render_nginx_body | put "$NGINX_GATE_FILE" 0644 root:root || echo "  gate already current"
-  if ! nginx -T 2>/dev/null | grep -qE "^[[:space:]]*include[[:space:]]+$NGINX_GATE_FILE;"; then
+  if ! grep -qE "^[[:space:]]*include[[:space:]]+$NGINX_GATE_FILE;" < <(nginx -T 2>/dev/null); then
     cat <<EOF
   !! no nginx server block includes $NGINX_GATE_FILE yet. Add one like this (TLS as for your other
      sites; docs/SELF-HOSTING.md, "Reverse proxy"), then sudo systemctl reload nginx:
@@ -1733,6 +1840,119 @@ verify() {
   return "$bad"
 }
 
+# --rollback: undo the last upgrade with what units() recorded about it. Reads those records and never
+# writes them, so it can be repeated after a failure and a finished one has nothing to go back to.
+rollback() {
+  say "rollback"
+  local prev cur snap="" list="" rc old_schema now_schema kept=$STATE_DIR/previous-files
+  prev=$(cat "$STATE_DIR/previous-image" 2>/dev/null || true)
+  cur=$(installed_image)
+  [ -n "$cur" ] || die "$UNIT_DIR/$UNIT is missing: password-vault is not installed here"
+  [[ $prev =~ ^$IMG:[0-9a-f]{40}$ ]] || die "no upgrade is recorded in $STATE_DIR: there is nothing to go back to"
+  old_schema=$(cat "$STATE_DIR/previous-schema")
+  if [ "$REQUIRE_MOUNT" = 1 ]; then mountpoint -q "$ARRAY" || die "data root not mounted at $ARRAY"; fi
+  now_schema=$(db_query schema-version) || now_schema=unreadable
+  if [ "$cur" = "$prev" ] && [ "$now_schema" = "$old_schema" ]; then
+    die "the server already has the version from before the last upgrade (${prev##*:}): there is nothing to go back to. If it isn't ready: sudo journalctl -u $UNIT -n 50"
+  fi
+  if [ -e "$STATE_DIR/previous-files.new" ] && [ "$cur" != "$prev" ]; then
+    die "the last run of this script stopped before it changed the version: the server still has ${cur##*:}. Run the script again until it finishes. If you do want to go back from ${cur##*:} to ${prev##*:}, first: sudo rm -r $STATE_DIR/previous-files.new"
+  fi
+  podman image exists "$prev" || die "the image $prev is not on this machine any more; nothing was changed"
+  if [ "$now_schema" != "$old_schema" ]; then
+    snap=$(cat "$STATE_DIR/pre-upgrade-snapshot" 2>/dev/null || true)
+    [ -n "$snap" ] && [ -f "$snap/pvault.db" ] && [ "$(admin backup info "$snap/backup.json" schema-version)" = "$old_schema" ] \
+      || die "the newer version changed the database, and the snapshot from before the upgrade (${snap:-not recorded}) is gone or doesn't fit ${prev##*:}; nothing was changed"
+  fi
+  # Held to the end, so no backup starts in between; restore.sh gets it as descriptor 9.
+  install -d -m 0700 -o root -g root "$(dirname "$LOCK")"
+  exec 9>"$LOCK"
+  flock -n 9 || die "a backup or restore is running ($LOCK); nothing was changed"
+  # What can fail is done before the server stops.
+  if [ -n "$snap" ]; then
+    local need free
+    need=$(du -sb "$snap" | cut -f1)
+    free=$(df --output=avail -B1 "$BACKUPS" | tail -n 1 | tr -d ' ')
+    [ "$free" -gt "$need" ] || die "not enough free space on $BACKUPS to put $snap back; nothing was changed"
+    ROLL_TMP=$(mktemp -d /var/tmp/pvault-rollback.XXXXXX)
+    chown pvault:pvault "$ROLL_TMP"
+    install -m 0600 -o pvault -g pvault "$snap/pvault.db" "$ROLL_TMP/before.db"
+  fi
+
+  # Once the old version is in place (an earlier try that stopped half way), it can't open the newer data.
+  local half=0
+  [ "$cur" != "$prev" ] || half=1
+  ROLLING=$((1 + half))
+  systemctl stop "$UNIT"
+  if [ -n "$snap" ]; then
+    # With the server stopped, so nothing is added after the check.
+    local args=("$snap") state="The server was started again as it was."
+    rc=0; list=$(as_pvault "$ADMIN_BIN" restore changes "$DATA/pvault.db" --since "$ROLL_TMP/before.db" 2>&1) || rc=$?
+    rm -rf "$ROLL_TMP"; ROLL_TMP=""
+    [ "$rc" = 0 ] || [ "$rc" = 4 ] || list="unknown: the check failed ($list)"
+    if [ "$rc" = 0 ]; then
+      echo "  nothing was changed since the upgrade: the data from before it can come back as it was"
+      args+=(--no-restore-pending)
+    elif [ "$DISCARD" = 0 ]; then
+      if [ "$half" = 1 ]; then
+        state="The server stays stopped: an earlier try already put the older version back, and it can't open the newer data."
+      else
+        systemctl start --no-block "$UNIT"
+      fi
+      ROLLING=0
+      cat >&2 <<EOF
+
+!! Not rolled back. The newer version changed the database, so going back also means going back to the data
+   from before the upgrade ($snap). These changes since then would be lost:
+$(printf '%s\n' "$list" | sed 's/^/     /')
+   $state To go back and lose them (your devices will then ask you to
+   confirm the restore):
+     sudo bash $REPO/deploy/setup.sh --rollback --discard-changes
+EOF
+      exit 1
+    fi
+  fi
+
+  ROLLING=2
+  if [ "$(cat "$kept/image" 2>/dev/null)" = "$prev" ]; then
+    local f
+    for f in "${VERSION_FILES[@]}"; do
+      [ -f "$kept/$(basename "$f")" ] || continue
+      cp -a "$kept/$(basename "$f")" "$f.new.$STAMP"
+      mv -f "$f.new.$STAMP" "$f"
+    done
+  else
+    # An upgrade made by an older setup.sh, which kept no files: only the image goes back.
+    sed -i "s|$cur|$prev|" "$UNIT_DIR/$UNIT"
+  fi
+  systemctl daemon-reload
+  if [ -f "$UNIT_DIR/$WHOIS_UNIT" ]; then
+    systemctl enable "$WHOIS_UNIT" >/dev/null 2>&1 || true
+    systemctl restart "$WHOIS_UNIT"
+  fi
+  if [ -n "$snap" ]; then
+    bash "$REPO/deploy/restore.sh" "${args[@]}"
+    ROLLING=0
+  else
+    systemctl start "$UNIT"
+    ROLLING=0
+    wait_ready || die "the server has the version ${prev##*:} again but is not ready: sudo journalctl -u $UNIT -n 50"
+  fi
+
+  say "rolled back"
+  echo "  version: ${prev##*:} (was ${cur##*:})"
+  if [ -z "$snap" ]; then
+    echo "  data:    not touched (both versions use the same database format)"
+  elif [ "$rc" = 0 ]; then
+    echo "  data:    as before the upgrade ($snap); nothing had changed since"
+  else
+    echo "  data:    as before the upgrade ($snap). Lost with --discard-changes:"
+    printf '%s\n' "$list" | sed 's/^/             /'
+  fi
+  echo "  $CONF is the one from before the upgrade too."
+  echo "  Running this script without --rollback upgrades again."
+}
+
 # ------------------------------------------------------------------------------------------------
 if [ "$MODE" = verify ]; then
   preconditions
@@ -1741,9 +1961,16 @@ if [ "$MODE" = verify ]; then
   exit "$rc"
 fi
 
+if [ "$MODE" = rollback ]; then
+  rollback
+  exit 0
+fi
+
 TOKEN_NEW=0
 preconditions
 users
+pick_commit
+keep_previous
 socket_dirs
 image
 config
@@ -1773,5 +2000,6 @@ It is never printed here, never logged, and excluded from the host archive (if c
 server forgets its hash and the next run of this script deletes the file.
 EOF
 fi
+notify_check
 print_rollback
 exit "$rc"

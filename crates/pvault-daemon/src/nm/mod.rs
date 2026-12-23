@@ -277,6 +277,8 @@ pub(crate) struct In {
     pub(crate) username: Option<String>,
     pub(crate) password: Option<Wiped>,
     pub(crate) title: Option<String>,
+    /// `find_for_save`: the browser can ask which login a password without a username is for.
+    pub(crate) candidates: bool,
     // Passkeys (the WASM passkey calls' parameters).
     pub(crate) options_json: Option<String>,
     pub(crate) ancestor_origins: Vec<String>,

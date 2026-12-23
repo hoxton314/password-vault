@@ -23,8 +23,9 @@ use crate::secret::SecretString;
 /// Refresh the token when it has less than this left (ms).
 const REFRESH_MARGIN_MS: i64 = 60_000;
 
-/// `GET /v1/meta` (api.md §7.3): versions, `signup_open`, `restore_pending`.
-pub(crate) async fn meta<T: Transport>(t: &T, cfg: &ClientConfig) -> Result<Meta> {
+/// `GET /v1/meta` (api.md §7.3): versions, `signup_open`, `restore_pending`. It needs no session, so
+/// a caller can ask over its own transport whether the server answers, without a [`Client`].
+pub async fn meta<T: Transport>(t: &T, cfg: &ClientConfig) -> Result<Meta> {
     send_json(t, cfg, Call::get("/v1/meta"), None, "meta").await
 }
 
@@ -283,6 +284,44 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// (the bundle's AD binds them). No `AuthKey`: operations that need it ask for the `MP`.
     /// A `401 mp_required` means a full `MP` login is due (`details.reason`).
     pub async fn quick_unlock(&mut self, kek: Kek, boot_marker: [u8; 16]) -> Result<()> {
+        let remembered = self
+            .device
+            .remembered()?
+            .ok_or(Error::MasterPasswordRequired)?;
+        self.session = Some(self.unlock_session(boot_marker).await?);
+        self.account = None;
+        self.drop_paste_state();
+        self.keys = Some(UnlockKeys {
+            kdf: remembered.params,
+            kek,
+            auth_key: None,
+        });
+        Ok(())
+    }
+
+    /// Signs an unlocked client in again after the server stopped knowing its session (`401
+    /// unauthenticated`: the answer to a token refresh got lost, or the server was restored): the
+    /// quick unlock's request ([`quick_unlock`](Self::quick_unlock)), the device signature and the
+    /// boot marker of the last `MP` login, nothing from the user. The opened vaults and the `KEK`
+    /// stay. The `AuthKey` goes: the new session is a quick unlock's, so what needs an `MP` session
+    /// asks for the master password. It is never an `MP` login with the `AuthKey` kept in RAM: that
+    /// would restart the "master password again after" clock (D22) with nobody typing it.
+    ///
+    /// The server's rules are the quick unlock's too: `401 mp_required` where it isn't allowed. On
+    /// any error the client is unchanged.
+    pub async fn sign_in_again(&mut self, boot_marker: [u8; 16]) -> Result<()> {
+        if self.keys.is_none() {
+            return Err(Error::Locked);
+        }
+        self.session = Some(self.unlock_session(boot_marker).await?);
+        if let Some(k) = &mut self.keys {
+            k.auth_key = None;
+        }
+        Ok(())
+    }
+
+    /// `POST /v1/auth/unlock` (api.md §4.6): a new session for this device's signature.
+    async fn unlock_session(&self, boot_marker: [u8; 16]) -> Result<SessionToken> {
         #[derive(Serialize)]
         struct B {
             account_id: AccountId,
@@ -294,10 +333,6 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             #[serde(with = "super::wire::b64_arr")]
             boot_marker: [u8; 16],
         }
-        let remembered = self
-            .device
-            .remembered()?
-            .ok_or(Error::MasterPasswordRequired)?;
         let ch = self.challenge("unlock").await?;
         let sig = sign_login(
             &self.signer,
@@ -322,15 +357,7 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
             "unlock",
         )
         .await?;
-        self.session = Some(session_from(r.session)?);
-        self.account = None;
-        self.drop_paste_state();
-        self.keys = Some(UnlockKeys {
-            kdf: remembered.params,
-            kek,
-            auth_key: None,
-        });
-        Ok(())
+        session_from(r.session)
     }
 
     /// Token refresh (api.md §4.8) with the `next_challenge`; falls back to a fresh `refresh`

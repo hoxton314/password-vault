@@ -170,3 +170,88 @@ async fn no_or_bad_credentials_keep_rows_queued() {
     push::send_pending(app.state.clone()).await;
     assert_eq!(row(&app, id), (None, 0, 0));
 }
+
+/// The overdue-backup check (D123): the messages it queued, oldest first.
+fn overdue_messages(app: &TestApp) -> Vec<(i64, String)> {
+    app.db(|c| {
+        let mut st = c.prepare(
+            "SELECT priority, message FROM push_outbox
+             WHERE title = 'Password Vault: backup overdue' ORDER BY id",
+        )?;
+        Ok(st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?)
+    })
+}
+
+#[tokio::test]
+async fn overdue_backup_alerts_once_a_day() {
+    use pvault_server::db::meta;
+    use pvault_server::routes::misc::backup::check;
+    const HOUR: i64 = 3_600_000;
+    let app = TestApp::new().await;
+    let t0 = app.now();
+    let at = |h: i64| app.db(move |c| check(c, t0 + h * HOUR));
+    // No account: nothing to lose, no alert however old the server is.
+    assert!(!at(1_000));
+    let (acct, _, _) = app.seed_account_with_device("owner");
+    let id = acct.account_id;
+    app.db(move |c| {
+        c.execute(
+            "UPDATE accounts SET created_at = ?1 WHERE account_id = ?2",
+            rusqlite::params![t0, &id.as_bytes()[..]],
+        )?;
+        Ok(())
+    });
+    // Never backed up: counted from the account.
+    assert!(!at(36));
+    assert!(at(37));
+    assert!(!at(38), "once a day");
+    assert!(!at(60));
+    assert!(at(61));
+    // A good backup ends it, until that one is too old as well.
+    app.db(move |c| meta::set_ms(c, meta::BACKUP_LAST_OK_MS, t0 + 62 * HOUR));
+    assert!(!at(98));
+    assert!(at(99));
+    let m = overdue_messages(&app);
+    assert_eq!(m.len(), 3);
+    assert_eq!(m[0].0, 1, "high priority");
+    assert!(
+        m[0].1.contains("No backup has been recorded yet."),
+        "{}",
+        m[0].1
+    );
+    let when = push::format_utc(t0 + 62 * HOUR);
+    assert!(
+        m[2].1.contains(&format!("Last good backup: {when}.")),
+        "{}",
+        m[2].1
+    );
+    // The clock went back: the time of the last alert is in the future, which mustn't silence it.
+    app.db(move |c| {
+        meta::set_ms(c, meta::BACKUP_LAST_OK_MS, t0)?;
+        meta::set_ms(c, meta::BACKUP_ALERTED_MS, t0 + 9_999 * HOUR)
+    });
+    assert!(at(100));
+}
+
+#[tokio::test]
+async fn overdue_backup_job_skips_its_first_run() {
+    use pvault_server::db::meta;
+    use pvault_server::routes::misc::backup;
+    let app = TestApp::new().await;
+    app.db(|c| meta::set_ms(c, meta::BACKUP_LAST_OK_MS, 1));
+    let job = backup::job();
+    (job.run)(app.state.clone()).await;
+    assert!(
+        overdue_messages(&app).is_empty(),
+        "the catch-up backup gets its chance first"
+    );
+    (job.run)(app.state.clone()).await;
+    assert_eq!(overdue_messages(&app).len(), 1);
+    assert!(
+        pvault_server::routes::misc::jobs()
+            .iter()
+            .any(|j| j.name == "backup-overdue")
+    );
+}

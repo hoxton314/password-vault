@@ -20,6 +20,8 @@ ws = ["transport", "dep:tokio-tungstenite", "dep:futures-sink", "dep:futures-cor
 dev-server = []
 # `clipboard`: wl-copy / wl-paste with the fingerprint-checked clear (CLI, picker, daemon).
 clipboard = ["dep:sha2"]
+# `ssh`: which keys the daemon's ssh-agent serves (the daemon and the desktop's note).
+ssh = ["dep:ssh-key"]
 # Raw CTAP2 to YubiKeys through libfido2 (client-platforms OPEN B-3). Needs the system libfido2
 # (libfido2-dev + libclang-dev to build, libfido2.so.1 at run time).
 ctap = ["dep:fido2-rs", "dep:ciborium", "dep:serde_json", "dep:sha2"]
@@ -28,6 +30,7 @@ ctap = ["dep:fido2-rs", "dep:ciborium", "dep:serde_json", "dep:sha2"]
 tpm = ["dep:tss-esapi", "dep:p256", "dep:sha2", "dep:x509-cert"]
 
 [dependencies]
+ssh-key = { workspace = true, optional = true }
 pvault-core.workspace = true
 zeroize.workspace = true
 thiserror.workspace = true

@@ -142,6 +142,9 @@ pub enum Alert {
     KeylessDowngrade,
     /// The Android attestation status list is over 7 days stale (weekly).
     AndroidStatusStale,
+    /// The last good backup is over 36 h old (high, at most daily; D123, `routes::misc::backup`). The
+    /// note names its time.
+    BackupOverdue,
 }
 
 impl Alert {
@@ -192,6 +195,7 @@ impl Alert {
         Self::ActionFlood,
         Self::KeylessDowngrade,
         Self::AndroidStatusStale,
+        Self::BackupOverdue,
     ];
 
     /// The event name used by `policy.alerts.events` (install-policy.md §3.8, option 28a).
@@ -242,6 +246,7 @@ impl Alert {
             Self::ActionFlood => "action_flood",
             Self::KeylessDowngrade => "keyless_downgrade",
             Self::AndroidStatusStale => "android_status_stale",
+            Self::BackupOverdue => "backup_overdue",
         }
     }
 
@@ -481,6 +486,11 @@ impl Alert {
                 "Password Vault: Android status list stale",
                 "Google's Android attestation status list hasn't been refreshed for 7 days.",
                 Normal,
+            ),
+            Self::BackupOverdue => (
+                "Password Vault: backup overdue",
+                "The vault's data hasn't been backed up for over 36 hours.",
+                High,
             ),
             Self::AuditChainBroken => (
                 "Password Vault: audit log altered",

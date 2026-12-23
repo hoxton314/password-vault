@@ -24,7 +24,7 @@ hmac.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
 chacha20poly1305.workspace = true
-pvault-native = { path = "../pvault-native", features = ["ipc", "transport", "clipboard", "ws"] }
+pvault-native = { path = "../pvault-native", features = ["ipc", "transport", "clipboard", "ws", "ssh"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util", "process"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -39,6 +39,7 @@ serde_json.workspace = true
 hex.workspace = true
 ssh-key.workspace = true
 signature.workspace = true
+rsa.workspace = true
 # D72 paste image previews (paste/preview.rs): decoded here, never in a UI process.
 png.workspace = true
 zune-jpeg.workspace = true

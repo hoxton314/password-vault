@@ -5,7 +5,7 @@
 //!   OpenSSH's `session-bind@openssh.com` and the `query` extension. Adding, removing and locking
 //!   keys are refused: keys come from the vault only.
 //! - Keys: Ed25519 and ECDSA (P-256/384/521), from the item's OpenSSH private key, decrypted with
-//!   the item's passphrase if the stored key has one. RSA is not served (see `keys::supported`).
+//!   the item's passphrase if the stored key has one. RSA signs with SHA-2 only (see `keys`).
 //! - Every signature needs an approval from the [`Approver`] (TM-R22, D46: a YubiKey touch; the
 //!   daemon's implementation owns that). A key whose policy is `per_session` ("once per unlock")
 //!   is approved once per unlock; its decrypted key is then kept until the vault locks. Every
@@ -52,13 +52,13 @@ use pvault_core::encoding::{ItemId, VaultId};
 use pvault_core::model::{ConfirmMode, SshKeyDetails, SshKeyOverview};
 use pvault_native::ipc::PromptKind;
 use pvault_native::paths::Paths;
-use ssh_key::{Algorithm, HashAlg, PrivateKey, PublicKey};
+use ssh_key::{HashAlg, PrivateKey, PublicKey};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::{Semaphore, watch};
 
 pub use binding::{BindError, BindMismatch, Binding, ConnBindings};
-pub use keys::KeyError;
+pub use keys::{KeyError, served};
 pub use peer::ClientInfo;
 
 use crate::listen::ListenError;
@@ -131,6 +131,11 @@ pub trait SshKeySource: Send + Sync + 'static {
     /// prompt window (D61), else nudges the owner (window + notification, rate-limited); nothing
     /// else may ask for a credential. Default: nothing.
     fn caller_waiting(&self, _client: &ClientInfo, _wants: &str) {}
+
+    /// D123: a signature for `client` was refused, or (`key`: its title) a key of the vault can't be
+    /// used; `why` is the reason in plain words. ssh itself only says that the agent failed, so the
+    /// daemon tells the owner. Default: nothing.
+    fn refused(&self, _client: &ClientInfo, _key: Option<&str>, _why: &'static str) {}
 }
 
 /// The owner's answer.
@@ -326,6 +331,8 @@ pub struct Connection {
     pub client: ClientInfo,
     /// Its `session-bind`s.
     pub binds: ConnBindings,
+    /// Why the last `session-bind` was refused, if it was.
+    bind_error: Option<BindError>,
 }
 
 impl Connection {
@@ -334,6 +341,7 @@ impl Connection {
         Self {
             client,
             binds: ConnBindings::default(),
+            bind_error: None,
         }
     }
 }
@@ -370,12 +378,42 @@ enum Refusal {
     Key(KeyError),
 }
 
+impl Refusal {
+    /// The reason in plain words, for the owner; `None` when it was the owner who said no.
+    /// `bind`: why the connection's `session-bind` was refused, if it was.
+    fn text(&self, bind: Option<BindError>) -> Option<&'static str> {
+        Some(match self {
+            Self::Denied => return None,
+            Self::Locked => "the vault stayed locked",
+            Self::LockedMeanwhile => "the vault was locked meanwhile",
+            Self::NoKey => "the vault doesn't offer this key",
+            Self::Forwarded => {
+                "this key isn't allowed on a forwarded connection; the key's page can allow it"
+            }
+            Self::Binding(BindMismatch::Unbound) => match bind {
+                Some(BindError::HostKey) => {
+                    "the server identifies itself with a kind of key that can't be checked here"
+                }
+                Some(BindError::Signature) => "the server couldn't prove who it is",
+                _ => "the program didn't say which server it signs in to",
+            },
+            Self::Binding(_) => "the request isn't for the server ssh is connected to",
+            Self::Unrecognised => "the program asked to sign something that isn't an ssh sign-in",
+            Self::ApprovalTimeout => "nobody approved it in time",
+            Self::Source(_) => "the key couldn't be read from the vault",
+            Self::Key(e) => e.text(),
+        })
+    }
+}
+
 /// The agent: policy, approvals and the per-unlock cache.
 pub struct Agent<S: SshKeySource, A: Approver> {
     source: S,
     approver: A,
     config: AgentConfig,
     cache: Mutex<Cache>,
+    /// Keys the owner was told of that can't be used (once each while the daemon runs).
+    unusable_said: Mutex<HashSet<SshKeyId>>,
 }
 
 struct Found {
@@ -392,6 +430,7 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
             approver,
             config,
             cache: Mutex::new(Cache::default()),
+            unusable_said: Mutex::default(),
         })
     }
 
@@ -471,24 +510,33 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
         };
         match req {
             AgentRequest::RequestIdentities => self.identities(&conn.client).await,
-            AgentRequest::Sign { key_blob, data, .. } => {
-                match self.sign(conn, key_blob, data).await {
-                    Ok(sig) => messages::sign_response(&sig),
-                    Err(r) => {
-                        tracing::info!(reason = %r, "ssh-agent: signature refused");
-                        messages::status(num::FAILURE)
+            AgentRequest::Sign {
+                key_blob,
+                data,
+                flags,
+            } => match self.sign(conn, key_blob, data, flags).await {
+                Ok(sig) => messages::sign_response(&sig),
+                Err(r) => {
+                    tracing::info!(reason = %r, "ssh-agent: signature refused");
+                    if let Some(why) = r.text(conn.bind_error) {
+                        self.source.refused(&conn.client, None, why);
                     }
+                    messages::status(num::FAILURE)
                 }
-            }
+            },
             AgentRequest::SessionBind {
                 host_key,
                 session_id,
                 signature,
                 forwarding,
             } => match conn.binds.bind(host_key, session_id, signature, forwarding) {
-                Ok(()) => messages::status(num::SUCCESS),
+                Ok(()) => {
+                    conn.bind_error = None;
+                    messages::status(num::SUCCESS)
+                }
                 Err(e) => {
                     tracing::info!(error = %e, "ssh-agent: session-bind refused");
+                    conn.bind_error = Some(e);
                     messages::status(num::EXTENSION_FAILURE)
                 }
             },
@@ -501,16 +549,25 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
     }
 
     /// Exposed, served keys with their blobs.
-    async fn served_keys(&self) -> Result<Vec<Found>, SourceError> {
+    async fn served_keys(&self, client: &ClientInfo) -> Result<Vec<Found>, SourceError> {
         let list = self.source.list_keys().await?;
-        Ok(list
-            .into_iter()
-            .filter(|k| k.overview.agent.expose)
-            .filter_map(|info| {
-                let (public, blob) = keys::public_blob(&info.overview.public_key)?;
-                keys::supported(&public.algorithm()).then_some(Found { info, public, blob })
-            })
-            .collect())
+        let mut out = Vec::new();
+        for info in list.into_iter().filter(|k| k.overview.agent.expose) {
+            match keys::usable(&info.overview.public_key) {
+                Ok((public, blob)) => out.push(Found { info, public, blob }),
+                Err(e) => self.unusable(client, &info, e),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Says once that a key which is meant for ssh can't be used.
+    fn unusable(&self, client: &ClientInfo, info: &SshKeyInfo, e: KeyError) {
+        let mut said = self.unusable_said.lock().unwrap_or_else(|p| p.into_inner());
+        if said.insert(info.id) {
+            tracing::info!(error = %e, "ssh-agent: a key of the vault is not served");
+            self.source.refused(client, Some(&info.name), e.text());
+        }
     }
 
     async fn identities(&self, client: &ClientInfo) -> Vec<u8> {
@@ -521,7 +578,7 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
         {
             return messages::identities_answer(std::iter::empty());
         }
-        match self.served_keys().await {
+        match self.served_keys(client).await {
             Ok(found) => {
                 let comments: Vec<String> = found
                     .iter()
@@ -554,9 +611,8 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
         data: &[u8],
         forwarded: bool,
     ) -> Result<Purpose, Refusal> {
-        let alg = found.public.algorithm();
         let classified = messages::classify(data, &found.blob, |name| {
-            Algorithm::new(name).is_ok_and(|a| a == alg)
+            keys::fits(found.public.key_data(), name)
         });
         match classified {
             SignedData::Userauth {
@@ -616,18 +672,21 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
         conn: &Connection,
         key_blob: &[u8],
         data: &[u8],
+        flags: u32,
     ) -> Result<Vec<u8>, Refusal> {
         let epoch = self
             .wait_unlocked(&conn.client, "to sign with an ssh key")
             .await
             .ok_or(Refusal::Locked)?;
         let found = self
-            .served_keys()
+            .served_keys(&conn.client)
             .await
             .map_err(Refusal::Source)?
             .into_iter()
             .find(|f| f.blob == key_blob)
             .ok_or(Refusal::NoKey)?;
+        // Before the owner is asked: a SHA-1 signature is never made.
+        keys::rsa_hash(found.public.key_data(), flags).map_err(Refusal::Key)?;
         let policy = &found.info.overview.agent;
         let forwarded = conn.binds.is_forwarded();
         if forwarded && !policy.allow_forwarded {
@@ -672,7 +731,7 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
         let (sig, key) = match cached {
             Some(key) => {
                 let k = key.clone();
-                let sig = tokio::task::spawn_blocking(move || keys::sign(&k, &data))
+                let sig = tokio::task::spawn_blocking(move || keys::sign(&k, &data, flags))
                     .await
                     .map_err(|_| Refusal::Key(KeyError::Sign))?
                     .map_err(Refusal::Key)?;
@@ -688,7 +747,7 @@ impl<S: SshKeySource, A: Approver> Agent<S, A> {
                 tokio::task::spawn_blocking(move || {
                     let key = keys::load(&details, &blob)?;
                     drop(details);
-                    let sig = keys::sign(&key, &data)?;
+                    let sig = keys::sign(&key, &data, flags)?;
                     // Each-use keys are dropped (zeroized) here, right after the one signature.
                     Ok::<_, KeyError>((sig, once.then(|| Arc::new(key))))
                 })

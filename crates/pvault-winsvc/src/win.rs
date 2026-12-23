@@ -483,14 +483,7 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
 
     // Background sync while unlocked (keeps the 5-minute token fresh, api.md §4.8).
     let d = daemon.clone();
-    tokio::spawn(async move {
-        let mut t = tokio::time::interval(BACKGROUND_SYNC);
-        t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            t.tick().await;
-            d.sync_now().await;
-        }
-    });
+    tokio::spawn(async move { d.sync_loop(BACKGROUND_SYNC).await });
 
     // Idle / MP-age timers.
     let d = daemon.clone();

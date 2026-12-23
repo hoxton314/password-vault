@@ -296,7 +296,7 @@ pub fn banners<'a>(
     }
     if v.keys_unconfirmed {
         let title = match v.keys_to_confirm {
-            0 => "Update your signed key list.".to_owned(),
+            0 => "Update the list of your security keys.".to_owned(),
             1 => "1 security key still needs confirming on this device (one touch).".to_owned(),
             n => {
                 format!("{n} security keys still need confirming on this device (one touch each).")

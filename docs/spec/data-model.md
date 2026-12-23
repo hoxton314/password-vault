@@ -433,8 +433,8 @@ is not part of the vault-health password reports.
 |---|---|---|
 | `favourite` | `bool` | Sort/filter only. |
 | `sensitive` (D24) | `bool` | A **UI policy enforced by the core and the daemon, not a separate key** (D36): the core returns `details` only with a fresh re-auth proof (crypto §10, TM-R37) and zeroizes them after use. Copy, reveal, fill and export all count as use. The overview is not gated. |
-| `archived_at` | `ms` | Hidden from the main list; **never offered for autofill or passkeys**; excluded from health counts (rotation-agent §3.1 `account_closed`, §3.2). Search finds it with a filter. Reversible. |
-| `trashed_at` | `ms` | In trash: hidden, never filled, excluded from health. Restore = remove the key. **Purge**: when `now > trashed_at + trash_retention_days`, any unlocked client of the vault deletes the item in a normal commit (api.md §5). The server cannot purge (it can't read the flag); a vault no client opens is never purged. Trashing an item does not delete its attachments; purging does. |
+| `archived_at` | `ms` | Hidden from the main list; **never offered for autofill or passkeys**; excluded from health counts (rotation-agent §3.1 `account_closed`, §3.2). Search finds it with a filter. Reversible ("Unarchive", D123), except for a closed account: that one comes back only by a re-flag (rotation-agent §2.3). |
+| `trashed_at` | `ms` | In trash: hidden, never filled, excluded from health. Restore = remove the key. **Purge**: when `now > trashed_at + trash_retention_days`, any unlocked client of the vault deletes the item in a normal commit (api.md §5). The daemon does it (D123): after a background sync, at most once an hour, at most 100 items per vault in one commit, only in vaults it may write. If the vault moved meanwhile it looks again, so an item restored on another device stays. Nothing is deleted while a restore from a backup waits for the owner, or when the computer's clock and the server's are more than 1 hour apart. The server cannot purge (it can't read the flag); a vault no client opens is never purged. Trashing an item does not delete its attachments; purging does. |
 | `needs_rotation` | `rotation.needs_rotation` | Queue membership (rotation-agent §2.1). |
 
 `archived_at` and `trashed_at` may both be set; trash wins for display.
@@ -578,7 +578,7 @@ nothing. A later switch to full folding (e.g. the `caseless` crate) only merges 
 
 | Column | Type | Class | Notes |
 |---|---|---|---|
-| `key` | TEXT PK | P | `schema_version`, `decoy_secret` (32 B, HMAC key for pre-login decoys under tag `pvault/v1/prelogin-decoy`, crypto §1.2, §2.4), `setup_token_hash` (SHA-256 of the one-time sign-up token, D41; the token itself is only in the root-only file `/etc/password-vault/setup-token`; the hash is deleted at sign-up), `signup_closed` (`1` after the first account, D41; never reset by the API), `restore_pending` (`{restored_at, backup_ts}`, set only by the deploy restore script, cleared by the kind 0x02 `account/commit`, api.md §5.2a, DC-26), `restore_handled` (the `restore_pending` value whose server-side effects already ran: sessions ended, quick unlock off, open recovery superseded, alert; deleted with it), `audit_chain_alerted` (id of the broken audit row already alerted on) |
+| `key` | TEXT PK | P | `schema_version`, `decoy_secret` (32 B, HMAC key for pre-login decoys under tag `pvault/v1/prelogin-decoy`, crypto §1.2, §2.4), `setup_token_hash` (SHA-256 of the one-time sign-up token, D41; the token itself is only in the root-only file `/etc/password-vault/setup-token`; the hash is deleted at sign-up), `signup_closed` (`1` after the first account, D41; never reset by the API), `restore_pending` (`{restored_at, backup_ts}`, set only by the deploy restore script, cleared by the kind 0x02 `account/commit`, api.md §5.2a, DC-26), `restore_handled` (the `restore_pending` value whose server-side effects already ran: sessions ended, quick unlock off, open recovery superseded, alert; deleted with it), `audit_chain_alerted` (id of the broken audit row already alerted on), `backup_last_ok_ms` and `backup_last_encrypted_ms` (when `backup.sh` last made a snapshot that passed its checks, and one that also got its encrypted copy: decimal ms, written by `pvault-admin backup record`, D123), `backup_alerted_ms` (when the server last alerted about an overdue backup) |
 | `value` | BLOB | P/H | |
 
 **`accounts`**
@@ -1109,7 +1109,7 @@ extension `storage.session` = token only. No `SYNC:` notes remain.
 | § | Change | Code (`crates/pvault-core/`) |
 |---|---|---|
 | §2.1, §2.10 | New item type `keyring_secret` = `0x0006` for the Secret Service (D8): attributes in the overview, secret + content type in the details, limits 64 attributes / 256-char names / 1024-char values / 256-char content type. Golden payloads `keyring_secret_*` and `neg_keyring_*` from `gen_golden.py` | `src/model/kinds.rs` (`KeyringSecretOverview`, `KeyringSecretDetails`), `src/model/mod.rs` (`ItemType::KeyringSecret`, `MAX_KEYRING_*`), `tests/data/model/` |
-| §2.8 `ssh_key` | SPEC-DEVIATION: the ssh-agent serves only Ed25519 and ECDSA (P-256/384/521) items. `ssh-rsa` items stay valid data but are not listed or signed: the only `rsa` the workspace can resolve is 0.10.0-rc.19 (webauthn-rs → crypto-glue needs the rc's `sha2` feature, so 0.10.0 can't sit next to it), which carries RUSTSEC-2023-0071, ignored only for public-key verification (D57). Revisit when crypto-glue moves to `rsa` 0.10.0. `sk-*` keys are not served either (they need the token) | `crates/pvault-daemon/src/ssh_agent/keys.rs` |
+| §2.8 `ssh_key` | The ssh-agent serves Ed25519, ECDSA (P-256/384/521) and RSA of at least 2048 bits (`rsa-sha2-256` / `rsa-sha2-512`, blinded; never SHA-1). `sk-*` keys stay valid data but are not served (they need the token), nor are shorter RSA keys | `crates/pvault-daemon/src/ssh_agent/keys.rs` |
 | §2.8 `AgentPolicy.confirm` | `per_session` is implemented as "once per unlock" (owner, 2026-11-15): one approval per key per unlock; the decrypted key is kept until the next lock, then wiped | `crates/pvault-daemon/src/ssh_agent/mod.rs` |
 
 ## 15. Phase 4 implementation feedback (2026-11-17)
@@ -1224,7 +1224,8 @@ freed pages.
 Pastes are durable data once "never expire" and pins exist (D72 P8), so the paste columns, the `pastes`
 table and `paste-blobs/` are **in** the nightly backup and its `age`-encrypted off-box copies, like the
 rest of `pvault.db` and `blobs/`. Consequence, accepted: a deleted, expired or taken paste can survive
-in backups for the backup retention (7 nightly snapshots) and, after a restore, a taken one-time paste
+in backups for the backup retention (7 nightly snapshots, and the one from before the last upgrade, which
+`setup.sh --rollback` needs, until the next upgrade) and, after a restore, a taken one-time paste
 reappears. The server deletes every paste whose `expires_at` has passed (rows and blobs) in its
 start-up step, before it accepts a request, on every start, so a restored database never serves an
 expired paste (choice of phase 1b, orchestrator to confirm: `restore.sh` may only use `pvault-admin`).

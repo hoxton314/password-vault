@@ -487,7 +487,7 @@ function commonContainer(inputs: readonly Control[]): Element | null {
   return c ? (parentAcross(c) ?? c) : null;
 }
 
-// The same controls save-capture.ts listens to for clicks.
+// The same controls capture.ts listens to for clicks.
 const BUTTON_SELECTOR = 'button,input[type="submit"],input[type="button"],input[type="image"],[role="button"],a';
 const FRAME_BUTTON_SELECTOR = 'button,input[type="submit"],input[type="button"],input[type="image"],[role="button"]';
 

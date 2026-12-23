@@ -35,6 +35,8 @@ struct SourceState {
     private_reads: AtomicUsize,
     /// Short names of clients that started waiting for the unlock (the daemon's nudge).
     waiting: Mutex<Vec<String>>,
+    /// What the owner was told: the key's title, if one is named, and why.
+    refused: Mutex<Vec<(Option<String>, &'static str)>>,
 }
 
 #[derive(Clone)]
@@ -65,6 +67,15 @@ impl SshKeySource for FakeSource {
             .lock()
             .unwrap()
             .push(pvault_daemon::nudge::ssh_app(client));
+    }
+
+    fn refused(
+        &self,
+        _client: &pvault_daemon::ssh_agent::ClientInfo,
+        key: Option<&str>,
+        why: &'static str,
+    ) {
+        (self.0.refused.lock().unwrap()).push((key.map(str::to_owned), why));
     }
 
     async fn private_key(&self, id: &SshKeyId) -> Result<SshKeyDetails, SourceError> {
@@ -279,6 +290,7 @@ async fn harness(config: impl FnOnce(&mut AgentConfig), locked: bool) -> Harness
         keys: Mutex::new(Vec::new()),
         private_reads: AtomicUsize::new(0),
         waiting: Mutex::new(Vec::new()),
+        refused: Mutex::new(Vec::new()),
     });
     let approver = Arc::new(ApproverState {
         mode: Mutex::new(Mode::Approve),
@@ -395,10 +407,14 @@ fn userauth(sid: &[u8], user: &str, key_blob: &[u8], alg: &str) -> Vec<u8> {
 }
 
 fn sign_req(key_blob: &[u8], data: &[u8]) -> Vec<u8> {
+    sign_req_flags(key_blob, data, 0)
+}
+
+fn sign_req_flags(key_blob: &[u8], data: &[u8], flags: u32) -> Vec<u8> {
     let mut m = vec![13];
     m.extend(s(key_blob));
     m.extend(s(data));
-    m.extend(0u32.to_be_bytes());
+    m.extend(flags.to_be_bytes());
     m
 }
 
@@ -437,7 +453,8 @@ async fn lists_and_signs_with_real_openssh() {
         Some("synthetic-test-passphrase"),
         each.clone(),
     );
-    let (rsa, _) = h.add_key(4, "rsa", &["-t", "rsa", "-b", "2048"], None, each.clone());
+    let (rsa, rsa_pub) = h.add_key(4, "rsa", &["-t", "rsa", "-b", "2048"], None, each.clone());
+    let (short, _) = h.add_key(6, "short", &["-t", "rsa", "-b", "1024"], None, each.clone());
     let mut hidden_p = each.clone();
     hidden_p.expose = false;
     let (hidden, _) = h.add_key(5, "hidden", &["-t", "ed25519"], None, hidden_p);
@@ -449,20 +466,26 @@ async fn lists_and_signs_with_real_openssh() {
         (&ed, true),
         (&ec, true),
         (&enc, true),
-        (&rsa, false),
+        (&rsa, true),
+        (&short, false),
         (&hidden, false),
     ] {
         let b64 = k.split_whitespace().nth(1).unwrap();
         assert_eq!(listed.contains(b64), want, "listing of {k}");
     }
 
-    for (public, pubp) in [(&ed, &ed_pub), (&ec, &ec_pub), (&enc, &enc_pub)] {
+    for (public, pubp) in [
+        (&ed, &ed_pub),
+        (&ec, &ec_pub),
+        (&enc, &enc_pub),
+        (&rsa, &rsa_pub),
+    ] {
         let (ok, file) = h.sshsig(pubp, "git").await;
         assert!(ok, "ssh-keygen -Y sign");
         assert!(verify_sshsig(&h, public, &file, "git"));
     }
     let seen = h.seen();
-    assert_eq!(seen.len(), 3, "one approval per signature");
+    assert_eq!(seen.len(), 4, "one approval per signature");
     for r in &seen {
         assert_eq!(
             r.purpose,
@@ -484,7 +507,98 @@ async fn lists_and_signs_with_real_openssh() {
         assert!(pk.contains("namespace \\\"git\\\""), "{pk}");
     }
     assert_eq!(h.agent.cached_keys(), 0, "each-use keys are not kept");
-    assert_eq!(h.source.private_reads.load(Ordering::SeqCst), 3);
+    assert_eq!(h.source.private_reads.load(Ordering::SeqCst), 4);
+    // The key that can't be used is named once, however often the keys are listed.
+    assert_eq!(
+        *h.source.refused.lock().unwrap(),
+        [(
+            Some("Key short".to_owned()),
+            "this kind of key isn't supported"
+        )]
+    );
+}
+
+#[test]
+fn which_keys_are_served() {
+    use pvault_daemon::ssh_agent::served;
+    if !have_openssh() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (name, args, want) in [
+        ("ed", &["-t", "ed25519"][..], true),
+        ("ec", &["-t", "ecdsa", "-b", "384"], true),
+        ("rsa", &["-t", "rsa", "-b", "2048"], true),
+        ("short", &["-t", "rsa", "-b", "1024"], false),
+    ] {
+        let (_, line, _) = keygen(dir.path(), name, args, "");
+        assert_eq!(served(&line), want, "{name}");
+    }
+    assert!(!served("ssh-rsa not-a-key"));
+}
+
+/// RSA signs with the SHA-2 hash the client asked for, and never with SHA-1.
+#[tokio::test(flavor = "multi_thread")]
+async fn rsa_signs_with_sha2_only() {
+    if !have_openssh() {
+        return;
+    }
+    let h = harness(|_| {}, false).await;
+    let (public, _) = h.add_key(
+        1,
+        "rsa",
+        &["-t", "rsa", "-b", "2048"],
+        None,
+        policy(ConfirmMode::EachUse, false),
+    );
+    let (host_priv, _, _) = keygen(&h.dir, "hostkey", &["-t", "ed25519"], "");
+    let host = PrivateKey::from_openssh(&host_priv).unwrap();
+    let mut c = UnixStream::connect(&h.sock).await.unwrap();
+    assert_eq!(call(&mut c, &session_bind(&host, b"sid", false)).await, [6]);
+    for (flags, name) in [(2, "rsa-sha2-256"), (4, "rsa-sha2-512")] {
+        let data = userauth(b"sid", "alice", &blob(&public), name);
+        let resp = call(&mut c, &sign_req_flags(&blob(&public), &data, flags)).await;
+        assert_eq!(resp[0], 14, "{name}");
+        let inner = &resp[5..];
+        let n = u32::from_be_bytes(inner[..4].try_into().unwrap()) as usize;
+        assert_eq!(&inner[4..4 + n], name.as_bytes());
+        verify_response(&resp, &public, &data);
+    }
+    let asked = h.seen().len();
+    let data = userauth(b"sid", "alice", &blob(&public), "ssh-rsa");
+    let resp = call(&mut c, &sign_req_flags(&blob(&public), &data, 0)).await;
+    assert_eq!(resp, [5], "no SHA-1");
+    assert_eq!(h.seen().len(), asked, "refused before the owner is asked");
+    let said = h.source.refused.lock().unwrap().clone();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].1.contains("SHA-1"), "{said:?}");
+}
+
+/// D123: a refused login says why; the owner's own "no" doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_login_says_why() {
+    if !have_openssh() {
+        return;
+    }
+    let h = harness(|_| {}, false).await;
+    let (public, _) = h.add_key(
+        1,
+        "ed",
+        &["-t", "ed25519"],
+        None,
+        policy(ConfirmMode::EachUse, false),
+    );
+    let data = userauth(b"sid", "alice", &blob(&public), "ssh-ed25519");
+    let mut c = UnixStream::connect(&h.sock).await.unwrap();
+    assert_eq!(call(&mut c, &sign_req(&blob(&public), &data)).await, [5]);
+    let said = h.source.refused.lock().unwrap().clone();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!said[0].1.is_empty());
+
+    h.set_mode(Mode::Deny);
+    let sig = sshsig_data("git");
+    assert_eq!(call(&mut c, &sign_req(&blob(&public), &sig)).await, [5]);
+    assert_eq!(h.source.refused.lock().unwrap().len(), 1, "the owner knows");
 }
 
 #[tokio::test(flavor = "multi_thread")]

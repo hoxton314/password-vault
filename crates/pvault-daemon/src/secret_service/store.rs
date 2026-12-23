@@ -189,6 +189,15 @@ pub enum StoreError {
     Unclaimed,
 }
 
+/// A write that failed ([`KeyringStore::write_failed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailedWrite {
+    /// A new secret, or a change of one.
+    Save,
+    /// A delete.
+    Delete,
+}
+
 /// What an approval is for. A yes covers exactly this kind of access to exactly the items shown
 /// (P3B-5): reading doesn't allow changing, and creating an item allows changing only that item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,6 +398,11 @@ pub trait KeyringStore: Send + Sync + 'static {
     /// credential (TM-R21). Default: nothing.
     fn caller_waiting(&self, _caller: &CallerInfo, _wants: &str) {}
 
+    /// D123: `caller`'s write of the item labelled `label` failed, and it wasn't the caller's fault.
+    /// A prompt can't tell the app why, and most apps don't tell their user, so the store tells the
+    /// owner. Default: nothing.
+    fn write_failed(&self, _caller: &CallerInfo, _write: FailedWrite, _label: &str) {}
+
     /// D63: whether `caller`'s app is remembered for `access` to `id` (a store id): it then gets it
     /// with no touch. `access` is never [`Access::Create`]. Default: nothing is remembered.
     fn remembered(&self, _caller: &CallerInfo, _access: Access, _id: &ItemId) -> bool {
@@ -428,6 +442,7 @@ pub(crate) trait DynStore: Send + Sync + 'static {
     fn approve(&self, request: ApprovalRequest) -> BoxFuture<'_, Approval>;
     fn approval_wait_limit(&self) -> Duration;
     fn caller_waiting(&self, caller: &CallerInfo, wants: &str);
+    fn write_failed(&self, caller: &CallerInfo, write: FailedWrite, label: &str);
     fn remembered(&self, caller: &CallerInfo, access: Access, id: &ItemId) -> bool;
     fn remember(&self, caller: &CallerInfo, access: Access, ids: &[ItemId]);
     fn prompt_label(&self, id: &ItemId, label: &str) -> String;
@@ -470,6 +485,9 @@ impl<S: KeyringStore> DynStore for S {
     }
     fn caller_waiting(&self, caller: &CallerInfo, wants: &str) {
         KeyringStore::caller_waiting(self, caller, wants);
+    }
+    fn write_failed(&self, caller: &CallerInfo, write: FailedWrite, label: &str) {
+        KeyringStore::write_failed(self, caller, write, label);
     }
     fn remembered(&self, caller: &CallerInfo, access: Access, id: &ItemId) -> bool {
         KeyringStore::remembered(self, caller, access, id)

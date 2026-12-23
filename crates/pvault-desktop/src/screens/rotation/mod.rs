@@ -4,7 +4,7 @@
 //! The screen asks the daemon for the queue (`RotationQueue`, again on `RotationChanged`) and
 //! drives one card at a time: open the change page in the paired extension, generate (or type)
 //! the candidate, and record the outcome. **It never triggers a fill and never sees a password**:
-//! step 3 is a status line (the extension's "Fill and submit"), and no reply here carries one.
+//! step 3 is a status line (the browser's job), and no reply here carries one.
 //! The only secret is a password the owner types by hand ("Type a password instead"), kept in a
 //! [`SecretInput`] (wiped on drop) tied to the item the form was opened for, and sent with
 //! `RotationSaveTypedCandidate` for that item only. It is kept after a Network, Note or Cancelled
@@ -156,8 +156,14 @@ pub struct State {
     pub waiting_open: bool,
     /// The Needs you section is open.
     pub needs_open: bool,
-    /// The Triage section is open.
+    /// The "Never ask again" section is open.
+    pub never_open: bool,
+    /// The "Change several at once" section is open.
     pub triage_open: bool,
+    /// The item another screen asked to be opened at, until the queue is loaded.
+    pub goto: Option<String>,
+    /// Where that item is, when it isn't on the card.
+    pub note: Option<String>,
     /// Triage selection.
     pub selected: BTreeSet<String>,
     /// `(item, text)` while editing a learned change URL.
@@ -179,6 +185,12 @@ pub enum Msg {
     Reload,
     /// Put this ready entry on the card.
     Pick(String),
+    /// Open the queue at this item, wherever it is in it.
+    GoTo(String),
+    /// Show the item itself.
+    OpenItem(String),
+    /// Close the note about the asked-for item.
+    DismissNote,
     /// Step 1: Open (the card item it was drawn for).
     Open(String),
     /// Copy the change page's URL (no extension connected).
@@ -219,6 +231,10 @@ pub enum Msg {
     ToggleWaiting,
     /// Open / close Needs you.
     ToggleNeeds,
+    /// Open / close "Never ask again".
+    ToggleNever,
+    /// A "Never ask again" item: ask again from tomorrow.
+    AskAgain(String),
     /// Open / close Triage.
     ToggleTriage,
     /// Needs you: try again (`Start`).
@@ -266,6 +282,59 @@ pub fn enter(ctx: &Ctx<'_>) -> (State, Effect<Msg>) {
     };
     let e = load(&mut s);
     (s, e)
+}
+
+/// The queue request, for the app's sidebar count while this screen is closed.
+pub fn queue_call<M: Send + 'static>(
+    now_ms: i64,
+    done: impl FnOnce(Outcome) -> M + Send + 'static,
+) -> Effect<M> {
+    Effect::call(
+        Request::RotationQueue {
+            vault_id: None,
+            day_start_ms: localday::local_day(now_ms).0,
+        },
+        done,
+    )
+}
+
+pub use model::queue_count;
+
+/// Shows the asked-for item: on the card if it is ready, else its section opens and a note says
+/// where it is.
+fn go_to_asked(s: &mut State) {
+    let Some(q) = &s.queue else {
+        return;
+    };
+    let Some(id) = s.goto.take() else {
+        return;
+    };
+    s.note = None;
+    if q.ready.iter().any(|e| e.item_id == id) {
+        s.picked = Some(id);
+        // The day's goal would hide the card.
+        s.keep_going = true;
+        return;
+    }
+    s.note = Some(match model::entry(q, &id) {
+        Some(e) if model::never(e) => {
+            s.never_open = true;
+            format!("{} is set to never ask again. See the list below.", e.title)
+        }
+        Some(e) if q.needs_you.iter().any(|n| n.item_id == id) => {
+            s.needs_open = true;
+            format!("{} needs you. See the list below.", e.title)
+        }
+        Some(e) => {
+            s.waiting_open = true;
+            format!(
+                "{} is waiting. {}.",
+                e.title,
+                model::waiting_note(e, s.offset_ms)
+            )
+        }
+        None => "That item isn't in the queue any more.".into(),
+    });
 }
 
 /// The sidebar's count, once the queue is loaded.
@@ -385,7 +454,7 @@ fn generate(s: &mut State, id: String, base_revision: u64) -> Effect<Msg> {
 /// The page's sentence for a refused action.
 fn err_text(e: &UiError) -> String {
     match e.code {
-        Some(ErrorCode::Rotation) => format!("Not possible now: {}.", e.message.replace('_', " ")),
+        Some(ErrorCode::Rotation) => format!("Not possible now: {}.", model::refusal(&e.message)),
         Some(ErrorCode::Conflict) => {
             "The item changed in the meantime. The queue was refreshed; try again.".into()
         }
@@ -441,7 +510,9 @@ fn on_loaded(s: &mut State, q: RotationQueueView, now_ms: i64) {
     s.group_sizes = all()
         .map(|e| (e.item_id.clone(), e.reuse_group_size))
         .collect();
-    s.selected.retain(|id| all().any(|e| e.item_id == *id));
+    // Only what the list shows (not what is set to "Never ask again").
+    s.selected
+        .retain(|id| model::active(&q).any(|e| e.item_id == *id));
     s.partners.retain(|id| all().any(|e| e.item_id == *id));
     if s.goal_text.is_empty() {
         s.goal_text = q.progress.daily_goal.to_string();
@@ -467,6 +538,7 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 Ok(r) => {
                     if let Reply::RotationQueue(q) = &*r {
                         on_loaded(s, q.clone(), ctx.now_ms);
+                        go_to_asked(s);
                     }
                 }
                 Err(e) => s.error = Some(e.text()),
@@ -503,6 +575,20 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             s.typing = None;
             return plan_if_needed(s);
         }
+        Msg::GoTo(id) => {
+            s.goto = Some(id);
+            s.menu = None;
+            s.url_edit = None;
+            s.typing = None;
+            go_to_asked(s);
+            return if s.queue.is_some() {
+                plan_if_needed(s)
+            } else {
+                Effect::None
+            };
+        }
+        Msg::OpenItem(id) => return Effect::OpenItem(id),
+        Msg::DismissNote => s.note = None,
         Msg::Open(id) => {
             if s.busy.is_some() || !card_is(s, &id) {
                 return Effect::None;
@@ -644,6 +730,17 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         }
         Msg::ToggleWaiting => s.waiting_open = !s.waiting_open,
         Msg::ToggleNeeds => s.needs_open = !s.needs_open,
+        Msg::ToggleNever => s.never_open = !s.never_open,
+        // Core has no "ask again now" for a skipped item; a day is its shortest wait.
+        Msg::AskAgain(id) => {
+            return act(
+                s,
+                &id,
+                RotationAction::Skip {
+                    snooze: "day".into(),
+                },
+            );
+        }
         Msg::ToggleTriage => s.triage_open = !s.triage_open,
         Msg::TryAgain(id) => return act(s, &id, RotationAction::Start),
         Msg::Select(id, on) => {
@@ -657,11 +754,7 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         }
         Msg::SelectAll => {
             if let Some(q) = &s.queue {
-                s.selected = q
-                    .ready
-                    .iter()
-                    .chain(&q.waiting)
-                    .chain(&q.needs_you)
+                s.selected = model::active(q)
                     .take(MAX_BULK)
                     .map(|e| e.item_id.clone())
                     .collect();

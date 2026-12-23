@@ -66,8 +66,8 @@ pub fn enabled(var: Option<&str>) -> bool {
 // --- app names --------------------------------------------------------------------------------
 
 /// `s` cleaned for a notification body: control/bidi/format characters replaced
-/// ([`clean`]), markup characters dropped (servers may parse the body as markup), shortened.
-fn plain(s: &str) -> String {
+/// (`clean`), markup characters dropped (servers may parse the body as markup), shortened.
+pub fn plain(s: &str) -> String {
     let s: String = s
         .chars()
         .filter(|c| !matches!(c, '<' | '>' | '&'))

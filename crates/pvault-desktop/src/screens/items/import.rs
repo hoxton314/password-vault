@@ -19,6 +19,7 @@ use pvault_ui::text;
 
 use super::{PATH_INPUT, expand_path};
 use crate::ipc::{Effect, Outcome};
+use crate::portal::{self, Chosen};
 use crate::widgets::Toast;
 use pvault_ui::ButtonKind as UiKind;
 use pvault_ui::blocks::{icon_tile, pane_header, section};
@@ -51,8 +52,8 @@ const FORMATS: [FormatChoice; 7] = [
 fn how_to_export(f: ImportFormat) -> &'static str {
     match f {
         ImportFormat::AppleCsv => {
-            "In Apple Passwords: File → Export Passwords. Copy the file to this machine over the \
-             tailnet (scp) or a USB stick, never through a synced folder, chat or a NAS share."
+            "In Apple Passwords: File → Export Passwords. Bring the file to this computer on a USB \
+             stick or over your own private network, never through a synced folder or a chat."
         }
         ImportFormat::BitwardenCsv => {
             "In Bitwarden: export the vault with the file format .csv (not the .json ones). Only \
@@ -163,6 +164,8 @@ pub struct State {
     pub choices: BTreeMap<u32, Choice>,
     /// Waiting for the daemon.
     pub busy: bool,
+    /// The system's file dialog is open.
+    pub choosing: bool,
     /// Last error.
     pub error: Option<String>,
     /// The CSV was deleted (or why not).
@@ -176,6 +179,10 @@ pub enum Msg {
     Format(FormatChoice),
     /// Path text.
     Path(String),
+    /// "Choose file…": the system's file dialog.
+    ChooseFile,
+    /// The dialog's answer.
+    FileChosen(Result<Chosen, String>),
     /// Vault.
     Vault(VaultChoice),
     /// Make the plan.
@@ -223,6 +230,7 @@ impl State {
             skip: BTreeSet::new(),
             choices: BTreeMap::new(),
             busy: false,
+            choosing: false,
             error: None,
             file_deleted: None,
         }
@@ -282,6 +290,29 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
     match msg {
         Msg::Format(f) => s.format = f.0,
         Msg::Path(p) => s.path = p,
+        Msg::ChooseFile if !s.busy && !s.choosing => {
+            s.choosing = true;
+            return Effect::Task(Task::perform(
+                portal::open_file("Choose the CSV file".into()),
+                Msg::FileChosen,
+            ));
+        }
+        Msg::ChooseFile => {}
+        Msg::FileChosen(r) => {
+            s.choosing = false;
+            match r {
+                Ok(Chosen::Path(p)) => {
+                    s.path = p;
+                    s.error = None;
+                }
+                Ok(Chosen::Cancelled) => {}
+                // No file dialog on this desktop: the path field is right there.
+                Err(_) => {
+                    s.error = Some("Type the full path: this desktop has no file dialog.".into());
+                    return Effect::Focus(PATH_INPUT);
+                }
+            }
+        }
         Msg::Vault(v) => s.vault = Some(v.id),
         Msg::Plan if !s.busy => {
             let Some(path) = expand_path(&s.path) else {
@@ -795,6 +826,13 @@ pub fn view<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
                             .on_submit(Msg::Plan),
                             field_err,
                         ),
+                        ui::button(
+                            "Choose file…",
+                            UiKind::Secondary,
+                            ButtonSize::Compact,
+                            None,
+                            (!s.busy && !s.choosing).then_some(Msg::ChooseFile),
+                        ),
                         ui::hint(
                             "Start with / or ~/. Reading it uploads nothing: you see the plan \
                              first."
@@ -1228,6 +1266,28 @@ mod tests {
         let mut s = State::new(Some("v".into()));
         update(&mut s, Msg::Path("x.csv".into()));
         assert!(update(&mut s, Msg::Plan).requests().is_empty());
+    }
+
+    #[test]
+    fn the_file_dialog_fills_the_path() {
+        let mut s = State::new(Some("v1".into()));
+        update(&mut s, Msg::Next);
+        assert!(matches!(update(&mut s, Msg::ChooseFile), Effect::Task(_)));
+        assert!(matches!(update(&mut s, Msg::ChooseFile), Effect::None));
+        update(&mut s, Msg::FileChosen(Ok(Chosen::Cancelled)));
+        assert!(s.path.is_empty() && s.error.is_none() && !s.choosing);
+        update(
+            &mut s,
+            Msg::FileChosen(Ok(Chosen::Path("/tmp/export.csv".into()))),
+        );
+        assert_eq!(s.path, "/tmp/export.csv");
+        assert_eq!(update(&mut s, Msg::Plan).requests(), ["import_plan"]);
+        // No dialog on this desktop: said at the path field, which gets the focus.
+        let mut s = State::new(Some("v1".into()));
+        update(&mut s, Msg::Next);
+        let e = update(&mut s, Msg::FileChosen(Err("no portal".into())));
+        assert!(matches!(e, Effect::Focus(PATH_INPUT)));
+        assert!(field_error(s.error.as_deref().unwrap()));
     }
 
     #[test]

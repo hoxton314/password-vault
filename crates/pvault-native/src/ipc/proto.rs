@@ -12,6 +12,7 @@ use super::keyless::{
 };
 pub use super::paste::*;
 pub use super::rotation::*;
+pub use super::sync_status::{SyncProblem, SyncStatus, backup_overdue};
 use crate::config::LockPolicy;
 
 // --- envelope -----------------------------------------------------------------------------------
@@ -345,6 +346,12 @@ pub struct SessionStatus {
     /// software device key they point to `pvault device upgrade-key` (D74).
     #[serde(default)]
     pub quick_unlock_unsupported: Option<QuickUnlockUnsupported>,
+    // Added for D123 (additive, 2026-12-23).
+    /// How the vault's sync is doing ([`SyncStatus`]); every change comes as an
+    /// [`Event::StateChanged`]. [`SyncStatus::problem_line`] is the line to show. `None` while
+    /// locked and from older daemons.
+    #[serde(default)]
+    pub sync: Option<SyncStatus>,
 }
 
 /// Why quick unlock isn't available on this device ([`SessionStatus::quick_unlock_unsupported`]).
@@ -975,6 +982,14 @@ pub enum Request {
     },
     /// → [`Reply::Ok`].
     RestoreItem {
+        /// Item id.
+        item: String,
+    },
+    /// Takes an item out of the archive (e.g. one an import archived). Nothing to do is fine too.
+    /// → [`Reply::Ok`], then [`Event::ItemsChanged`]. An item archived because its account was
+    /// closed is refused with [`ErrorCode::Rotation`] (`wrong_rotation_state`): it comes back with
+    /// [`RotationAction::Flag`], which also puts it in the rotation queue (rotation-agent §2.3).
+    UnarchiveItem {
         /// Item id.
         item: String,
     },
@@ -2330,6 +2345,7 @@ impl Request {
             Self::UpdateItem { .. } => "update_item",
             Self::TrashItem { .. } => "trash_item",
             Self::RestoreItem { .. } => "restore_item",
+            Self::UnarchiveItem { .. } => "unarchive_item",
             Self::Sync => "sync",
             Self::Generate { .. } => "generate",
             Self::ImportPlan { .. } => "import_plan",
@@ -2477,6 +2493,7 @@ impl Request {
                 | Self::UpdateItem { .. }
                 | Self::TrashItem { .. }
                 | Self::RestoreItem { .. }
+                | Self::UnarchiveItem { .. }
                 | Self::Sync
                 | Self::ImportPlan { .. }
                 | Self::ImportApply { .. }
@@ -3235,6 +3252,10 @@ pub struct VaultSummary {
     /// yet), `"device:<id hex>"` (another device's), `"other"`; `None` for an ordinary vault.
     #[serde(default)]
     pub keyring_role: Option<String>,
+    /// Days after which an item in this vault's trash is deleted for good; `None` when this device
+    /// deletes nothing there (a vault it may only read).
+    #[serde(default)]
+    pub trash_retention_days: Option<u32>,
 }
 
 /// An item in a list (no secrets).

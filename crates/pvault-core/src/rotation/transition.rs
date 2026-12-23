@@ -259,6 +259,26 @@ fn open_attempt(det: &mut LoginDetails) -> Option<&mut Attempt> {
         .filter(|a| a.ended_at.is_none())
 }
 
+/// Opens an attempt (`via: manual`), newest first.
+fn log_attempt(det: &mut LoginDetails, attempt_id: AttemptId, now: Ms) {
+    let secret = det.rotation_secret.get_or_insert_with(Default::default);
+    secret.attempts.insert(
+        0,
+        Attempt {
+            attempt_id,
+            started_at: now,
+            ended_at: None,
+            outcome: outcome::IN_PROGRESS.to_owned(),
+            via: AttemptVia::Manual,
+            found_by: None,
+            locating_ms: None,
+            note: None,
+            extra: Extra::default(),
+        },
+    );
+    secret.attempts.truncate(MAX_ATTEMPTS);
+}
+
 fn end_attempt(det: &mut LoginDetails, outcome: &str, now: Ms) {
     if let Some(a) = open_attempt(det) {
         a.ended_at = Some(now.max(a.started_at));
@@ -306,22 +326,7 @@ pub fn start(ov: &mut Overview, det: &mut Details, attempt_id: AttemptId, now: M
             return Err(InvariantError::CandidateExists.into());
         }
         end_attempt(p.det, outcome::ABANDONED, now);
-        let secret = p.det.rotation_secret.get_or_insert_with(Default::default);
-        secret.attempts.insert(
-            0,
-            Attempt {
-                attempt_id,
-                started_at: now,
-                ended_at: None,
-                outcome: outcome::IN_PROGRESS.to_owned(),
-                via: AttemptVia::Manual,
-                found_by: None,
-                locating_ms: None,
-                note: None,
-                extra: Extra::default(),
-            },
-        );
-        secret.attempts.truncate(MAX_ATTEMPTS);
+        log_attempt(p.det, attempt_id, now);
         let r = rot_mut(p.ov);
         r.state = RotationState::InProgress;
         r.sub_step = Some(SubStep::Locating);
@@ -444,14 +449,19 @@ fn promote(p: &mut Parts<'_>, now: Ms) -> Result<()> {
     p.det
         .promote_candidate(p.ov, now, Some(HistoryVia::Manual))?;
     end_attempt(p.det, outcome::ROTATED, now);
-    let r = rot_mut(p.ov);
+    set_rotated(p.ov, now);
+    Ok(())
+}
+
+fn set_rotated(ov: &mut LoginOverview, now: Ms) {
+    let r = rot_mut(ov);
     r.state = RotationState::Rotated;
     r.needs_rotation = false;
     r.reasons.clear();
+    r.last_rotated_at = Some(now);
     r.sub_step = None;
     r.snooze_until = None;
     r.retry_after = None;
-    Ok(())
 }
 
 /// §2.6 step 7: the site rejected the candidate. It goes to history as `rejected_candidate`; the
@@ -651,6 +661,86 @@ pub fn flag(ov: &mut Overview, det: &mut Details, reason: RotationReason, _now: 
         }
         Ok(())
     })
+}
+
+/// Takes the item out of the archive (`archived_at`, data-model §3.1; D123). Returns whether
+/// anything changed. An item archived because its account was closed is refused
+/// ([`TransitionError::WrongState`]): `account_closed` is terminal, only a re-flag ([`flag`]) leaves
+/// it, and that un-archives too (§2.3).
+pub fn unarchive(ov: &mut Overview) -> Result<bool> {
+    if ov.common.archived_at.is_none() {
+        return Ok(false);
+    }
+    if let OverviewBody::Login(l) = &ov.body
+        && (l.rotation.as_ref()).is_some_and(|r| r.state == RotationState::AccountClosed)
+    {
+        return Err(TransitionError::WrongState);
+    }
+    ov.common.archived_at = None;
+    Ok(true)
+}
+
+/// The owner changed the login's password by hand (D123, §2.3): call it once the new password is in
+/// place and the old one is in the history (a normal edit, "update password" in the browser; never
+/// an import or a merge). Returns whether the entry changed.
+///
+/// - `pending`, `skipped`, `site_broken`, and `in_progress` with no candidate that may be live →
+///   `rotated`, as [`confirm_rotated`]; an unused candidate goes to history (`unused_candidate`).
+/// - The new password **is** the candidate → that change is confirmed, at any sub-step.
+/// - Another password at `submitted` / `verifying` → nothing: the candidate still has to be resolved.
+/// - Not in the queue, `rotated`, `account_closed`, or the password was only removed → nothing.
+///
+/// An entry that breaks the data-model §3.2 rules is left as it is: the edit itself still counts.
+/// `attempt_id` is for the logged attempt when none is open.
+pub fn password_changed(
+    ov: &mut Overview,
+    det: &mut Details,
+    attempt_id: AttemptId,
+    now: Ms,
+) -> bool {
+    if let OverviewBody::Login(l) = &ov.body
+        && !l.rotation.as_ref().is_some_and(|r| {
+            matches!(
+                r.state,
+                RotationState::Pending
+                    | RotationState::InProgress
+                    | RotationState::Skipped
+                    | RotationState::SiteBroken
+            )
+        })
+    {
+        return false;
+    }
+    run_retiring_stray(ov, det, |p| {
+        let Some(new) = &p.det.password else {
+            return Ok(false);
+        };
+        let candidate = (p.det.rotation_secret.as_ref()).and_then(|r| r.candidate.as_ref());
+        if candidate.is_some_and(|c| c.password == *new) {
+            // The candidate is the password already: nothing more to keep of it.
+            p.det
+                .promote_candidate(p.ov, now, Some(HistoryVia::Manual))?;
+        } else {
+            if check_leave(p).is_err() {
+                return Ok(false);
+            }
+            if has_candidate(p.det) {
+                p.det.retire_candidate(
+                    p.ov,
+                    CandidateFate::Unused,
+                    now,
+                    Some(HistoryVia::Manual),
+                )?;
+            }
+        }
+        if open_attempt(p.det).is_none() {
+            log_attempt(p.det, attempt_id, now);
+        }
+        end_attempt(p.det, outcome::ROTATED, now);
+        set_rotated(p.ov, now);
+        Ok(true)
+    })
+    .unwrap_or(false)
 }
 
 fn edit_block(

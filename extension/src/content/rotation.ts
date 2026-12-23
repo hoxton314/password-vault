@@ -19,7 +19,7 @@ import { parseReply } from "../shared/messages.js";
 import { type RotationFillResult, parseRotationContentMessage } from "../shared/rotation-types.js";
 import { detectFields, isShown, isUsable } from "./detect.js";
 import { checkAll, setInputValue, writeAll } from "./fill-apply.js";
-import { type ChangeForm, findChangeForm, hintsOf, isSecretTarget, observePage, requestSubmit, sameOrigin, submitsInPlace, submitTarget, submitterFor, urlOnOrigin, validates } from "./rotation-form.js";
+import { type ChangeForm, type PageHints, findChangeForm, hintsOf, isSecretTarget, observePage, requestSubmit, sameOrigin, submitsInPlace, submitTarget, submitterFor, urlOnOrigin, validates } from "./rotation-form.js";
 
 /** The surroundings of the last submitted change form, for `rotation.observe`. */
 let lastScope: Element | null = null;
@@ -168,12 +168,25 @@ export function fillLogin(origin: string, username: string | null, password: str
   return "filled";
 }
 
-async function report(): Promise<void> {
+/** What this frame has for a rotation: the change form's hints and field count, a login form; null for neither. */
+export function rotationForms(): { hints: PageHints; fields: number; login: boolean } | null {
   const cf = currentChangeForm();
   const login = detectFields(document).logins.some((l) => l.kind === "current" && isUsable(l.password));
-  if (!cf && !login) return;
+  if (!cf && !login) return null;
   const n = cf ? cf.fields[cf.roles.indexOf("new")]! : null;
-  const h = n ? hintsOf(n.getAttribute("passwordrules"), n.minLength, n.maxLength) : { passwordrules: null, minLength: null, maxLength: null };
+  const hints = n ? hintsOf(n.getAttribute("passwordrules"), n.minLength, n.maxLength) : { passwordrules: null, minLength: null, maxLength: null };
+  return { hints, fields: cf ? cf.fields.length : 0, login };
+}
+
+/** What the page says after the submit: a suggestion, never a decision. */
+export function observeRotation(): ReturnType<typeof observePage> {
+  return observePage(document, lastScope ?? document, (e) => !(e instanceof HTMLElement) || isShown(e));
+}
+
+async function report(): Promise<void> {
+  const f = rotationForms();
+  if (!f) return;
+  const h = f.hints;
   try {
     parseReply(
       await platform.sendMessage({
@@ -181,8 +194,8 @@ async function report(): Promise<void> {
         passwordrules: h.passwordrules,
         minLength: h.minLength,
         maxLength: h.maxLength,
-        fields: cf ? cf.fields.length : 0,
-        login,
+        fields: f.fields,
+        login: f.login,
       }),
     );
   } catch {
@@ -206,6 +219,6 @@ export function onRotationMessage(message: unknown): Promise<unknown> | undefine
     case "rotation.fillLogin":
       return Promise.resolve({ ok: true, result: fillLogin(m.origin, m.username, m.password) });
     case "rotation.observe":
-      return Promise.resolve({ ok: true, result: observePage(document, lastScope ?? document, (e) => !(e instanceof HTMLElement) || isShown(e)) });
+      return Promise.resolve({ ok: true, result: observeRotation() });
   }
 }
