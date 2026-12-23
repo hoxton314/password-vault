@@ -31,9 +31,9 @@
 # The review list (`pvault-admin restore review`, also saved next to the backups): the restored
 # database has forgotten every revocation, security-key removal, master-password change and kit
 # regeneration made after the backup. With the replaced data dir it names them; repeat each one.
-# --no-restore-pending skips the flag and the review, and is ONLY for undoing a failed upgrade from the
-# snapshot that setup.sh took seconds before it, when no client has written since. If in doubt, leave
-# it set.
+# --no-restore-pending skips the flag and the review, and is ONLY for undoing an upgrade from the
+# snapshot that setup.sh took seconds before it, when no client has written since. `setup.sh --rollback`
+# does that, after checking that nothing was written; by hand, if in doubt, leave the flag set.
 set -euo pipefail
 
 # Paths from /etc/password-vault/deploy.env (written by deploy/setup.sh; read, never sourced).
@@ -161,6 +161,13 @@ else
   install -d -m 0700 -o pvault -g pvault "$DATA/paste-blobs"
 fi
 chown -h pvault:pvault "$DATA"
+
+# The restored database only knows the backups before this one; without the time of the later ones the
+# server would soon call the backup overdue (D123). Not worth stopping a restore for.
+record_args=(--ok-ms "$backup_ts")
+[ -z "$replaced" ] || [ ! -f "$replaced/pvault.db" ] || record_args+=(--replaced "$replaced/pvault.db")
+as_pvault "$ADMIN" backup record "$DATA/pvault.db" "${record_args[@]}" >/dev/null \
+  || echo "note: the time of the last backup could not be recorded; the server may report it as overdue until the next one"
 
 now_ms=$(date +%s%3N)
 if [ "$PENDING" = 1 ]; then

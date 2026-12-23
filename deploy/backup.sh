@@ -34,20 +34,31 @@
 #      leaves the data root:
 #        <data root>/password-vault-backups/age/pvault-<stamp>.tar.zst.age   keep 7   (pull these off the box)
 #        <data root>/password-vault-backups/age/latest.tar.zst.age            hard link (for a host archive)
-#        <second copy dir>/pvault-<stamp>.tar.zst.age                         newest 3 (optional)
+#        <second copy dir>/pvault-<stamp>.tar.zst.age                         newest 3 (optional; a
+#                                                       second disk that is missing or full stops only this copy)
 #      Mode 0640 root:<offbox group>, so a pull as a user in that group can fetch them. Each archive's
 #      SHA-256 is appended to SHA256SUMS next to it (and copied to the second disk): age has no sender
 #      authentication, so restore.sh only takes an archive this box made unless told otherwise.
 #
+#   3. The time of the snapshot and of the encrypted copy goes into the server's own database
+#      (`pvault-admin backup record`): the server alerts when the last good backup is over 36 h old,
+#      and the clients can show it (D123).
+#
+# Every run that doesn't end with exit 0 sends one alert through PVAULT_NOTIFY. What this script can't
+# report itself (killed, or never started because the data root isn't mounted) is reported by
+# password-vault-backup-failed.service, the backup unit's OnFailure=, which runs it with --failed.
+#
 # Paths come from /etc/password-vault/deploy.env (written by deploy/setup.sh from deploy/host.env):
 # PVAULT_DATA_ROOT, PVAULT_REQUIRE_MOUNT, PVAULT_SECOND_COPY_DIR (empty = no second copy),
-# PVAULT_OFFBOX_GROUP, PVAULT_NOTIFY (a command `<cmd> "<title>" "<message>" <priority>`, optional).
+# PVAULT_SECOND_COPY_MOUNT, PVAULT_OFFBOX_GROUP, PVAULT_NOTIFY (a command
+# `<cmd> "<title>" "<message>" <priority>`, optional).
 #
 # Lock: /run/password-vault-deploy/lock, in a root-only directory (a lock file in the world-writable
 # /run/lock could be pre-created by any user to block backups and upgrades, review finding 7).
-# Exit: 0 all done; 3 snapshot done but encrypted copies refused (no recipients); 1 failure.
+# Exit: 0 all done; 3 snapshot done but encrypted copies refused (no recipients); 4 the backup is good
+# but a step after it failed (the copy on the second disk, or recording the time); 1 failure.
 # Overrides (for tests only): PVAULT_ARRAY, PVAULT_DATA, PVAULT_BACKUP_DEST, PVAULT_NVME_DEST,
-# PVAULT_AGE_RECIPIENTS, PVAULT_RUN_AS, PVAULT_AGE, PVAULT_LOCK, PVAULT_OFFBOX_GROUP, PVAULT_ADMIN,
+# PVAULT_SECOND_COPY_MOUNT, PVAULT_AGE_RECIPIENTS, PVAULT_RUN_AS, PVAULT_AGE, PVAULT_LOCK, PVAULT_OFFBOX_GROUP, PVAULT_ADMIN,
 # PVAULT_NOTIFY, PVAULT_DEPLOY_ENV.
 set -euo pipefail
 
@@ -63,6 +74,7 @@ REQUIRE_MOUNT=$(kv PVAULT_REQUIRE_MOUNT)
 DATA=${PVAULT_DATA:-$ARRAY/password-vault}
 DEST=${PVAULT_BACKUP_DEST:-$ARRAY/password-vault-backups}
 NVME=${PVAULT_NVME_DEST:-$(kv PVAULT_SECOND_COPY_DIR)}
+NVME_MOUNT=${PVAULT_SECOND_COPY_MOUNT:-$(kv PVAULT_SECOND_COPY_MOUNT)}
 RECIPIENTS=${PVAULT_AGE_RECIPIENTS:-/etc/password-vault/backup-age-recipients}
 RUN_AS=${PVAULT_RUN_AS:-pvault}
 AGE=${PVAULT_AGE:-age}
@@ -78,24 +90,67 @@ ENC=$DEST/age
 STAMP=$(date +%Y%m%d-%H%M%S)
 ROOT=0; [ "$(id -u)" -eq 0 ] && ROOT=1
 
-fail() { echo "password-vault-backup: FAILED: $*" >&2; exit 1; }
+# stop RC REASON: ends the run; on_exit sends REASON as the one alert.
+REASON=""
+stop() { REASON=$2; echo "password-vault-backup: FAILED: $2" >&2; exit "$1"; }
+fail() { stop 1 "$*"; }
 as_user() {
   if [ "$ROOT" = 1 ]; then (cd / && /usr/sbin/runuser -u "$RUN_AS" -- "$@"); else "$@"; fi
 }
 alert() {
   echo "password-vault-backup: ALERT: $2" >&2
-  if [ -n "$NOTIFY" ] && [ -x "$NOTIFY" ]; then "$NOTIFY" "$1" "$2" 1 || true; fi
+  if [ -z "$NOTIFY" ]; then return 0; fi
+  # Without the lock's descriptor: a notifier that stays in the background must not hold it.
+  "$NOTIFY" "$1" "$2" 1 9>&- || echo "password-vault-backup: the alert command $NOTIFY failed" >&2
 }
 
-umask 077
 lock_dir=$(dirname "$LOCK")
+MARK=$lock_dir/backup-alerted
+
+# --failed (password-vault-backup-failed.service): the backup unit failed. The script leaves its
+# systemd invocation id in $MARK when it has sent the alert itself; otherwise it had no chance to.
+if [ "${1:-}" = --failed ]; then
+  id=${MONITOR_INVOCATION_ID:-$(systemctl show -p InvocationID --value password-vault-backup.service || true)}
+  told=$(cat "$MARK" 2>/dev/null || true)
+  rm -f "$MARK"
+  [ -z "$id" ] || [ "$id" != "$told" ] || exit 0
+  alert "Password Vault: backup failed" "The backup was stopped before it finished, or could not start. See: journalctl -u password-vault-backup"
+  exit 0
+fi
+[ $# -eq 0 ] || { echo "usage: password-vault-backup.sh [--failed]" >&2; exit 2; }
+
+# One alert for every run that doesn't end with exit 0, whatever stopped it.
+tmp=""; stage=""; part=""; mark=""
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  set +e
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  [ -z "$stage" ] || rm -rf "$stage"
+  [ -z "$part" ] || rm -f "$part"
+  if [ "$rc" != 0 ]; then
+    local title="Password Vault: backup failed"
+    case $rc in 3|4) title="Password Vault: backup incomplete" ;; esac
+    alert "$title" "${REASON:-The backup stopped unexpectedly (exit $rc). See: journalctl -u password-vault-backup}"
+    [ -z "$mark" ] || [ -z "${INVOCATION_ID:-}" ] || echo "$INVOCATION_ID" > "$mark"
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+umask 077
 if [ "$ROOT" = 1 ] && [ -z "${PVAULT_LOCK:-}" ]; then
   install -d -m 0700 -o root -g root "$lock_dir"
   [ ! -L "$lock_dir" ] && [ "$(stat -c '%u %a' "$lock_dir")" = "0 700" ] \
     || fail "$lock_dir is not a root-only directory"
 fi
+mark=$MARK
 exec 9>"$LOCK"
 flock -n 9 || fail "another backup, restore or upgrade holds $LOCK"
+rm -f "$MARK"
 [ -x "$ADMIN" ] || fail "$ADMIN missing (deploy/setup.sh installs it from the image)"
 
 if [ -z "${PVAULT_ARRAY:-}" ] && [ "$REQUIRE_MOUNT" = 1 ]; then mountpoint -q "$ARRAY" || fail "data root not mounted at $ARRAY"; fi
@@ -104,11 +159,34 @@ if [ -z "${PVAULT_ARRAY:-}" ] && [ "$REQUIRE_MOUNT" = 1 ]; then mountpoint -q "$
 
 install -d -m 0755 "$DEST"
 install -d -m 0700 "$SNAPS"
+# Left by an encryption that was killed.
+[ ! -d "$ENC" ] || find "$ENC" -maxdepth 1 -type f -name 'pvault-*.part' -delete
 
 # Root rsyncs blobs/ from a tree the server's uid writes: rsync before 3.4.1 has symlink races
 # there (CVE-2024-12747 class). Debian 13 ships 3.4.1.
 rsync_v=$(rsync --version | sed -n '1s/^rsync *version \([0-9.]*\).*/\1/p')
 printf '%s\n3.4.1\n' "$rsync_v" | sort -V -C -r || fail "rsync $rsync_v is older than 3.4.1"
+
+prev=$(find "$SNAPS" -mindepth 1 -maxdepth 1 -type d -name 'pvault-*' | sort | tail -n 1)
+
+# need_space BYTES WHAT: enough room for WHAT, and 1 GiB left over (below that the server itself
+# reports "not ready").
+need_space() {
+  local free need=$(($1 + (1 << 30)))
+  free=$(df --output=avail -B1 "$DEST" | tail -n 1 | tr -d ' ') || fail "cannot read the free space of $DEST"
+  [ "$free" -ge "$need" ] \
+    || fail "not enough free space on $DEST for $2: $(numfmt --to=iec "$free") free, $(numfmt --to=iec "$need") needed"
+}
+# The database, and the files the previous snapshot doesn't have (the others become hard links).
+newer=()
+[ ! -f "$prev/backup.json" ] || newer=(-newer "$prev/backup.json")
+size=$({
+  find "$DATA" -maxdepth 1 -type f \( -name pvault.db -o -name pvault.db-wal \) -printf '%s\n'
+  for sub in blobs paste-blobs; do
+    [ ! -d "$DATA/$sub" ] || find "$DATA/$sub" -type f "${newer[@]}" -printf '%s\n'
+  done
+} | awk '{ s += $1 } END { printf "%.0f", s }') || fail "cannot read the size of the data in $DATA"
+need_space "$size" "the snapshot"
 
 # --- 1. snapshot --------------------------------------------------------------------------------
 tmp=$SNAPS/.tmp-$STAMP
@@ -128,9 +206,7 @@ if [ "$ROOT" = 1 ]; then
 else
   install -d -m 0700 "$stage"
 fi
-trap 'rm -rf "$tmp" "$stage"' EXIT
 
-prev=$(find "$SNAPS" -mindepth 1 -maxdepth 1 -type d -name 'pvault-*' | sort | tail -n 1)
 backup_ts=$(date +%s%3N)
 as_user "$ADMIN" db backup "$DATA/pvault.db" "$stage/pvault.db" --backup-ts "$backup_ts" --source "$DATA" \
   > "$tmp/backup.json" || fail "SQLite backup of $DATA/pvault.db"
@@ -195,7 +271,15 @@ done
 snap=$SNAPS/pvault-$STAMP
 [ ! -e "$snap" ] || fail "$snap already exists (two runs in one second?)"
 mv -T "$tmp" "$snap"
-trap - EXIT
+
+# A problem that leaves the backup good: the run goes on and ends with exit 4 (or the 3 below).
+LATER=""
+later() { echo "password-vault-backup: $1" >&2; LATER="${LATER:+$LATER }$1"; }
+record() {
+  as_user "$ADMIN" backup record "$DATA/pvault.db" "$1" "$backup_ts" >/dev/null \
+    || later "The backup is good, but its time could not be saved in the server's database."
+}
+record --ok-ms
 
 find "$SNAPS" -mindepth 1 -maxdepth 1 -type d -name 'pvault-*' | sort | head -n -"$KEEP" | xargs -r rm -rf
 echo "OK snapshot $snap (schema $schema, db $(du -h "$snap/pvault.db" | cut -f1), blobs $(du -sh "$snap/blobs" | cut -f1), paste-blobs $(du -sh "$snap/paste-blobs" | cut -f1))"
@@ -208,7 +292,7 @@ recipient. Without it nothing may leave the data root (threat-model TM-R33: with
 unencrypted copy allows offline master-password guessing). Fix: put the owner's public key(s), one
 'age1…' per line, in that file (see deploy/README.md, "Backups"). The snapshot above was made.
 EOF
-  exit 3
+  stop 3 "The snapshot was made, but no encrypted copy: $RECIPIENTS has no backup key.${LATER:+ $LATER}"
 fi
 command -v "$AGE" >/dev/null || fail "'$AGE' not installed (apt install age)"
 
@@ -216,8 +300,10 @@ install -d -m 0750 "$ENC"
 [ "$ROOT" = 1 ] && chgrp "$OFFBOX_GROUP" "$ENC"
 name=pvault-$STAMP.tar.zst.age
 out=$ENC/$name
+need_space "$(du -sb "$snap" | cut -f1)" "the encrypted copy (the snapshot was made)"
+part=$out.part
 tar -C "$snap" -cf - . | zstd -q -T0 -3 | "$AGE" -R "$RECIPIENTS" -o "$out.part" || fail "age encryption"
-head -c 64 "$out.part" | grep -qa 'age-encryption.org/v1' || fail "$out.part has no age header"
+grep -qa 'age-encryption.org/v1' < <(head -c 64 "$out.part") || fail "$out.part has no age header"
 chmod 0640 "$out.part"
 [ "$ROOT" = 1 ] && chgrp "$OFFBOX_GROUP" "$out.part"
 mv "$out.part" "$out"
@@ -227,17 +313,32 @@ sums=$ENC/SHA256SUMS
 (cd "$ENC" && sha256sum "$name") >> "$sums"
 chmod 0640 "$sums"; [ "$ROOT" = 1 ] && chgrp "$OFFBOX_GROUP" "$sums"
 find "$ENC" -maxdepth 1 -type f -name 'pvault-*.tar.zst.age' | sort | head -n -"$KEEP" | xargs -r rm -f
+record --encrypted-ms
 echo "OK encrypted $out ($(du -h "$out" | cut -f1))"
 
 # Second disk (optional): newest $NVME_KEEP only (the partition may hold other things). Prune first.
-[ -n "$NVME" ] || exit 0
-install -d -m 0750 "$NVME"
-[ "$ROOT" = 1 ] && chgrp "$OFFBOX_GROUP" "$NVME"
-mapfile -t keep < <(find "$ENC" -maxdepth 1 -type f -name 'pvault-*.tar.zst.age' -printf '%f\n' | sort | tail -n "$NVME_KEEP")
-for f in "$NVME"/pvault-*.tar.zst.age; do
-  [ -e "$f" ] || continue
-  printf '%s\n' "${keep[@]}" | grep -qxF "$(basename "$f")" || rm -f "$f"
-done
-for f in "${keep[@]}"; do rsync -a "$ENC/$f" "$NVME/"; done
-rsync -a "$sums" "$NVME/SHA256SUMS"
-echo "OK second-disk copies: ${#keep[@]} in $NVME"
+# Its mount is checked here, not by the unit: without that disk the backup above is still made.
+second_copy() {
+  local keep f
+  if [ -n "$NVME_MOUNT" ] && ! mountpoint -q "$NVME_MOUNT"; then
+    echo "nothing is mounted at $NVME_MOUNT" >&2
+    return 1
+  fi
+  install -d -m 0750 "$NVME" || return 1
+  [ "$ROOT" = 0 ] || chgrp "$OFFBOX_GROUP" "$NVME" || return 1
+  mapfile -t keep < <(find "$ENC" -maxdepth 1 -type f -name 'pvault-*.tar.zst.age' -printf '%f\n' | sort | tail -n "$NVME_KEEP")
+  for f in "$NVME"/pvault-*.tar.zst.age; do
+    [ -e "$f" ] || continue
+    case " ${keep[*]} " in
+      *" $(basename "$f") "*) ;;
+      *) rm -f "$f" || return 1 ;;
+    esac
+  done
+  for f in "${keep[@]}"; do rsync -a "$ENC/$f" "$NVME/" || return 1; done
+  rsync -a "$sums" "$NVME/SHA256SUMS" || return 1
+  echo "OK second-disk copies: ${#keep[@]} in $NVME"
+}
+if [ -n "$NVME" ]; then
+  why=$(second_copy 2>&1 >&3) || later "The backup is good, but not copied to the second disk ($NVME): ${why:0:300}"
+fi 3>&1
+[ -z "$LATER" ] || stop 4 "$LATER"

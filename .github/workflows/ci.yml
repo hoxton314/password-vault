@@ -183,6 +183,11 @@ jobs:
           cargo build -p pvault-admin --locked
           PVAULT_ADMIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/pvault-admin" bash deploy/tests/policy-test.sh
 
+      # Failed backups alert once, a missing second disk, `setup.sh --rollback`: with stand-ins, in a
+      # temp dir.
+      - name: test (deploy, backup and rollback)
+        run: bash deploy/tests/backup-rollback-test.sh
+
       # The YubiKey path is off in the default build (like `tpm`); test it here (the lint job lints it).
       - name: test (ctap)
         run: cargo test -p pvault-native -p pvault-daemon --features pvault-native/ctap,pvault-daemon/ctap --locked --no-fail-fast
