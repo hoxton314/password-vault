@@ -319,11 +319,14 @@ const NO_CHANGE: &[&str] = &[
     "kit_self_test",
 ];
 
+/// Rows by their id.
+type ById<T> = BTreeMap<Vec<u8>, T>;
+
 fn keyed<T>(
     c: &Connection,
     sql: &str,
     value: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-) -> AdminResult<BTreeMap<Vec<u8>, T>> {
+) -> AdminResult<ById<T>> {
     let e = |e: rusqlite::Error| format!("reading the database: {e}");
     let mut st = c.prepare(sql).map_err(e)?;
     let rows = st
@@ -363,7 +366,7 @@ pub fn changes(live: &Path, since: &Path, now: i64) -> AdminResult<Vec<String>> 
         out.push(format!("entries were saved or deleted ({saves} change(s))"));
     }
 
-    let pastes = |c: &Connection| -> AdminResult<BTreeMap<Vec<u8>, (i64, Option<i64>)>> {
+    let pastes = |c: &Connection| -> AdminResult<ById<(i64, Option<i64>)>> {
         if !db::has_table(c, "pastes")? {
             return Ok(BTreeMap::new());
         }

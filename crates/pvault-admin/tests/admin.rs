@@ -450,7 +450,7 @@ fn restore_changes_lists_what_clients_did_since() {
     );
     // Another history than the backup's.
     let other = server_db(dir.path(), "other.db");
-    record(&other, &["signup"]);
+    record(&other, &["login"]);
     let c = restore::changes(&snap, &other, now).unwrap();
     assert!(
         c.iter()
