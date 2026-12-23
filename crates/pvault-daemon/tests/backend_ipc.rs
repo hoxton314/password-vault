@@ -3276,6 +3276,23 @@ async fn answering_cli_seeing(
     (c, seen)
 }
 
+/// The title an [`answering_cli_seeing`] was shown for its `reveals`-th reveal. Its task notes the
+/// titles on its own time: the answer to a request that was approved can be here first. A reveal
+/// shows the approval twice, before and after the key's PIN, with the same title.
+async fn title_seen(seen: &std::sync::Mutex<Vec<String>>, reveals: usize) -> String {
+    let n = 2 * reveals;
+    for _ in 0..1000 {
+        let now = seen.lock().unwrap().clone();
+        if now.len() >= n {
+            assert_eq!(now.len(), n, "{now:?}");
+            assert_eq!(now[n - 2], now[n - 1]);
+            return now[n - 1].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{n} approvals expected: {:?}", seen.lock().unwrap());
+}
+
 async fn is_owner(c: &IpcClient) -> Option<bool> {
     match c.call(Request::Status).await.unwrap() {
         Reply::Status(s) => s.connection_is_owner,
@@ -3622,13 +3639,12 @@ async fn audit_c3_release_prompt_names_the_title_before_a_non_owner_rename() {
     };
     // Baseline: the genuine item.
     assert_eq!(reveal(music.clone()).await, "dummy-music-secret");
+    assert_eq!(title_seen(&seen, 1).await, "Dummy music");
     // The spoof.
     retitle(bank.clone(), "Dummy music").await;
     assert_eq!(reveal(bank.clone()).await, "dummy-bank-secret");
     {
-        let seen = seen.lock().unwrap();
-        assert_eq!(seen.first().map(String::as_str), Some("Dummy music"));
-        let spoofed = seen.last().unwrap();
+        let spoofed = title_seen(&seen, 2).await;
         assert_ne!(
             spoofed, "Dummy music",
             "the prompt names more than the new title"
@@ -3641,7 +3657,7 @@ async fn audit_c3_release_prompt_names_the_title_before_a_non_owner_rename() {
     // Renaming it back doesn't hide the record within the lock period while titles differ…
     retitle(bank.clone(), "Dummy bank").await;
     reveal(bank.clone()).await;
-    assert_eq!(seen.lock().unwrap().last().unwrap(), "Dummy bank");
+    assert_eq!(title_seen(&seen, 3).await, "Dummy bank");
     // …and the owner changing the title clears it (the owner chose that name).
     retitle(bank.clone(), "Dummy music").await;
     let view = a.item(&bank).await;
@@ -3671,7 +3687,7 @@ async fn audit_c3_release_prompt_names_the_title_before_a_non_owner_rename() {
     })
     .await;
     reveal(bank.clone()).await;
-    assert_eq!(seen.lock().unwrap().last().unwrap(), "Bank (work)");
+    assert_eq!(title_seen(&seen, 4).await, "Bank (work)");
     a.stop().await;
     server.stop().await;
 }
@@ -4095,7 +4111,7 @@ async fn audit_c3_rename_record_survives_locks_until_the_owner_acknowledges() {
         })
         .await
         .unwrap();
-    let shown = seen.lock().unwrap().last().cloned().unwrap();
+    let shown = title_seen(&seen, 1).await;
     assert!(
         shown.contains("renamed by another app") && shown.contains("Dummy bank"),
         "{shown}"
