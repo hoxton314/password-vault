@@ -2,7 +2,7 @@
 // submitted form are the username and the (new) password, and which clicked elements look like a
 // submit. The field types and the "reads like a submit" flag come from the core's classifier (D68);
 // without them, the standard autocomplete tokens and the value structure decide. No words here, and
-// no DOM: the content script turns inputs into `FieldInfo`s (save-capture.ts), so the unit tests run
+// no DOM: the content script turns inputs into `FieldInfo`s (capture.ts), so the unit tests run
 // in node.
 
 import type { FieldType } from "./classify.js";
