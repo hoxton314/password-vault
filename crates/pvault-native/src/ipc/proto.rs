@@ -12,6 +12,7 @@ use super::keyless::{
 };
 pub use super::paste::*;
 pub use super::rotation::*;
+pub use super::sync_status::{SyncProblem, SyncStatus};
 use crate::config::LockPolicy;
 
 // --- envelope -----------------------------------------------------------------------------------
@@ -345,6 +346,12 @@ pub struct SessionStatus {
     /// software device key they point to `pvault device upgrade-key` (D74).
     #[serde(default)]
     pub quick_unlock_unsupported: Option<QuickUnlockUnsupported>,
+    // Added for D123 (additive, 2026-12-23).
+    /// How the vault's sync is doing ([`SyncStatus`]); every change comes as an
+    /// [`Event::StateChanged`]. [`SyncStatus::problem_line`] is the line to show. `None` while
+    /// locked and from older daemons.
+    #[serde(default)]
+    pub sync: Option<SyncStatus>,
 }
 
 /// Why quick unlock isn't available on this device ([`SessionStatus::quick_unlock_unsupported`]).

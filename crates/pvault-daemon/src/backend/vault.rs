@@ -66,6 +66,10 @@ pub enum Updated {
     NeedsApproval(super::items::Exposure),
 }
 
+/// How long the server may take to say whether it was restored from a backup, once its chain didn't
+/// verify ([`Vault::note_error`] holds the client meanwhile).
+const META_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// See the module docs.
 pub struct Vault<T: Transport> {
     client: tokio::sync::Mutex<DaemonClient<T>>,
@@ -110,8 +114,10 @@ pub struct Vault<T: Transport> {
     /// A user-key rotation's new kit, shown and waiting for its self-test (crypto §9).
     pub(crate) pending_rotation: Mutex<Option<pvault_core::client::PendingRotation>>,
     heads: Mutex<Option<HeadFingerprints>>,
-    /// When the last verified sync finished (ms since the epoch).
-    synced_ms: Mutex<Option<u64>>,
+    /// D123: how the sync is doing, and when it may run next.
+    pub(crate) sync_ram: super::sync::SyncRam,
+    /// When the trash was last looked at for items whose time is over.
+    pub(crate) trash_ram: super::trash::TrashRam,
     /// The account's security-key credential ids, for D46 approvals (fetched once per unlock,
     /// dropped when keys change).
     key_ids: Mutex<Option<Vec<Vec<u8>>>>,
@@ -267,7 +273,8 @@ impl<T: Transport> Vault<T> {
             pending_kit: Mutex::new(None),
             pending_rotation: Mutex::new(None),
             heads: Mutex::new(heads),
-            synced_ms: Mutex::new(None),
+            sync_ram: super::sync::SyncRam::default(),
+            trash_ram: super::trash::TrashRam::default(),
             key_ids: Mutex::new(None),
             rot: super::health::RotRam::default(),
             rescue: super::rescue_copy::RescueRam::default(),
@@ -277,7 +284,7 @@ impl<T: Transport> Vault<T> {
 
     /// C3: drops the rename records of items the synced client no longer has (deleted, or their
     /// vault gone), saving the file if any went.
-    fn prune_renames(&self, c: &DaemonClient<T>) {
+    pub(crate) fn prune_renames(&self, c: &DaemonClient<T>) {
         let gone = {
             let mut notes = lock(&self.renamed);
             let before = notes.len();
@@ -914,11 +921,9 @@ impl<T: Transport> Vault<T> {
         if SESSION_GONE.iter().any(|code| e.is_api(code)) {
             self.alive.store(false, Ordering::SeqCst);
         } else if is_chain_error(e) {
-            let restored = c
-                .meta()
+            let restored = tokio::time::timeout(META_LIMIT, c.meta())
                 .await
-                .ok()
-                .is_some_and(|m| m.restore_pending.is_some());
+                .is_ok_and(|m| m.is_ok_and(|m| m.restore_pending.is_some()));
             if restored {
                 self.restore_flag.store(true, Ordering::SeqCst);
                 let _ = self.events.send(Event::RestorePending);
@@ -933,42 +938,28 @@ impl<T: Transport> Vault<T> {
         ipc(e)
     }
 
-    /// Sync now (api.md §5.2), save, announce changes.
+    /// Sync now (api.md §5.2), save, announce changes. The timer's sync is
+    /// `super::sync::background`.
     pub async fn sync(&self) -> Result<(), IpcError> {
-        let mut c = self.client.lock().await;
-        match c.sync().await {
+        let mut c = self.client().await;
+        let r = match self.fresh(&mut c).await {
+            Ok(()) => c.sync().await,
+            Err(e) => Err(e),
+        };
+        match r {
             Ok(r) => {
                 if r.torn_retries > 0 {
-                    // A vault key rotation landed between the reads (crypto §9); counts only.
-                    tracing::info!(
-                        retries = r.torn_retries,
-                        "sync read again after a key rotation"
-                    );
+                    super::sync::torn(r.torn_retries);
                 }
-                *lock(&self.synced_ms) = Some(now_ms());
-                // The signed account policy (install-policy §5): accepted tightenings become the
-                // remembered record; an unproven loosening or a broken chain keeps the remembered
-                // values. Evidence: the `policy` action the record names (keyless, IP-4 Q3) or its
-                // evidence event, checked against the signed key list (D88).
-                let evidence = Box::pin(policy_evidence(&mut c, &self.store)).await;
-                // IP-9 weakness 3 (D97): key removals are proven per key.
-                let removals = Box::pin(c.key_removal_proofs(&self.store)).await;
-                match c.vet_account_policy_proofs(evidence.as_ref(), &removals) {
-                    Ok(Some(u)) if u.alert => tracing::warn!(
-                        fields = ?u.rejected,
-                        chain = ?u.chain_error.as_ref().map(|e| e.code()),
-                        "account policy: a change was not applied (unproven loosening or chain error)"
-                    ),
-                    Ok(_) => {}
-                    Err(e) => tracing::info!(code = e.code(), "account policy not vetted"),
-                }
-                self.save(&c)?;
-                self.changed(&c);
-                self.prune_renames(&c);
-                Ok(())
+                self.synced(&mut c, None).await
             }
-            Err(e) => Err(self.note_error(&c, &e).await),
+            Err(e) => Err(self.sync_failed(&c, &e).await),
         }
+    }
+
+    /// Whether the server says it was restored from a backup and the owner hasn't confirmed it.
+    pub(crate) fn restore_pending(&self) -> bool {
+        self.restore_flag.load(Ordering::SeqCst)
     }
 
     /// The client if no request holds it now (the live policy on the timer tick, IP-4).
@@ -1230,11 +1221,11 @@ impl<T: Transport> Vault<T> {
         id: ItemId,
         edits: Vec<ItemEdit>,
     ) -> Result<(String, u64), IpcError> {
-        let mut c = self.client.lock().await;
-        let r = c.commit(vault, edits, vec![]).await;
-        if let Err(e) = r {
-            return Err(self.note_error(&c, &e).await);
+        let mut c = self.writer().await?;
+        if let Err(e) = c.commit(vault, edits, vec![]).await {
+            return Err(self.write_failed(&c, &e).await);
         }
+        self.sync_ram.wrote();
         self.save(&c)?;
         self.changed(&c);
         let rev = c
@@ -1249,15 +1240,16 @@ impl<T: Transport> Vault<T> {
     /// Deletes a trashed item for good (a purge, api.md §5.4; the server drops its attachments).
     pub async fn delete_item(&self, item: &str) -> Result<(), IpcError> {
         let id = parse_item(item)?;
-        let mut c = self.client.lock().await;
+        let mut c = self.writer().await?;
         let v = locate(&c, &id)?;
         let (ov, _) = c.item(&v, &id).map_err(ce)?;
         if ov.common.trashed_at.is_none() {
             return Err(bad("only an item in the trash can be deleted"));
         }
         if let Err(e) = c.purge(v, vec![id]).await {
-            return Err(self.note_error(&c, &e).await);
+            return Err(self.write_failed(&c, &e).await);
         }
+        self.sync_ram.wrote();
         self.save(&c)?;
         self.changed(&c);
         drop(c);
@@ -1305,14 +1297,14 @@ impl<T: Transport> Vault<T> {
                     }
                 })
                 .collect(),
-            synced_ms: lock(&self.synced_ms).map(super::items::ms),
+            synced_ms: self.sync_ram.status().last_ok_ms.map(super::items::ms),
         })
     }
 
     /// Moves an item to the trash, or back.
     pub async fn trash_item(&self, item: &str, trashed: bool) -> Result<(), IpcError> {
         let id = parse_item(item)?;
-        let mut c = self.client.lock().await;
+        let mut c = self.writer().await?;
         let v = locate(&c, &id)?;
         let r = if trashed {
             c.trash(v, id).await
@@ -1320,8 +1312,9 @@ impl<T: Transport> Vault<T> {
             c.untrash(v, id).await
         };
         if let Err(e) = r {
-            return Err(self.note_error(&c, &e).await);
+            return Err(self.write_failed(&c, &e).await);
         }
+        self.sync_ram.wrote();
         self.save(&c)?;
         self.changed(&c);
         Ok(())
@@ -1831,13 +1824,4 @@ fn parse_anchored(line: &str) -> Option<(u64, String, String, [u8; 32])> {
     let mut tag = [0u8; 32];
     hex::decode_to_slice(hex_tag, &mut tag).ok()?;
     Some((g, format!("{g} {body}"), body.to_owned(), tag))
-}
-
-/// The loosening evidence for the stored account policy: the core's resolver
-/// (`Client::policy_evidence`, IP-9 review M2), with this daemon's trusted set.
-async fn policy_evidence<T: Transport>(
-    c: &mut DaemonClient<T>,
-    store: &Store,
-) -> Option<pvault_core::policy::LooseningEvidence> {
-    Box::pin(c.policy_evidence(store)).await
 }

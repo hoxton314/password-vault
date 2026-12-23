@@ -15,6 +15,7 @@
 //! - `clipboard` (feature `clipboard`): `wl-copy --sensitive` from `/usr/bin` or `/bin` and the
 //!   fingerprint-checked clear (CLI, picker, the daemon's tray-panel copies).
 //! - [`rescue_copy`]: the PC's own encrypted copy of the vault (D119): its files and `age` recipients.
+//! - [`localtime`]: the system's time zone, for times shown to the owner.
 //! - [`desktop`]: the desktop window's app id, its single-instance lock and focusing it (Hyprland).
 
 #![forbid(unsafe_code)]
@@ -28,6 +29,7 @@ pub mod desktop;
 #[cfg(windows)]
 #[path = "desktop_windows.rs"]
 pub mod desktop;
+pub mod localtime;
 pub mod paths;
 pub mod rescue_copy;
 

@@ -106,8 +106,8 @@ use zbus::names::BusName;
 pub use caller::CallerInfo;
 pub use store::{
     Access, Approval, ApprovalPart, ApprovalRequest, Attributes, DEFAULT_APPROVAL_WAIT_LIMIT,
-    ItemId, ItemMeta, ItemUpdate, KeyringSecret, KeyringStore, LiveApproval, NewItem, StoreError,
-    StoreState,
+    FailedWrite, ItemId, ItemMeta, ItemUpdate, KeyringSecret, KeyringStore, LiveApproval, NewItem,
+    StoreError, StoreState,
 };
 
 use collection::CollectionIface;

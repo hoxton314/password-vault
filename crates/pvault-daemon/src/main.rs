@@ -30,6 +30,7 @@ use pvault_daemon::backend::{
 use pvault_daemon::bridge::{self, LockWatch};
 use pvault_daemon::daemon::{BootClock, Daemon};
 use pvault_daemon::fill::FillPolicy;
+use pvault_daemon::notify::Notices;
 use pvault_daemon::nudge::{self, Nudge};
 use pvault_daemon::overlay::ProcessLauncher;
 use pvault_daemon::panel::{PanelLauncher, SystemPanelHooks};
@@ -209,8 +210,11 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
         session_bus.as_ref().ok(),
         window_server.clone(),
     );
-    // D119: this computer's rescue copy is no longer kept up to date.
     if let Ok(conn) = &session_bus {
+        // D123: what fails where nobody would see it: the sync, an app's keyring save, an ssh sign-in.
+        pvault_daemon::sync_notice::start(daemon.clone(), conn.clone());
+        lock_watch.set_notices(Notices::start(conn.clone()));
+        // D119: this computer's rescue copy is no longer kept up to date.
         pvault_daemon::rescue_notice::start(conn.clone(), daemon.backend().rescue_notices());
     }
     let _secret_service = match session_bus {
@@ -284,14 +288,7 @@ async fn run(paths: Paths, config: ClientConfig) -> Result<(), Box<dyn std::erro
 
     // Background sync while unlocked (keeps the 5-minute token fresh, api.md §4.8).
     let d = daemon.clone();
-    tokio::spawn(async move {
-        let mut t = tokio::time::interval(BACKGROUND_SYNC);
-        t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            t.tick().await;
-            d.sync_now().await;
-        }
-    });
+    tokio::spawn(async move { d.sync_loop(BACKGROUND_SYNC).await });
 
     // Timers.
     let d = daemon.clone();

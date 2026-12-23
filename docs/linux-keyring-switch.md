@@ -405,6 +405,9 @@ Do §0–§5 on it, with these differences:
   pvault-daemon`, like `PVAULT_TRAY`): callers then wait silently. Without a Wayland session in
   the daemon's environment the window can't open; without a notification server there is no
   notification (both logged once: `journalctl --user -u pvault-daemon | grep 'unlock nudge'`).
+- **A save or delete that fails (D123):** most apps don't say that their secret wasn't stored, so the
+  daemon does, in a notification: "Couldn't save '*label*' for *app*: the server can't be reached. Try
+  again when it is back." Also when no approval was needed. The app gets an error, or a dismissed prompt.
 - **Where the approval appears:** in a small dialog, **a floating window centred on the active
   monitor** (the one with keyboard focus), above other windows including a fullscreen one, not in
   the vault window. It is a normal window (app id `<app id>.prompt`, the app id being the profile's `PVAULT_APP_ID`, title "Password Vault

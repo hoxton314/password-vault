@@ -10,7 +10,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, interface};
 
 use super::prompt::PromptAction;
 use super::service::{Inner, no_object, sender_of};
-use super::store::{Access, Attributes, ItemId};
+use super::store::{Access, Attributes, FailedWrite, ItemId};
 use super::wire::{Secret, SsError};
 
 pub(crate) const PROP_LABEL: &str = "org.freedesktop.Secret.Item.Label";
@@ -85,7 +85,8 @@ impl CollectionIface {
             && let Some(old) = self.inner.replace_target(&attributes, replace).await?
             && self.inner.allowed(&caller, Access::Write, Some(&old.id))
         {
-            let id = self.inner.replace(&old.id, label, secret).await?;
+            let done = self.inner.replace(&old.id, label.clone(), secret).await;
+            let id = (self.inner).written(&caller, FailedWrite::Save, &label, done)?;
             return Ok((Inner::item_path(&id), no_object()));
         }
         let prompt = self

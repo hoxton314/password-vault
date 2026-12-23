@@ -71,7 +71,7 @@ pub use account::{
 };
 pub use attachments::PART_SIZE;
 pub use attachments::UploadedAttachment;
-pub use auth::LoginChallenge;
+pub use auth::{LoginChallenge, meta as server_meta};
 pub use card::{CardRow, CardWrite};
 pub use ceremony::credential_id_of;
 pub use corrections::CorrectionWrite;
@@ -119,6 +119,7 @@ pub use setup::{
 pub use state::{
     DEVICE_STATE_VERSION, DeviceState, HeadSummary, Record, SessionSummary, SyncReport, VaultView,
 };
+pub use sync::SyncRead;
 pub use template::TemplateRow;
 pub use transport::{MaybeSend, MaybeSync, Method, Request, Response, Transport, TransportError};
 pub use trusted_keys::{

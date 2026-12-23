@@ -24,7 +24,7 @@ pub fn renderer(icon: TrayIcon) -> IconRenderer {
 pub fn look(status: &SessionStatus, reach: &Reachability) -> TrayLook {
     let v = model::view(status, reach.get());
     TrayLook {
-        status_line: v.status_line.to_owned(),
+        status_line: v.status_line,
         can_lock: v.can_lock,
         icon: renderer(v.icon),
     }
