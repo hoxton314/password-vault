@@ -1109,7 +1109,7 @@ extension `storage.session` = token only. No `SYNC:` notes remain.
 | § | Change | Code (`crates/pvault-core/`) |
 |---|---|---|
 | §2.1, §2.10 | New item type `keyring_secret` = `0x0006` for the Secret Service (D8): attributes in the overview, secret + content type in the details, limits 64 attributes / 256-char names / 1024-char values / 256-char content type. Golden payloads `keyring_secret_*` and `neg_keyring_*` from `gen_golden.py` | `src/model/kinds.rs` (`KeyringSecretOverview`, `KeyringSecretDetails`), `src/model/mod.rs` (`ItemType::KeyringSecret`, `MAX_KEYRING_*`), `tests/data/model/` |
-| §2.8 `ssh_key` | SPEC-DEVIATION: the ssh-agent serves only Ed25519 and ECDSA (P-256/384/521) items. `ssh-rsa` items stay valid data but are not listed or signed: the only `rsa` the workspace can resolve is 0.10.0-rc.19 (webauthn-rs → crypto-glue needs the rc's `sha2` feature, so 0.10.0 can't sit next to it), which carries RUSTSEC-2023-0071, ignored only for public-key verification (D57). Revisit when crypto-glue moves to `rsa` 0.10.0. `sk-*` keys are not served either (they need the token) | `crates/pvault-daemon/src/ssh_agent/keys.rs` |
+| §2.8 `ssh_key` | The ssh-agent serves Ed25519, ECDSA (P-256/384/521) and RSA of at least 2048 bits (`rsa-sha2-256` / `rsa-sha2-512`, blinded; never SHA-1). `sk-*` keys stay valid data but are not served (they need the token), nor are shorter RSA keys | `crates/pvault-daemon/src/ssh_agent/keys.rs` |
 | §2.8 `AgentPolicy.confirm` | `per_session` is implemented as "once per unlock" (owner, 2026-11-15): one approval per key per unlock; the decrypted key is kept until the next lock, then wiped | `crates/pvault-daemon/src/ssh_agent/mod.rs` |
 
 ## 15. Phase 4 implementation feedback (2026-11-17)

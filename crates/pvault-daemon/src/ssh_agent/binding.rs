@@ -22,7 +22,7 @@ pub struct Binding {
 /// Why a `session-bind` was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BindError {
-    /// Host key unreadable or of a type we can't verify (e.g. RSA, see the docs).
+    /// Host key unreadable or of a type we can't verify (e.g. DSA).
     #[error("host key unreadable or unsupported")]
     HostKey,
     /// Empty or too long session identifier.

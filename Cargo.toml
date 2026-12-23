@@ -130,7 +130,7 @@ futures-sink = { version = "0.3.34", default-features = false }
 # X.509 chain checks and RSA/ECDSA verification, the code webauthn-rs-core verifies attestation chains
 # with (kanidm). Already in the tree at this version through webauthn-rs-core, so it adds no crate.
 # Pinned exactly: it parses untrusted certificates; an upgrade moves with webauthn-rs.
-crypto-glue = { version = "=0.2.2", default-features = false }
+crypto-glue = { version = "=0.2.3", default-features = false }
 # TPM EK revocation by OCSP (crypto §26.11.1, D87): RFC 6960 request/response structures (RustCrypto
 # formats; same der/x509-cert/spki as the tree). Pinned exactly: a release candidate.
 x509-ocsp = { version = "=0.3.0-rc.1", default-features = false, features = ["builder"] }
@@ -189,8 +189,12 @@ qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 # series uses exactly the generation the workspace is on (sha2 0.11, signature 3, ed25519-dalek 3,
 # p256/p384/p521 0.14, rsa 0.10, bcrypt-pbkdf 0.11). Apache-2.0 OR MIT. Parses `openssh-key-v1`
 # private keys (incl. bcrypt-pbkdf + aes256-ctr encryption) and signs; p384/p521 only to verify
-# session-bind host-key signatures. Pinned exactly because it is a release candidate.
-ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521", "encryption"] }
+# session-bind host-key signatures. Pinned exactly because it is a release candidate. `rsa` = RSA keys
+# and host keys; never `sha1`, so an `ssh-rsa` (SHA-1) signature is neither made nor accepted.
+ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521", "rsa", "encryption"] }
+# pvault-daemon's ssh-agent: RSA signatures with blinding, which ssh-key's own signer doesn't ask for.
+# >= 0.10.0 only (RUSTSEC-2023-0071). Already in the tree through webauthn-rs (crypto-glue) and ssh-key.
+rsa = { version = "0.10.0", default-features = false, features = ["pkcs1v15"] }
 # The `Signer`/`Verifier` traits ssh-key implements (it does not re-export them). Checked on crates.io
 # 2026-11-15: 3.0.0, already in the tree at that version.
 signature = { version = "3.0.0", default-features = false }

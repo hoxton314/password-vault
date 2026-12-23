@@ -31,18 +31,6 @@ ignore = [
     # The advisory is "unmaintained", not a vulnerability. Drop when zxcvbn moves off chrono (or swap
     # the estimator); re-check at every zxcvbn upgrade. Added 2026-11-17.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, via zxcvbn (D56): local MP-strength input only" },
-    # D57 (webauthn-rs, pvault-server only). rsa 0.10.0-rc.19 is pulled by crypto-glue 0.2.2
-    # (webauthn-rs-core 0.6.2), which needs the rc series' `sha2` feature, so it can't move to 0.10.0.
-    # The advisory is about private-key operations; webauthn-rs only verifies RS256 attestation
-    # signatures (public key, `RS256VerifyingKey`), and the rc series already uses crypto-bigint 0.7.
-    # Evidence: docs/spec/research/webauthn-spike.md §1.2. Drop when crypto-glue moves to rsa >= 0.10.0;
-    # re-check at every webauthn-rs upgrade.
-    # IP-2 (D84 GAP-ATT-3c, crypto §26.11): the server's TPM MakeCredential also uses this rsa, for
-    # one public-key operation only: RSA-OAEP *encryption* of the seed to an RSA EK (label
-    # "IDENTITY\0"). No private key is ever held or used (the EK's private half never leaves the TPM),
-    # so the Marvin timing attack on decryption/signing doesn't apply. The MDS JWS and TPM/Android
-    # chain checks are RS256/RS384 verification (public key) as above.
-    { id = "RUSTSEC-2023-0071", reason = "rsa via webauthn-rs: public-key ops only (verification; TPM MakeCredential OAEP encryption, D84)" },
     # pvault-desktop only (iced 0.14, D9). `paste` is a proc-macro of `metal` (wgpu-hal's macOS
     # backend): build-time only and not in the Linux build. Drop when wgpu-hal/metal move off it.
     { id = "RUSTSEC-2024-0436", reason = "paste: proc-macro via wgpu-hal -> metal (macOS), pvault-desktop only" },
@@ -112,16 +100,6 @@ skip = [
     # subtree also holds crates we use at our own version (subtle, zeroize, base64ct) and a tree skip
     # would hide a future second version of those. Re-check at every webauthn-rs upgrade
     # (docs/spec/research/webauthn-spike.md §1.2).
-    # crypto-glue 0.2.2 depends on argon2 0.5, which drags in the previous RustCrypto generation;
-    # webauthn-rs never calls it (dead code in the server binary). Drop with crypto-glue's next release.
-    { crate = "argon2@0.5", reason = "D57: webauthn-rs -> crypto-glue, never called" },
-    { crate = "password-hash@0.5", reason = "D57: via argon2 0.5 (crypto-glue)" },
-    { crate = "blake2@0.10", reason = "D57: via argon2 0.5 (crypto-glue)" },
-    { crate = "digest@0.10", reason = "D57: via argon2 0.5 / blake2 0.10 (crypto-glue); server only" },
-    { crate = "block-buffer@0.10", reason = "D57: via digest 0.10 (crypto-glue)" },
-    { crate = "crypto-common@0.1", reason = "D57: via digest 0.10 (crypto-glue)" },
-    { crate = "cpufeatures@0.2", reason = "D57: via argon2 0.5 / blake2 0.10 (crypto-glue)" },
-    { crate = "rand_core@0.6", reason = "D57: via password-hash 0.5 (crypto-glue); server only" },
     { crate = "base64@0.21", reason = "D57: webauthn-rs-core / webauthn-rs-proto" },
     { crate = "thiserror@1", reason = "D57: webauthn-rs-core" },
     { crate = "thiserror-impl@1", reason = "D57: webauthn-rs-core (proc-macro)" },

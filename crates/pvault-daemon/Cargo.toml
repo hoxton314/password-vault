@@ -39,6 +39,7 @@ serde_json.workspace = true
 hex.workspace = true
 ssh-key.workspace = true
 signature.workspace = true
+rsa.workspace = true
 # D72 paste image previews (paste/preview.rs): decoded here, never in a UI process.
 png.workspace = true
 zune-jpeg.workspace = true
