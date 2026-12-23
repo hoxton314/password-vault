@@ -2137,6 +2137,10 @@ impl<T: DaemonTransport> Backend for DaemonBackend<T> {
                 vault.trash_item(&item, false).await?;
                 Ok(Reply::Ok)
             }
+            Request::UnarchiveItem { item } => {
+                vault.unarchive_item(&item).await?;
+                Ok(Reply::Ok)
+            }
             Request::Sync => {
                 vault.sync().await?;
                 Ok(Reply::Ok)

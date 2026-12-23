@@ -522,6 +522,23 @@ fn account_closed_archives_and_reflag_unarchives() {
 }
 
 #[test]
+fn unarchive_brings_an_item_back_but_not_a_closed_account() {
+    let (mut ov, mut det) = item();
+    assert_eq!(unarchive(&mut ov), Ok(false), "not archived");
+    ov.common.archived_at = Some(T0);
+    let before = r(&ov).clone();
+    assert_eq!(unarchive(&mut ov), Ok(true));
+    assert_eq!(ov.common.archived_at, None);
+    assert_eq!(*r(&ov), before, "the queue entry stays as it was");
+    // Closed is terminal (rotation-agent §2.3): nothing changes, a re-flag is the way back.
+    account_closed(&mut ov, &mut det, ClosedReason::Closed, T0 + 1).unwrap();
+    let closed = ov.clone();
+    assert_eq!(unarchive(&mut ov), Err(TransitionError::WrongState));
+    assert_eq!(ov, closed);
+    roundtrip(&ov, &det);
+}
+
+#[test]
 fn flag_queues_and_reflags() {
     let (mut ov, mut det) = item();
     if let OverviewBody::Login(l) = &mut ov.body {

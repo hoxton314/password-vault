@@ -53,7 +53,7 @@ pub use transition::{
     Snooze, Subtask, TransitionError, Works, abandon, account_closed, apply_due, confirm_rotated,
     dismiss_subtask, flag, pin, record_discovery, reject_candidate, resolve_unconfirmed,
     save_candidate, set_category_override, set_change_url, set_generator_policy, set_sub_step,
-    site_broken, skip, start, unconfirmed_change,
+    site_broken, skip, start, unarchive, unconfirmed_change,
 };
 
 use crate::matcher::{NormUrl, normalise};

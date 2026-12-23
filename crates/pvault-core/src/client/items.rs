@@ -25,8 +25,8 @@ use crate::manifest::{
     VaultManifestBody, sign_account_manifest, sign_vault_manifest,
 };
 use crate::model::{
-    CommonDetails, CommonOverview, Details, DetailsBody, ItemType, Ms, Overview, OverviewBody,
-    VaultSettingsDetails, VaultSettingsOverview,
+    CommonDetails, CommonOverview, DEFAULT_TRASH_RETENTION_DAYS, Details, DetailsBody, ItemType,
+    Ms, Overview, OverviewBody, VaultSettingsDetails, VaultSettingsOverview,
 };
 use crate::rng::{OsRng, SecureRng};
 
@@ -536,6 +536,46 @@ impl<T: Transport, S: DeviceSigner> Client<T, S> {
     /// Takes an item out of the trash.
     pub async fn untrash(&mut self, vault_id: VaultId, item_id: ItemId) -> Result<CommitReport> {
         self.set_trashed(vault_id, item_id, false).await
+    }
+
+    /// Takes an item out of the archive ([`rotation::unarchive`](crate::rotation::unarchive), which
+    /// refuses a closed account). `None` when it wasn't archived.
+    pub async fn unarchive(
+        &mut self,
+        vault_id: VaultId,
+        item_id: ItemId,
+    ) -> Result<Option<CommitReport>> {
+        let base = self.edit_base(&vault_id, &item_id)?;
+        let (mut ov, det) = base.parts()?;
+        if !crate::rotation::unarchive(&mut ov)? {
+            return Ok(None);
+        }
+        ov.common.updated_at = self.config.now();
+        ov.common.updated_by = Some(self.device.device_id);
+        let edit = ItemEdit::update(base, &ov, &det)?;
+        self.commit(vault_id, vec![edit], vec![]).await.map(Some)
+    }
+
+    /// Days after which this vault's trash is emptied (`trash_retention_days` of its
+    /// `vault_settings`, the default without one; data-model §2.9, §3.1). `None` in a vault this
+    /// account may only read: this device purges nothing there.
+    pub fn trash_retention_days(&self, vault_id: &VaultId) -> Result<Option<u32>> {
+        let v = self.vault(vault_id)?;
+        if !matches!(v.role.as_str(), "owner" | "write") {
+            return Ok(None);
+        }
+        let settings = match self.settings_item_id(vault_id)? {
+            Some(id) => v.records.get(&id),
+            None => None,
+        };
+        let days = match settings.map(|r| open_overview(v, r)).transpose()? {
+            Some(Overview {
+                body: OverviewBody::VaultSettings(s),
+                ..
+            }) => s.effective_retention_days(),
+            _ => DEFAULT_TRASH_RETENTION_DAYS,
+        };
+        Ok(u32::try_from(days).ok())
     }
 
     async fn set_trashed(

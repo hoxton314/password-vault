@@ -653,6 +653,23 @@ pub fn flag(ov: &mut Overview, det: &mut Details, reason: RotationReason, _now: 
     })
 }
 
+/// Takes the item out of the archive (`archived_at`, data-model §3.1; D123). Returns whether
+/// anything changed. An item archived because its account was closed is refused
+/// ([`TransitionError::WrongState`]): `account_closed` is terminal, only a re-flag ([`flag`]) leaves
+/// it, and that un-archives too (§2.3).
+pub fn unarchive(ov: &mut Overview) -> Result<bool> {
+    if ov.common.archived_at.is_none() {
+        return Ok(false);
+    }
+    if let OverviewBody::Login(l) = &ov.body
+        && (l.rotation.as_ref()).is_some_and(|r| r.state == RotationState::AccountClosed)
+    {
+        return Err(TransitionError::WrongState);
+    }
+    ov.common.archived_at = None;
+    Ok(true)
+}
+
 fn edit_block(
     ov: &mut Overview,
     det: &mut Details,

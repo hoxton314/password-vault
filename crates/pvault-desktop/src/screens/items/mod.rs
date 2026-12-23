@@ -1325,6 +1325,7 @@ mod tests {
                 items: 3,
                 keyring: false,
                 keyring_role: None,
+                trash_retention_days: None,
             }]))),
             ctx,
         );
@@ -1402,6 +1403,7 @@ mod tests {
             items: 1,
             keyring,
             keyring_role: None,
+            trash_retention_days: None,
         };
         update(
             &mut s,

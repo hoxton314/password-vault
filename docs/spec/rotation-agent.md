@@ -353,7 +353,7 @@ Transitions and retries:
 | `site_broken` | stays | `attempts ≥ 3`. | Shown in a "needs you" list; only manual retry. |
 | `skipped` | `pending` | `snooze_until` passes (not for "never"). | |
 | `in_progress` | `account_closed` | User confirms the account was closed or abandoned. | Sub-reason `closed` or `abandoned`; item archived (§3.1). |
-| `rotated` / `account_closed` | `pending` | Re-flagged (health report or manual). | New reason. |
+| `rotated` / `account_closed` | `pending` | Re-flagged (health report or manual). | New reason. The only way back from `account_closed`; it un-archives the item. |
 
 ### 2.4 Change-password page discovery
 

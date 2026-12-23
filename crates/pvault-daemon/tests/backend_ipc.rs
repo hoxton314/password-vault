@@ -37,8 +37,8 @@ use pvault_daemon::listen;
 use pvault_native::config::LockPolicy;
 use pvault_native::ipc::{
     ClientError, ClientKind, ErrorCode, Event, FieldDraft, IpcClient, ItemDraft, ItemFilter,
-    PromptAnswer, PromptKind, QuickUnlockUnsupported, Reply, Request, RotationVaultKeys,
-    SecretField, SessionState, SignupStep,
+    PromptAnswer, PromptKind, QuickUnlockUnsupported, Reply, Request, RotationAction,
+    RotationVaultKeys, SecretField, SessionState, SignupStep,
 };
 use pvault_native::paths::Paths;
 use pvault_native::transport::{TransportOptions, UnixTransport};
@@ -1877,6 +1877,74 @@ async fn item_screens_over_ipc() {
     let forge = a.items(false).await;
     let forge = forge.iter().find(|i| i.title == "Forge").unwrap();
     assert_eq!(a.reveal(&forge.id, "password").await, "pw-forge");
+
+    // --- archived by an import, and back (D123) ----------------------------------------------
+    let csv = files.join("1password.csv");
+    std::fs::write(
+        &csv,
+        "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n\
+         Old forum,https://forum.example.test/,alex,pw-forum,,false,true,,\n",
+    )
+    .unwrap();
+    let plan = Request::ImportPlan {
+        format: ImportFormat::Auto,
+        path: csv.display().to_string(),
+        vault: vault.clone(),
+    };
+    let Reply::ImportPlan(plan) = a.call(plan).await else {
+        panic!()
+    };
+    a.call(Request::ImportApply {
+        plan_id: plan.plan_id,
+        skip: vec![],
+    })
+    .await;
+    let list = a.items(false).await;
+    let forum = list.iter().find(|i| i.title == "Old forum").unwrap();
+    assert!(forum.archived);
+    let forum = forum.id.clone();
+    let unarchive = || Request::UnarchiveItem {
+        item: forum.clone(),
+    };
+    drop(a.client.events()); // the first receiver holds everything since the connect
+    let mut events = a.client.events();
+    a.call(unarchive()).await;
+    let mut changed = false;
+    while let Ok(Ok(e)) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), events.recv()).await
+    {
+        if matches!(e, Event::ItemsChanged) {
+            changed = true;
+            break;
+        }
+    }
+    assert!(changed, "un-archiving announces ItemsChanged");
+    let view = a.item(&forum).await;
+    assert!(!view.summary.archived);
+    a.call(unarchive()).await; // nothing to do is fine
+    assert_eq!(
+        a.item(&forum).await.summary.revision,
+        view.summary.revision,
+        "no second write"
+    );
+    // A closed account stays closed (rotation-agent §2.3).
+    a.saved(Request::RotationAction {
+        vault_id: Some(vault.clone()),
+        item_id: forum.clone(),
+        base_revision: view.summary.revision,
+        action: RotationAction::AccountClosed {
+            reason: "closed".into(),
+        },
+    })
+    .await;
+    assert_eq!(a.fail(unarchive()).await, ErrorCode::Rotation);
+    assert!(a.item(&forum).await.summary.archived);
+
+    // The trash is emptied after the vault's own retention; a new vault has the default.
+    let Reply::Vaults(vs) = a.call(Request::ListVaults).await else {
+        panic!()
+    };
+    assert_eq!(vs[0].trash_retention_days, Some(30));
 
     // --- head fingerprints ----------------------------------------------------------------
     let Reply::HeadFingerprints(f) = a.call(Request::HeadFingerprints).await else {
