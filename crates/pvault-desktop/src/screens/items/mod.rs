@@ -44,7 +44,6 @@ use crate::widgets::Toast;
 use list::{Filter, View};
 use pvault_ui::Icon;
 use pvault_ui::blocks;
-use pvault_ui::keys::{Chord, with_keys};
 use pvault_ui::widget as ui;
 use pvault_ui::{Tone, color, space};
 
@@ -978,6 +977,40 @@ pub fn on_event(s: &mut State, ev: &Event, ctx: &Ctx<'_>) -> Effect<Msg> {
     }
 }
 
+/// Keys while a question of this screen is up ("Save changes?", deleting several items): Esc goes
+/// back, Enter does what the main button does, and no other key reaches the page under it (the
+/// window's own Ctrl shortcuts still work). `None`: no question. A text field under the question
+/// may have the focus, so it doesn't matter whether the key was captured.
+fn question_key(
+    s: &mut State,
+    key: &Key,
+    mods: Modifiers,
+    ctx: &Ctx<'_>,
+) -> Option<Option<Effect<Msg>>> {
+    let (back, go) = match (&s.leaving, &s.panel) {
+        (Some(_), Panel::Edit(ed)) => (
+            Msg::LeaveStay,
+            (!ed.busy && !ed.conflict).then_some(Msg::LeaveSave),
+        ),
+        _ if s.bulk.ask.is_some() => (
+            Msg::Bulk(bulk::Msg::Keep),
+            Some(Msg::Bulk(bulk::Msg::Confirm)),
+        ),
+        _ => return None,
+    };
+    if mods.control() {
+        return Some(None);
+    }
+    Some(Some(match key {
+        Key::Named(Named::Escape) => update(s, back, ctx),
+        Key::Named(Named::Enter) if !mods.alt() && !mods.shift() => match go {
+            Some(m) => update(s, m, ctx),
+            None => Effect::None,
+        },
+        _ => Effect::None,
+    }))
+}
+
 /// Keyboard shortcuts of this screen (`None` = not ours).
 pub fn on_key(
     s: &mut State,
@@ -986,6 +1019,9 @@ pub fn on_key(
     captured: bool,
     ctx: &Ctx<'_>,
 ) -> Option<Effect<Msg>> {
+    if let Some(e) = question_key(s, key, mods, ctx) {
+        return e;
+    }
     // Not while editing: a pick would replace the open form without asking.
     if s.new_menu_open
         && !s.editing()
@@ -1318,10 +1354,12 @@ fn list_column(s: &State, width: f32) -> Element<'_, Msg> {
     let mut col = column![head, ui::divider()]
         .width(width)
         .height(Length::Fill);
+    // The bar goes under the list: above it, the rows would move away under the pointer between
+    // two Ctrl+clicks.
+    col = col.push(container(body).height(Length::Fill));
     if let Some(b) = bulk::bar(s) {
-        col = col.push(b).push(ui::divider());
+        col = col.push(ui::divider()).push(b);
     }
-    col = col.push(body);
     if s.filter.query.trim().is_empty()
         && let Some(f) = list::letter_footer(&shown, s.selected.as_deref())
     {
@@ -1509,7 +1547,7 @@ fn banners(s: &State) -> Vec<Element<'_, Msg>> {
     v
 }
 
-/// `page` with the "Save changes?" question on top while it is up. Esc keeps editing, Enter saves.
+/// `page` with the "Save changes?" question on top while it is up ([`question_key`] has its keys).
 fn leave_question<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
     let (Some(_), Panel::Edit(ed)) = (&s.leaving, &s.panel) else {
         return page;
@@ -1524,10 +1562,6 @@ fn leave_question<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> 
         "You changed something here and didn't save it yet."
     };
     let save = (!ed.busy && !ed.conflict).then_some(Msg::LeaveSave);
-    let mut keys = vec![(Chord::Escape, Msg::LeaveStay)];
-    if let Some(m) = &save {
-        keys.push((Chord::Enter, m.clone()));
-    }
     let button = |label, kind, hint, m| ui::button(label, kind, ButtonSize::Dialog, hint, m).into();
     let actions = ui::dialog_actions(
         Some(button(
@@ -1557,7 +1591,7 @@ fn leave_question<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> 
         column![ui::small(body).color(color::text_muted()), actions].spacing(20),
         None,
     );
-    with_keys(ui::modal(page, dialog), keys)
+    ui::modal(page, dialog)
 }
 
 /// View.
@@ -2015,6 +2049,33 @@ mod tests {
             }))
             .unwrap();
         assert!(update(&mut s, m, &ctx).has("CloseWindow"));
+    }
+
+    /// The question's Esc and Enter hints are true, wherever the focus is; nothing else gets
+    /// through to the editor under it.
+    #[test]
+    fn the_save_question_takes_esc_and_enter() {
+        let st = status(SessionState::Unlocked);
+        let ctx = ctx_with(&st);
+        let none = Modifiers::empty();
+        for captured in [false, true] {
+            let mut s = changed_editor(&ctx);
+            update(&mut s, Msg::Click("b".into()), &ctx);
+            let esc = Key::Named(Named::Escape);
+            assert!(on_key(&mut s, &esc, none, captured, &ctx).is_some());
+            assert!(s.leaving.is_none() && s.unsaved());
+            assert_eq!(title_of(&s), "Alpha 2");
+
+            update(&mut s, Msg::Click("b".into()), &ctx);
+            let g = Key::Character("g".into());
+            assert!(on_key(&mut s, &g, Modifiers::CTRL, captured, &ctx).is_none());
+            let enter = Key::Named(Named::Enter);
+            let e = on_key(&mut s, &enter, none, captured, &ctx).unwrap();
+            assert_eq!(e.requests(), ["update_item"]);
+            // Enter again while it saves: once is enough.
+            let e = on_key(&mut s, &enter, none, captured, &ctx).unwrap();
+            assert!(e.requests().is_empty());
+        }
     }
 
     #[test]

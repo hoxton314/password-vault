@@ -388,7 +388,7 @@ fn copy_date(file: &std::path::Path) -> Option<i64> {
 pub fn offline_text(rescue: Option<i64>) -> String {
     match rescue {
         Some(t) => format!(
-            "You can still read your passwords from the rescue copy of {}: run `pvault rescue` in \
+            "You can still read your passwords from the rescue copy of {}: run pvault rescue in \
              a terminal.",
             parts::date(t)
         ),

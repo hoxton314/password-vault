@@ -570,7 +570,7 @@ pub fn overlay<'a>(s: &super::State, page: Element<'a, super::Msg>) -> Element<'
     )
 }
 
-/// The bar over the list: the running action, how the last one ended, the marked items and what
+/// The bar under the list: the running action, how the last one ended, the marked items and what
 /// can be done with them, or "Empty trash". `None`: nothing to say.
 pub fn bar(s: &super::State) -> Option<Element<'_, super::Msg>> {
     let mut parts: Vec<Element<'_, super::Msg>> = Vec::new();
@@ -935,12 +935,15 @@ mod tests {
         assert_eq!(s.bulk.ask, Some(Ask::Delete));
         assert_eq!(items(question_count(&s, Ask::Delete)), "2 items");
         let _: Element<'_, Screen> = view(&s, &ctx);
-        act(&mut s, Msg::Keep, &ctx);
+        // Esc closes the question and nothing else.
+        key(&mut s, Key::Named(Named::Escape), Modifiers::empty(), &ctx);
+        assert!(s.bulk.ask.is_none());
+        assert_eq!(marked(&s), ["a", "b"]);
         assert!(act(&mut s, Msg::Confirm, &ctx).requests().is_empty());
-        // Empty trash: all three, one question.
+        // Empty trash: all three, one question. Enter answers it.
         act(&mut s, Msg::Ask(Ask::EmptyTrash), &ctx);
         assert_eq!(question_count(&s, Ask::EmptyTrash), 3);
-        let mut e = act(&mut s, Msg::Confirm, &ctx);
+        let mut e = key(&mut s, Key::Named(Named::Enter), Modifiers::empty(), &ctx);
         for id in ["a", "b", "c"] {
             assert!(matches!(e.request_list()[..], [Request::DeleteItem { item }] if item == id));
             e = answered(&mut s, e, ok(Reply::Ok), &ctx);
