@@ -433,7 +433,7 @@ is not part of the vault-health password reports.
 |---|---|---|
 | `favourite` | `bool` | Sort/filter only. |
 | `sensitive` (D24) | `bool` | A **UI policy enforced by the core and the daemon, not a separate key** (D36): the core returns `details` only with a fresh re-auth proof (crypto §10, TM-R37) and zeroizes them after use. Copy, reveal, fill and export all count as use. The overview is not gated. |
-| `archived_at` | `ms` | Hidden from the main list; **never offered for autofill or passkeys**; excluded from health counts (rotation-agent §3.1 `account_closed`, §3.2). Search finds it with a filter. Reversible. |
+| `archived_at` | `ms` | Hidden from the main list; **never offered for autofill or passkeys**; excluded from health counts (rotation-agent §3.1 `account_closed`, §3.2). Search finds it with a filter. Reversible ("Unarchive", D123), except for a closed account: that one comes back only by a re-flag (rotation-agent §2.3). |
 | `trashed_at` | `ms` | In trash: hidden, never filled, excluded from health. Restore = remove the key. **Purge**: when `now > trashed_at + trash_retention_days`, any unlocked client of the vault deletes the item in a normal commit (api.md §5). The server cannot purge (it can't read the flag); a vault no client opens is never purged. Trashing an item does not delete its attachments; purging does. |
 | `needs_rotation` | `rotation.needs_rotation` | Queue membership (rotation-agent §2.1). |
 

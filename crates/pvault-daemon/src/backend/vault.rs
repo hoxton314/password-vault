@@ -992,6 +992,7 @@ impl<T: Transport> Vault<T> {
                 items: u32::try_from(items).unwrap_or(u32::MAX),
                 keyring: role.is_some(),
                 keyring_role: role.map(|r| keyring_role_name(r, &me)),
+                trash_retention_days: c.trash_retention_days(&v).map_err(ce)?,
             });
         }
         Ok(out)
@@ -1305,6 +1306,22 @@ impl<T: Transport> Vault<T> {
         };
         if let Err(e) = r {
             return Err(self.note_error(&c, &e).await);
+        }
+        self.save(&c)?;
+        self.changed(&c);
+        Ok(())
+    }
+
+    /// Takes an item out of the archive; a closed account's item is refused (rotation-agent §2.3).
+    pub async fn unarchive_item(&self, item: &str) -> Result<(), IpcError> {
+        let id = parse_item(item)?;
+        let mut c = self.client.lock().await;
+        let v = locate(&c, &id)?;
+        if let Err(e) = c.unarchive(v, id).await {
+            return Err(match super::rotation::rotation_error(&e) {
+                Some(refused) => refused,
+                None => self.note_error(&c, &e).await,
+            });
         }
         self.save(&c)?;
         self.changed(&c);

@@ -1588,6 +1588,7 @@ mod tests {
             items: 1,
             keyring,
             keyring_role: None,
+            trash_retention_days: None,
         };
         let vs = vec![vault("v1", "Personal", false), vault("v2", "Keyring", true)];
         assert_eq!(pick_vault(vs.clone(), Some("keyring")).unwrap().id, "v2");

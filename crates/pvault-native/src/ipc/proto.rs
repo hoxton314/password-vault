@@ -978,6 +978,14 @@ pub enum Request {
         /// Item id.
         item: String,
     },
+    /// Takes an item out of the archive (e.g. one an import archived). Nothing to do is fine too.
+    /// → [`Reply::Ok`], then [`Event::ItemsChanged`]. An item archived because its account was
+    /// closed is refused with [`ErrorCode::Rotation`] (`wrong_rotation_state`): it comes back with
+    /// [`RotationAction::Flag`], which also puts it in the rotation queue (rotation-agent §2.3).
+    UnarchiveItem {
+        /// Item id.
+        item: String,
+    },
     /// Sync now. → [`Reply::Ok`].
     Sync,
 
@@ -2330,6 +2338,7 @@ impl Request {
             Self::UpdateItem { .. } => "update_item",
             Self::TrashItem { .. } => "trash_item",
             Self::RestoreItem { .. } => "restore_item",
+            Self::UnarchiveItem { .. } => "unarchive_item",
             Self::Sync => "sync",
             Self::Generate { .. } => "generate",
             Self::ImportPlan { .. } => "import_plan",
@@ -2477,6 +2486,7 @@ impl Request {
                 | Self::UpdateItem { .. }
                 | Self::TrashItem { .. }
                 | Self::RestoreItem { .. }
+                | Self::UnarchiveItem { .. }
                 | Self::Sync
                 | Self::ImportPlan { .. }
                 | Self::ImportApply { .. }
@@ -3235,6 +3245,10 @@ pub struct VaultSummary {
     /// yet), `"device:<id hex>"` (another device's), `"other"`; `None` for an ordinary vault.
     #[serde(default)]
     pub keyring_role: Option<String>,
+    /// Days after which an item in this vault's trash is deleted for good; `None` when this device
+    /// deletes nothing there (a vault it may only read).
+    #[serde(default)]
+    pub trash_retention_days: Option<u32>,
 }
 
 /// An item in a list (no secrets).
