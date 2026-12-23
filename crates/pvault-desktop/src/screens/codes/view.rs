@@ -652,6 +652,13 @@ fn list<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
                     pvault_ui::item_icon::item_tile(&r.title, 32.0, None),
                     container(words).width(Length::Fill).clip(true),
                     code_cell(s, r, ctx.now_ms),
+                    ui::button(
+                        "Open item",
+                        ButtonKind::Ghost,
+                        ButtonSize::Small,
+                        None,
+                        Some(Msg::OpenItem(r.item.clone())),
+                    ),
                 ]
                 .spacing(space::M)
                 .align_y(Alignment::Center),

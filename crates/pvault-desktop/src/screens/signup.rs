@@ -541,7 +541,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome, ctx: &Ctx<'_>) -> Effect<Msg> {
             Effect::None
         }
         (Op::Check, Reply::Signup(_)) => {
-            s.error = Some("The daemon didn't accept the kit check.".into());
+            s.error = Some("The kit check didn't match. Try again.".into());
             Effect::None
         }
         (Op::Finish, _) => {
@@ -558,7 +558,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome, ctx: &Ctx<'_>) -> Effect<Msg> {
         }
         (Op::Cancel, _) => Effect::Navigate(Route::Welcome),
         _ => {
-            s.error = Some("Unexpected answer from the daemon.".into());
+            s.error = Some("Something went wrong: an unexpected answer. Try again.".into());
             Effect::None
         }
     }
@@ -1015,7 +1015,7 @@ fn finish_view<'a>(s: &'a State, v: &mut Vec<Element<'a, Msg>>) {
             ),
             next_row(
                 "Turn on quick unlock",
-                "Settings → Quick unlock: a PIN sealed in this computer's TPM.",
+                "Settings → Quick unlock: a PIN that works only on this computer.",
             ),
             next_row(
                 "Add the browser extension",

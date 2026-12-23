@@ -325,6 +325,14 @@ impl Screen {
         }
     }
 
+    /// [`Self::items`], to change it.
+    pub fn items_mut(&mut self) -> Option<&mut items::State> {
+        match self {
+            Self::Items(s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// The route this screen belongs to.
     pub fn route(&self) -> Route {
         match self {

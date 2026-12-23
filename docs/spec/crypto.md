@@ -2176,7 +2176,7 @@ choices for the owner to confirm are in internal development note):
 | OPEN-D74-3 | Which swaps | Only Ed25519 → P-256, platform `linux` (and `windows` server-side, same rule as `quick_unlock_for`; its client later). P-256 → anything refused (a lost TPM key can't sign the request anyway: that is a re-enrolment). |
 | OPEN-D74-4 | Sessions and tokens bound to the old key | End every **other** session of the device (they were opened with the old key); the calling session continues and refreshes with the new key. Pending challenges are not key-bound and simply expire. |
 | OPEN-D74-5 | Alert | Audit `device_key_changed` + account event + Pushover at normal priority, like an enrolment. |
-| OPEN-D74-6 | What other devices see | `GET /v1/devices` gains `sign_alg` and `key_fingerprint` (additive); the desktop device list shows "software key" / "TPM key". |
+| OPEN-D74-6 | What other devices see | `GET /v1/devices` gains `sign_alg` and `key_fingerprint` (additive); the desktop device list shows "software key" / "hardware key" (plain words, D123; was "TPM key"). |
 | OPEN-D74-7 | Client scope | `pvault device upgrade-key` only (owner's shape); Settings and `pvault status` point to it; no desktop button in this round. After the upgrade the command prints how to turn quick unlock on (it doesn't ask for a PIN itself). The approval-keys file (§8.4) is verified under the old key and re-signed with the new one, so approvals stay one touch. |
 
 **Implementation notes (2026-11-24, branch `device-key`).** Other sessions of the device end with

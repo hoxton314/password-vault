@@ -173,15 +173,13 @@ impl Panel {
         column![
             self.header_bar(
                 icons::glyph(Glyph::DotSquare, 9.0, color::danger()),
-                "Daemon unreachable".into(),
+                "Password Vault isn't running".into(),
                 None
             ),
             container(
                 column![
                     ui::error_line(ui::ellipsize(&c(e), 80).into_owned()),
-                    ui::caption(
-                        "Check that pvault-daemon runs: systemctl --user status pvault-daemon"
-                    ),
+                    ui::caption("Check it with: systemctl --user status pvault-daemon"),
                 ]
                 .spacing(space::S)
             )

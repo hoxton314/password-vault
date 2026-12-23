@@ -170,7 +170,9 @@ async fn serve(
     loop {
         let msg = match tokio::time::timeout(poll, events.recv()).await {
             Ok(Ok(ev)) => Conn::Event(ev),
-            Ok(Err(RecvError::Closed)) => return "the daemon closed the connection".into(),
+            Ok(Err(RecvError::Closed)) => {
+                return "the background service closed the connection".into();
+            }
             // Missed events: the status poll below resynchronises.
             Ok(Err(RecvError::Lagged(_))) | Err(_) => match client.call(Request::Status).await {
                 Ok(Reply::Status(s)) => Conn::Status(s),
@@ -209,7 +211,7 @@ impl UiError {
     pub fn not_connected() -> Self {
         Self {
             code: None,
-            message: "Not connected to pvault-daemon.".into(),
+            message: "Password Vault's background service isn't running.".into(),
             server_code: None,
         }
     }
@@ -240,16 +242,14 @@ impl UiError {
             }
             Some(ErrorCode::Locked) => "The vault is locked.".into(),
             Some(ErrorCode::Network) => {
-                "The server can't be reached. Is Tailscale up on this machine?".into()
+                "The server can't be reached. Is Tailscale up on this computer?".into()
             }
             Some(ErrorCode::Timeout) => "Timed out. Try again.".into(),
             Some(ErrorCode::Cancelled) => "Cancelled.".into(),
             Some(ErrorCode::Busy) => "Busy with another operation. Try again in a moment.".into(),
             Some(ErrorCode::NotImplemented) => format!("Not available yet: {}", self.message),
-            _ => match &self.server_code {
-                Some(c) => format!("{} ({c})", self.message),
-                None => self.message.clone(),
-            },
+            // The server's code stays out of the sentence (the log has it).
+            _ => self.message.clone(),
         }
     }
 }
@@ -289,6 +289,12 @@ pub enum Effect<M> {
     },
     /// Go to another route (the app checks it against the session state).
     Navigate(Route),
+    /// Open the items screen at this item.
+    OpenItem(String),
+    /// Open the rotation queue at this item.
+    OpenRotation(String),
+    /// Close the window.
+    CloseWindow,
     /// Show a toast.
     Notify(Toast),
     /// Put a secret on the clipboard and clear it later (D22).
@@ -314,6 +320,9 @@ impl<M> fmt::Debug for Effect<M> {
             Self::None => f.write_str("None"),
             Self::Call { request, .. } => write!(f, "Call({})", request.name()),
             Self::Navigate(r) => write!(f, "Navigate({r:?})"),
+            Self::OpenItem(id) => write!(f, "OpenItem({id})"),
+            Self::OpenRotation(id) => write!(f, "OpenRotation({id})"),
+            Self::CloseWindow => f.write_str("CloseWindow"),
             Self::Notify(t) => write!(f, "Notify({t:?})"),
             Self::Copy { .. } => f.write_str("Copy(..)"),
             Self::Focus(id) => write!(f, "Focus({id})"),
@@ -358,6 +367,9 @@ impl<M: Send + 'static> Effect<M> {
                 on_reply: Box::new(move |o| f(on_reply(o))),
             },
             Self::Navigate(r) => Effect::Navigate(r),
+            Self::OpenItem(id) => Effect::OpenItem(id),
+            Self::OpenRotation(id) => Effect::OpenRotation(id),
+            Self::CloseWindow => Effect::CloseWindow,
             Self::Notify(t) => Effect::Notify(t),
             Self::Copy {
                 value,
@@ -420,6 +432,12 @@ impl<M: Send + 'static> Effect<M> {
             Self::Batch(v) => v.iter().find_map(Self::navigation),
             _ => None,
         }
+    }
+
+    /// The effect in words, for tests that look for one that isn't a request.
+    #[cfg(test)]
+    pub fn has(&self, what: &str) -> bool {
+        format!("{self:?}").contains(what)
     }
 }
 

@@ -15,8 +15,7 @@ use super::{GOAL_INPUT, Issue, Menu, Msg, State, TYPED_INPUT, URL_INPUT, card_st
 use crate::screens::{Ctx, parts};
 
 /// "Until you pick …" (handoff).
-const BOTH_KEPT: &str =
-    "Until you pick, both passwords are kept: the new one as pending, the old one in history.";
+const BOTH_KEPT: &str = "Until you say how it went, both passwords are kept.";
 /// Rule 4 of the handoff: the wording for abandon / skip / closed on an unconfirmed item.
 const NEVER_SUBMITTED: &str = "The new password was never submitted";
 /// Rule 5 of the handoff.
@@ -62,6 +61,18 @@ pub fn view<'a>(s: &'a State, _ctx: &Ctx<'a>) -> Element<'a, Msg> {
                 "Reload",
                 ButtonKind::Secondary,
                 Some(Msg::Reload),
+            )),
+        ));
+    }
+    if let Some(n) = &s.note {
+        blocks.push(ui::banner(
+            Tone::Info,
+            "",
+            n.as_str(),
+            Some(small_button(
+                "OK",
+                ButtonKind::Secondary,
+                Some(Msg::DismissNote),
             )),
         ));
     }
@@ -121,16 +132,21 @@ pub fn view<'a>(s: &'a State, _ctx: &Ctx<'a>) -> Element<'a, Msg> {
             Space::new().into(),
         ));
     }
-    if !q.waiting.is_empty() {
+    if !model::waiting(q).is_empty() {
         blocks.push(waiting(s, q));
     }
     if !q.needs_you.is_empty() {
         blocks.push(needs_you(s, q, idle));
     }
+    if !model::never_again(q).is_empty() {
+        blocks.push(never_again(s, q, idle));
+    }
     if model::queue_count(q) > 0 {
         blocks.push(triage(s, q, idle));
     }
-    blocks.push(ui::caption(model::discovery_line(&q.discovery)).into());
+    if let Some(line) = model::discovery_line(&q.discovery) {
+        blocks.push(ui::caption(line).into());
+    }
     v3::page_frame(blocks)
 }
 
@@ -197,6 +213,11 @@ fn unconfirmed_banner<'a>(e: &'a RotationEntryView, idle: bool) -> Element<'a, M
             ui::small(format!("{} · {}", e.title, model::meta_line(e))).into(),
             row![
                 small_button(
+                    "Open item",
+                    ButtonKind::Ghost,
+                    Some(Msg::OpenItem(id.clone()))
+                ),
+                small_button(
                     "New one works",
                     ButtonKind::Primary,
                     on(Msg::Resolve(id.clone(), "candidate".into()))
@@ -235,13 +256,25 @@ fn card<'a>(
     let mut c: Vec<Element<'a, Msg>> = vec![v3::card_head(
         &e.title,
         model::meta_line(e),
-        Some(v3::position_badge(model::badge(pos, e))),
+        Some(
+            row![
+                small_button(
+                    "Open item",
+                    ButtonKind::Ghost,
+                    Some(Msg::OpenItem(e.item_id.clone()))
+                ),
+                v3::position_badge(model::badge(pos, e)),
+            ]
+            .spacing(space::S)
+            .align_y(Alignment::Center)
+            .into(),
+        ),
     )];
     if s.partners.contains(id) {
         c.push(ui::banner(
             Tone::Info,
             "",
-            "Your group partner was rotated: rotate this too.",
+            "Another item with the same password was rotated: rotate this one too.",
             None,
         ));
     }
@@ -280,8 +313,25 @@ fn card<'a>(
     let open_detail: Option<Element<'a, Msg>> = if not_connected {
         Some(
             column![
-                ui::caption("Open the extension in Edge, or open the page by hand.")
-                    .color(color::attention()),
+                ui::caption(if url.is_some() {
+                    "No paired browser is connected. Open your browser, or copy the link."
+                } else {
+                    "No paired browser is connected. Open the site in your browser yourself."
+                })
+                .color(color::attention()),
+                url.map_or_else(
+                    || Element::from(Space::new()),
+                    |u| ui::mono_caption(u).into()
+                ),
+            ]
+            .spacing(2)
+            .into(),
+        )
+    } else if s.opened.contains(id) && url.is_some() {
+        // A paired browser took the request; whether it opens pages for us isn't known here.
+        Some(
+            column![
+                ui::caption("Nothing opened in your browser? Copy the link."),
                 url.map_or_else(
                     || Element::from(Space::new()),
                     |u| ui::mono_caption(u).into()
@@ -305,7 +355,8 @@ fn card<'a>(
     } else {
         open_detail
     };
-    let open_action = match (stage, not_connected, url) {
+    let by_link = not_connected || (stage != Stage::Open && s.opened.contains(id));
+    let open_action = match (stage, by_link, url) {
         (_, true, Some(u)) => Some(small_button(
             "Copy link",
             ButtonKind::Secondary,
@@ -328,17 +379,16 @@ fn card<'a>(
             v.length,
             v.entropy_bits,
         ))),
-        None if e.has_candidate => Some(v3::step_detail("Kept as pending")),
+        None if e.has_candidate => Some(v3::step_detail("Saved, not in use yet")),
         None => None,
     };
     let gen_action = (stage == Stage::Generate && s.typing.is_none())
         .then(|| primary("Generate", Msg::Generate(e.item_id.clone())));
     // 3. Fill: a status line only (owner answer Q4: the desktop never fills).
-    let fill_detail = parts::spans(vec![
-        parts::plain("Use "),
-        parts::bold("Fill and submit"),
-        parts::plain(" in the extension panel on that page"),
-    ]);
+    let fill_detail = v3::step_detail(
+        "On the site's change page, enter the old and the new password and save. If your browser \
+         offers to fill the new one, let it.",
+    );
     c.push(v3::card_steps(vec![
         v3::card_step(
             mark(0),
@@ -347,12 +397,12 @@ fn card<'a>(
             open_action,
         ),
         v3::card_step(mark(1), "Generate the new password", gen_detail, gen_action),
-        v3::card_step(mark(2), "Fill in the browser", Some(fill_detail), None),
+        v3::card_step(mark(2), "Fill it in your browser", Some(fill_detail), None),
         v3::card_step(
             mark(3),
             "Confirm it worked",
             Some(v3::step_detail(
-                "Submit on the site, then pick an outcome below",
+                "Once the site took it, say below how it went",
             )),
             None,
         ),
@@ -384,7 +434,7 @@ fn card<'a>(
         let mut rows = Vec::new();
         if st.totp_seed_exposed {
             rows.push(subtask_row(
-                "Re-enrol 2FA, the seed was in the export",
+                "Set up 2FA again: its secret was in the exported file",
                 id,
                 "totp_seed_exposed",
                 idle,
@@ -443,15 +493,12 @@ fn issue_block<'a>(id: &str, issue: &'a Issue, idle: bool) -> Element<'a, Msg> {
                 }),
             )),
         ),
-        Issue::Policy(code) => column![
+        Issue::Policy(_) => column![
             ui::banner(
                 Tone::Attention,
                 "",
-                format!(
-                    "The site's rules can't be met above the generator's floor ({}). Pick \
-                     simpler rules, or type a password.",
-                    code.replace('_', " ")
-                ),
+                "No strong password fits this site's rules. Pick simpler rules, or type a \
+                 password.",
                 None
             ),
             presets()
@@ -486,8 +533,8 @@ fn typed_form<'a>(v: &'a crate::secret_input::SecretInput, idle: bool) -> Elemen
             None,
         ),
         ui::caption(
-            "Only here, never in the page. It's checked against breach lists and saved as \
-             pending before anything fills it in."
+            "Type it only here. It's checked against breach lists and saved before anything fills \
+             it in."
         ),
         row![
             small_button(
@@ -621,8 +668,8 @@ fn closed_menu<'a>(never: bool, idle: bool, f: impl Fn(&'static str) -> Msg) -> 
         ui::menu(280.0, e),
         // rotation-agent §3.1: suggest a random password before abandoning.
         ui::caption(
-            "Abandoning? Change its password to a random one first (Generate, then Fill and \
-             submit), so the old one stops working."
+            "Abandoning? Change its password to a random one first (Generate, then fill it in on \
+             the site), so the old one stops working."
         ),
     ]
     .spacing(space::XS)
@@ -686,16 +733,67 @@ fn entry_line<'a>(e: &'a RotationEntryView, note: String) -> Element<'a, Msg> {
 fn waiting<'a>(s: &'a State, q: &'a RotationQueueView) -> Element<'a, Msg> {
     let mut c = column![v3::collapsible(
         "Waiting",
-        q.waiting.len(),
+        model::waiting(q).len(),
         s.waiting_open,
         Msg::ToggleWaiting
     )]
     .spacing(10);
     if s.waiting_open {
         c = c.push(parts::rows_card(
-            q.waiting
-                .iter()
-                .map(|e| parts::row_44(entry_line(e, model::waiting_note(e, s.offset_ms))))
+            model::waiting(q)
+                .into_iter()
+                .map(|e| entry_row(e, model::waiting_note(e, s.offset_ms), None))
+                .collect(),
+        ));
+    }
+    c.into()
+}
+
+/// One row of a section: the entry, "Open item", and the section's own button.
+fn entry_row<'a>(
+    e: &'a RotationEntryView,
+    note: String,
+    action: Option<Element<'a, Msg>>,
+) -> Element<'a, Msg> {
+    let mut r = row![
+        container(entry_line(e, note)).width(Length::Fill),
+        small_button(
+            "Open item",
+            ButtonKind::Ghost,
+            Some(Msg::OpenItem(e.item_id.clone()))
+        ),
+    ]
+    .spacing(space::M)
+    .align_y(Alignment::Center);
+    if let Some(a) = action {
+        r = r.push(a);
+    }
+    parts::row_44(r)
+}
+
+fn never_again<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'a, Msg> {
+    let list = model::never_again(q);
+    let mut c = column![v3::collapsible(
+        "Never ask again",
+        list.len(),
+        s.never_open,
+        Msg::ToggleNever
+    )]
+    .spacing(10);
+    if s.never_open {
+        c = c.push(parts::rows_card(
+            list.into_iter()
+                .map(|e| {
+                    entry_row(
+                        e,
+                        model::why_all(e),
+                        Some(small_button(
+                            "Ask again tomorrow",
+                            ButtonKind::Secondary,
+                            idle.then(|| Msg::AskAgain(e.item_id.clone())),
+                        )),
+                    )
+                })
                 .collect(),
         ));
     }
@@ -715,17 +813,14 @@ fn needs_you<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<
             q.needs_you
                 .iter()
                 .map(|e| {
-                    parts::row_44(
-                        row![
-                            container(entry_line(e, model::broken_note(e))).width(Length::Fill),
-                            small_button(
-                                "Try again",
-                                ButtonKind::Secondary,
-                                idle.then(|| Msg::TryAgain(e.item_id.clone()))
-                            ),
-                        ]
-                        .spacing(space::M)
-                        .align_y(Alignment::Center),
+                    entry_row(
+                        e,
+                        model::broken_note(e),
+                        Some(small_button(
+                            "Try again",
+                            ButtonKind::Secondary,
+                            idle.then(|| Msg::TryAgain(e.item_id.clone())),
+                        )),
                     )
                 })
                 .collect(),
@@ -753,7 +848,7 @@ fn category_entries<'a>(idle: bool, f: impl Fn(Option<String>) -> Msg) -> Vec<Me
 
 fn triage<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'a, Msg> {
     let mut c = column![v3::collapsible(
-        "Triage",
+        "Change several at once",
         model::queue_count(q),
         s.triage_open,
         Msg::ToggleTriage
@@ -764,7 +859,7 @@ fn triage<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'a,
     }
     c = c.push(bulk_bar(s, q, idle));
     let mut rows = Vec::new();
-    for e in q.ready.iter().chain(&q.waiting).chain(&q.needs_you) {
+    for e in model::active(q) {
         rows.push(triage_row(s, q, e, idle));
     }
     c = c.push(parts::rows_card(rows));
@@ -778,7 +873,7 @@ fn bulk_bar<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'
     let mut c = column![
         row![
             ui::small(if n == 0 {
-                "Select items to skip, close, pin or categorise them together.".to_owned()
+                "Select items to change them together.".to_owned()
             } else {
                 format!("{n} selected")
             })
@@ -795,12 +890,12 @@ fn bulk_bar<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'
                 on(Msg::Menu(Menu::BulkClosed))
             ),
             small_button(
-                "Pin as root account",
+                "Put first",
                 ButtonKind::Secondary,
                 on(Msg::Bulk(RotationAction::Pin(true)))
             ),
             small_button(
-                "Unpin",
+                "Normal order",
                 ButtonKind::Secondary,
                 on(Msg::Bulk(RotationAction::Pin(false)))
             ),
@@ -808,13 +903,6 @@ fn bulk_bar<'a>(s: &'a State, q: &'a RotationQueueView, idle: bool) -> Element<'
                 "Category…",
                 ButtonKind::Secondary,
                 on(Msg::Menu(Menu::BulkCategory))
-            ),
-            small_button(
-                "Flag",
-                ButtonKind::Secondary,
-                on(Msg::Bulk(RotationAction::Flag {
-                    reason: "manual".into()
-                }))
             ),
             small_button(
                 "Select all",
@@ -877,7 +965,7 @@ fn triage_row<'a>(
     .spacing(space::S)
     .align_y(Alignment::Center);
     if e.pinned {
-        title_line = title_line.push(ui::tag(Tone::Info, "Pinned"));
+        title_line = title_line.push(ui::tag(Tone::Info, "First"));
     }
     if e.category_source == "override" {
         title_line = title_line.push(ui::tag(
@@ -896,7 +984,11 @@ fn triage_row<'a>(
         blocks::check("", on, Some(move |b| Msg::Select(sel_id.clone(), b))),
         container(title_line).width(Length::Fill).clip(true),
         small_button(
-            if e.pinned { "Unpin" } else { "Pin" },
+            if e.pinned {
+                "Normal order"
+            } else {
+                "Put first"
+            },
             ButtonKind::Ghost,
             act(Msg::Pin(id.clone(), !e.pinned))
         ),

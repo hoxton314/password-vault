@@ -93,7 +93,7 @@ candidate values against the vault at the server's paste rate, with no touch (th
 Every client shows the live pastes: pinned first, then newest first; sender device name ("this device"
 for its own), relative time, lifetime left, kind (text / image / file with size), badges for Secret,
 one-time, pinned and "to <device>". Text shows the first lines (Secret: `••••••`); images show a
-preview (§10); files show name and size. A client-side filter matches text, titles and file names of
+preview (§10); files show name and size. A client-side filter (case and accents don't matter, D123) matches text, titles and file names of
 the decrypted list. Actions: Copy, Reveal (Secret), Take (one-time), Save as… (files), Open link
 (an `http(s)` text or `page_url`, on click only), Pin / Unpin, Change lifetime, Delete, and on native
 apps "Save to vault" (text → a new `secure_note` with the title and text; Secret pastes keep the

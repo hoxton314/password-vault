@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use iced::alignment::Vertical;
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, pick_list, row, text_editor, text_input};
-use iced::{Alignment, Element, Length, Padding, Task};
+use iced::{Alignment, Element, Length, Padding};
 use pvault_core::formfill::template::{own_field_fills, parse_site};
 use pvault_core::matcher::{
     Lint, Matcher, MatcherConfig, Outcome as MatchOutcome, UrlEntry, WebMode, lint_regex,
@@ -28,6 +28,7 @@ use pvault_ui::widget::ButtonSize;
 use pvault_ui::{ButtonKind as UiKind, Field};
 use zeroize::Zeroizing;
 
+use super::detail::{NOT_OFFERED_TO_SSH, offered_to_ssh};
 use super::generator;
 use super::list::{type_icon, type_label};
 use super::mode_label;
@@ -323,8 +324,6 @@ pub struct State {
     pub generator: Option<(usize, generator::State)>,
     /// Something was changed since the form opened.
     pub dirty: bool,
-    /// The "discard your changes?" dialog is open.
-    pub confirm_discard: bool,
     /// The item's attachments (edit only; listed, managed from the item view).
     pub attachments: Vec<AttachmentView>,
     /// The login's stored website icon (edit only): "Remove icon" removes it at once.
@@ -397,12 +396,7 @@ pub enum Msg {
     Save,
     /// Save answer (the parent closes the form on success).
     Saved(Outcome),
-    /// Cancel or Esc: asks first when something changed (the dialog), closes the dialog if it is
-    /// open, else becomes [`Msg::Cancel`].
-    AskCancel,
-    /// Close the "discard your changes?" dialog.
-    KeepEditing,
-    /// Cancel (the parent closes the form).
+    /// Cancel or Esc (the parent closes the form, and asks first when something changed).
     Cancel,
     /// Form fill: "Works on" every site (`false`) or only on one.
     SiteOnly(bool),
@@ -560,7 +554,6 @@ impl State {
             conflict: false,
             generator: None,
             dirty: false,
-            confirm_discard: false,
             attachments: Vec::new(),
             icon: IconEdit::None,
             site: None,
@@ -639,7 +632,6 @@ impl State {
             conflict: false,
             generator: None,
             dirty: false,
-            confirm_discard: false,
             attachments: view.attachments.clone(),
             // A local app icon (`app:…`) isn't stored, so there's nothing to remove.
             icon: if it.kind == kinds::LOGIN
@@ -653,7 +645,16 @@ impl State {
         }
     }
 
-    fn item_id(&self) -> Option<&str> {
+    /// The saved key is one the ssh-agent doesn't offer.
+    fn not_offered_to_ssh(&self) -> bool {
+        self.fields.iter().any(|f| {
+            f.kind == kinds::SSH_PUBLIC_KEY
+                && matches!(&f.value, Value::Text(v) if !offered_to_ssh(v.expose()))
+        })
+    }
+
+    /// The item being edited (`None`: a new one).
+    pub fn item_id(&self) -> Option<&str> {
         match &self.target {
             Target::Edit { item, .. } => Some(item),
             Target::New { .. } => None,
@@ -702,7 +703,9 @@ impl State {
                 .iter()
                 .any(|f| f.id.as_deref().is_some_and(|i| i.starts_with("row:")))
         {
-            return Err("A recipe needs a row. Move it to the trash to remove it.".into());
+            return Err(
+                "A form fill needs at least one field. To remove it, move it to the trash.".into(),
+            );
         }
         if let Some(typed) = &self.site {
             if !matches!(parse_site(typed), Ok(Some(_))) {
@@ -982,16 +985,6 @@ pub fn update(s: &mut State, msg: Msg) -> Effect<Msg> {
                 }
             }
         }
-        Msg::AskCancel => {
-            if s.confirm_discard {
-                s.confirm_discard = false;
-            } else if s.dirty {
-                s.confirm_discard = true;
-            } else {
-                return Effect::Task(Task::done(Msg::Cancel));
-            }
-        }
-        Msg::KeepEditing => s.confirm_discard = false,
         Msg::Cancel => {}
         Msg::SiteOnly(true) => {
             s.site.get_or_insert_default();
@@ -1374,16 +1367,6 @@ fn size_label(bytes: u64) -> String {
     }
 }
 
-/// The "discard your changes?" dialog's context line.
-fn discard_context(s: &State) -> String {
-    let what = if s.title.trim().is_empty() {
-        type_label(&s.kind).to_lowercase()
-    } else {
-        s.title.trim().to_owned()
-    };
-    format!("edit · {}", ui::ellipsize(&what, 40))
-}
-
 /// The custom fields of an item, and the picker that adds one of a kind.
 fn custom_fields(fields: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
     ui::card(
@@ -1496,7 +1479,7 @@ pub fn view(s: &State) -> Element<'_, Msg> {
         UiKind::Ghost,
         ButtonSize::Regular,
         Some("Esc"),
-        Some(Msg::AskCancel),
+        Some(Msg::Cancel),
     )
     .into();
     let mut page = blocks::pane_column(
@@ -1664,7 +1647,10 @@ pub fn view(s: &State) -> Element<'_, Msg> {
         ));
     }
 
-    let agent = pick(|f| agent_kind(&f.kind));
+    let mut agent = pick(|f| agent_kind(&f.kind));
+    if s.not_offered_to_ssh() {
+        agent.push(ui::hint(NOT_OFFERED_TO_SSH).into());
+    }
     if !agent.is_empty() {
         form = form.push(blocks::section(
             "ssh-agent",
@@ -1814,26 +1800,6 @@ pub fn view(s: &State) -> Element<'_, Msg> {
     page.into()
 }
 
-/// `page` (the framed pane) with the "discard your changes?" dialog on top while it is open.
-/// Esc keeps editing, Enter discards.
-pub fn overlay<'a>(s: &'a State, page: Element<'a, Msg>) -> Element<'a, Msg> {
-    if !s.confirm_discard {
-        return page;
-    }
-    blocks::confirm(
-        page,
-        discard_context(s),
-        "Discard your changes?",
-        vec![
-            ui::small("Nothing you changed here has been saved. Discarding can't be undone.")
-                .color(color::text_muted())
-                .into(),
-        ],
-        ("Keep editing", Msg::KeepEditing),
-        ("Discard", UiKind::Danger, Some(Msg::Cancel)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1966,7 +1932,7 @@ mod tests {
         update(&mut s, Msg::RemoveField(2));
         assert_eq!(s.draft().unwrap().fields.len(), 1);
         update(&mut s, Msg::RemoveField(1));
-        assert!(s.draft().unwrap_err().contains("needs a row"));
+        assert!(s.draft().unwrap_err().contains("needs at least one field"));
     }
 
     fn login_view() -> ItemView {
@@ -2282,7 +2248,7 @@ mod tests {
     }
 
     #[test]
-    fn cancel_asks_only_when_something_changed() {
+    fn only_a_real_change_makes_it_dirty() {
         let mut s = State::edit(&login_view());
         // Revealing a value to edit it isn't a change by itself.
         let e = update(&mut s, Msg::RevealToEdit(1));
@@ -2294,19 +2260,9 @@ mod tests {
             .unwrap();
         update(&mut s, m);
         assert!(!s.dirty);
-        assert!(matches!(update(&mut s, Msg::AskCancel), Effect::Task(_)));
-        assert!(!s.confirm_discard);
-
         update(&mut s, Msg::Title("Example 2".into()));
         assert!(s.dirty);
-        assert!(matches!(update(&mut s, Msg::AskCancel), Effect::None));
-        assert!(s.confirm_discard, "the dialog opens instead of closing");
         let _ = view(&s);
-        update(&mut s, Msg::AskCancel);
-        assert!(!s.confirm_discard, "Esc on the dialog keeps editing");
-        update(&mut s, Msg::AskCancel);
-        update(&mut s, Msg::KeepEditing);
-        assert!(!s.confirm_discard);
     }
 
     #[test]

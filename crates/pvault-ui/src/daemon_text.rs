@@ -28,7 +28,7 @@ pub fn split_unverified(app: &str) -> (&str, Option<&str>) {
 pub use pvault_core::client::KEYRING_VAULT_NAME;
 
 /// D73: what the window says while `SessionStatus::keyring_claim_pending` is set.
-pub const KEYRING_CLAIM_PENDING: &str = "the old Keyring vault isn't claimed yet: this computer's apps get no keyring items until `pvault keyring claim` runs on the computer it belongs to";
+pub const KEYRING_CLAIM_PENDING: &str = "the old Keyring vault isn't claimed yet: programs get none of their saved secrets here until you run `pvault keyring claim` on the computer it belongs to";
 
 /// The daemon's own generation records (secure notes, one per device each, in the Keyring vault):
 /// D63's "pvault: remembered keyring apps, device <16 hex> (kept by the daemon, D63; don't edit)"

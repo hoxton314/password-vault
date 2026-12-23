@@ -204,7 +204,7 @@ fn heads<'a>(s: &'a State, vaults: &'a [VaultSummary]) -> Element<'a, Msg> {
     }
     if h.vaults.is_empty() {
         c = c.push(ui::hint(
-            "This daemon reports the account head only; vault heads come with a newer daemon.",
+            "This version shows only the account's fingerprint, not each vault's.",
         ));
     }
     if let Some(t) = h.synced_ms {

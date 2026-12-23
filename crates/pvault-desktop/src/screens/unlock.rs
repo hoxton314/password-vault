@@ -73,6 +73,8 @@ pub struct State {
     pub wrong: bool,
     /// The last attempt couldn't reach the server.
     pub unreachable: bool,
+    /// The rescue copy on this computer, by its date (looked for when the server is away).
+    pub rescue: Option<i64>,
     /// Why the daemon asked for the master password instead of the PIN (its own words).
     pub mp_reason: Option<String>,
 }
@@ -96,6 +98,8 @@ pub enum Msg {
     Retry,
     /// The daemon answered.
     Done(Outcome),
+    /// The rescue copy's date, if there is one on this computer.
+    Rescue(Option<i64>),
     /// D63: Lock, closing the Keyring the daemon keeps open.
     CloseKeyring,
     /// The lock went through (the status follows).
@@ -156,7 +160,7 @@ pub fn reason_line(r: LockReason) -> Option<&'static str> {
         LockReason::ScreenLocked => "Locked on screen lock",
         LockReason::Suspend => "Locked before sleep",
         LockReason::MpExpired => "Locked: the master password is due",
-        LockReason::Shutdown => "Locked when the daemon stopped",
+        LockReason::Shutdown => "Locked when Password Vault stopped",
         LockReason::SessionEnded => "Locked: the server ended the session",
         LockReason::LoggedOut => "Locked when you signed out of the desktop",
         LockReason::Other => return None,
@@ -226,6 +230,7 @@ pub fn enter(ctx: &Ctx<'_>) -> (State, Effect<Msg>) {
         error: None,
         wrong: false,
         unreachable: false,
+        rescue: None,
         mp_reason: None,
     };
     (s, Effect::Focus(focus_id(mode)))
@@ -318,6 +323,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
             }
         }
         Msg::Closed => return Effect::RefreshStatus,
+        Msg::Rescue(t) => s.rescue = t,
         Msg::Done(o) => {
             s.busy = false;
             match o {
@@ -348,6 +354,10 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 Err(e) if matches!(e.code, Some(ErrorCode::Network | ErrorCode::Timeout)) => {
                     s.unreachable = true;
                     s.error = Some(e.message.clone());
+                    return Effect::Task(iced::Task::perform(
+                        async { rescue_copy_date() },
+                        Msg::Rescue,
+                    ));
                 }
                 Err(e) if e.is_cancel() => {}
                 Err(e) => s.error = Some(e.text()),
@@ -355,6 +365,35 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         }
     }
     Effect::None
+}
+
+/// When the rescue copy on this computer was written (ms), if there is one. Only the file's
+/// date: nothing in it is read.
+fn rescue_copy_date() -> Option<i64> {
+    let paths = pvault_native::paths::Paths::from_env().ok()?;
+    copy_date(&pvault_native::rescue_copy::copy_path(&paths.data_dir))
+}
+
+fn copy_date(file: &std::path::Path) -> Option<i64> {
+    let m = std::fs::metadata(file).ok().filter(|m| m.is_file())?;
+    let t = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    i64::try_from(t.as_millis()).ok()
+}
+
+/// What still works while the server is away.
+pub fn offline_text(rescue: Option<i64>) -> String {
+    match rescue {
+        Some(t) => format!(
+            "You can still read your passwords from the rescue copy of {}: run pvault rescue in \
+             a terminal.",
+            parts::date(t)
+        ),
+        None => "There is no copy of your passwords on this computer to open meanwhile.".into(),
+    }
 }
 
 /// The 44 px sunken secret input of `L-Unlock` (Fira Code 18/500); no handlers = disabled.
@@ -404,7 +443,7 @@ fn unsealing<'a>() -> Element<'a, Msg> {
     column![
         bar,
         row![
-            ui::caption("TPM is unsealing your vault key").width(Length::Fill),
+            ui::caption("Checking your PIN").width(Length::Fill),
             ui::mono_caption("about 1 s"),
         ]
     ]
@@ -468,10 +507,9 @@ pub fn view<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
             parts::spans(vec![
                 parts::plain("Unlocking needs "),
                 parts::mono_span(host),
-                parts::plain(
-                    ". Nothing is stored on this device, so there is nothing to open offline.",
-                ),
+                parts::plain("."),
             ]),
+            parts::note(offline_text(s.rescue)).into(),
             parts::spans(vec![
                 parts::plain("•  Is Tailscale up? "),
                 parts::command_span("tailscale status"),
@@ -513,9 +551,7 @@ pub fn view<'a>(s: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     } else if busy {
         match s.mode {
             Mode::Pin => String::new(),
-            Mode::Password => {
-                "Deriving keys and signing in. If your security key blinks, touch it.".into()
-            }
+            Mode::Password => "Signing in. If your security key blinks, touch it.".into(),
         }
     } else {
         match s.mode {
@@ -737,6 +773,31 @@ mod tests {
         let _: Element<'_, Msg> = view(&s, &c);
         let _: Element<'_, Msg> = footer_right(false, &c);
         let _: Element<'_, Msg> = footer_right(true, &ctx(&st));
+    }
+
+    #[test]
+    fn a_rescue_copy_is_offered_only_when_there_is_one() {
+        let dir = std::env::temp_dir().join(format!("pvault-rescue-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("copy");
+        assert_eq!(copy_date(&file), None);
+        assert_eq!(copy_date(&dir), None, "a directory isn't a copy");
+        std::fs::write(&file, b"synthetic").unwrap();
+        let at = copy_date(&file);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(at.is_some_and(|t| t > 1_700_000_000_000));
+        let t = offline_text(Some(1_794_746_096_000));
+        assert!(
+            t.contains("2026-11-15") && t.contains("pvault rescue"),
+            "{t}"
+        );
+        assert!(!offline_text(None).contains("pvault rescue"));
+        let st = status(SessionState::Locked);
+        let c = ctx(&st);
+        let (mut s, _) = enter(&c);
+        update(&mut s, Msg::Rescue(at), &c);
+        assert_eq!(s.rescue, at);
+        let _: Element<'_, Msg> = view(&s, &c);
     }
 
     /// Board 12's lock screens: the title and the reason line from the status.

@@ -520,7 +520,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome, ctx: &Ctx<'_>) -> Effect<Msg> {
             Effect::Notify(Toast::safe("Recovery cancelled.")).and(status(s))
         }
         _ => {
-            s.error = Some("Unexpected answer from the daemon.".into());
+            s.error = Some("Something went wrong: an unexpected answer. Try again.".into());
             Effect::None
         }
     }
@@ -664,7 +664,7 @@ fn blocks<'a>(s: &'a State, ctx: &Ctx<'a>, compact: bool) -> Vec<Element<'a, Msg
                 "",
             ));
             v.push(parts::skeleton_bar(480.0, 64.0, color::raised()));
-            v.push(ui::hint("Asking the daemon…").into());
+            v.push(ui::hint("Checking…").into());
         }
         Phase::Start => {
             v.push(head(

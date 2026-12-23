@@ -5,6 +5,12 @@
 //!
 //! Every client calls [`clean_display_text`] (FFI: `clean_display_text`; WASM: `cleanDisplayText`)
 //! instead of keeping its own list.
+//!
+//! [`fold`] is the other helper here: one way to compare text a person types with text that is
+//! stored (search boxes, sorting by title, the form classifier).
+
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 /// Whether `c` is a Unicode format or bidi character (category `Cf`, plus the line and paragraph
 /// separators): invisible, and able to reorder or hide what is shown around it.
@@ -57,9 +63,49 @@ pub fn clean_display_text(s: &str) -> String {
         .collect()
 }
 
+/// `s` folded for searching and sorting: compatibility forms and case are the same, combining
+/// marks are dropped (`ó` → `o`, `ź` → `z`), and the letters Unicode doesn't take apart lose their
+/// stroke (`ł` → `l`). So "lodz" finds "Łódź", and Ł sorts with L. Everything else (spaces,
+/// punctuation, digits, other scripts) stays. Never use it to decide where a password may go.
+pub fn fold(s: &str) -> String {
+    s.nfkc()
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .map(|c| match c {
+            'ł' => 'l',
+            'ß' => 's',
+            'ø' => 'o',
+            'đ' => 'd',
+            c => c,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_ignores_case_and_accents() {
+        for (input, want) in [
+            ("Łódź", "lodz"),
+            ("ŻÓŁW", "zolw"),
+            ("żółw", "zolw"),
+            // Already decomposed text (as macOS writes it) is the same.
+            ("Z\u{307}o\u{301}łw", "zolw"),
+            ("zażółć gęślą jaźń", "zazolc gesla jazn"),
+            ("Café Ørsted", "cafe orsted"),
+            // Everything a search may contain stays.
+            ("Alice@Example.com/a-b_c?d=1", "alice@example.com/a-b_c?d=1"),
+            ("two  words ", "two  words "),
+            ("日本 👍", "日本 👍"),
+            ("", ""),
+        ] {
+            assert_eq!(fold(input), want, "{input:?}");
+        }
+    }
 
     #[test]
     fn removes_controls_bidi_and_zero_width() {

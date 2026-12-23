@@ -133,6 +133,12 @@ fn list_search_and_order() {
         let got: Vec<&str> = s.visible().map(|r| r.title.as_str()).collect();
         assert_eq!(got, want, "query {q}");
     }
+    let mut polish = loaded(
+        &st,
+        vec![entry("l", "Łódź", OtpKindView::Totp, Some("123456"))],
+    );
+    polish.query = "lodz".into();
+    assert_eq!(polish.visible().count(), 1, "Polish letters don't matter");
     // The targets: no Keyring vault; logins with a code say a replace.
     let t = view::target_choices(&s);
     assert_eq!(t[0].target, Target::New("v1".into()));

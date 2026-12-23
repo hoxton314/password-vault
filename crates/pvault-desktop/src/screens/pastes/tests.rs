@@ -174,6 +174,11 @@ fn list_keeps_the_daemons_order_and_filters() {
     assert_eq!(ids, ["p3"], "file names match, case-insensitively");
     update(&mut s, Msg::Filter("SYNTHETIC P1".into()), &c);
     assert_eq!(visible(&s).len(), 1);
+    if let Some(l) = s.list.as_mut() {
+        l.entries[2].file_name = Some("Umowa Łódź.pdf".into());
+    }
+    update(&mut s, Msg::Filter("lodz".into()), &c);
+    assert_eq!(visible(&s)[0].id, "p3", "Polish letters don't matter");
     update(&mut s, Msg::Escape, &c);
     assert!(s.filter.is_empty(), "Esc clears the filter");
 }

@@ -350,7 +350,7 @@ fn body<'a>(open: &'a Open, look: &Look) -> Column<'a, Message> {
             let (name, _) = split_unverified(&app);
             let prog = look.program.clone().unwrap_or_default();
             let sub = if look.unverified.is_some() {
-                "The daemon couldn't verify this program"
+                "Password Vault couldn't check which program this is"
             } else {
                 "Keyring request (Secret Service)"
             };
@@ -1190,7 +1190,7 @@ fn unsealing<'a>() -> Element<'a, Message> {
     column![
         bar,
         row![
-            ui::caption("TPM is unsealing your vault key").width(Length::Fill),
+            ui::caption("Checking your PIN").width(Length::Fill),
             ui::mono_caption("about 1 s"),
         ]
     ]

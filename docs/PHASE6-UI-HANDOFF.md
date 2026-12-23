@@ -27,8 +27,9 @@ extension filled / confirm outcome / 20 done today, Health · overview / reused)
 
 ## Desktop (board 19, `crates/pvault-desktop`)
 
-Sidebar: a **HEALTH** group with **Rotation queue** (count = `ready` + `waiting` + `needs_you` lengths;
-amber) and **Vault health** ("5 lists"). The existing `View::NeedsRotation` becomes the queue screen.
+Sidebar: a **HEALTH** group with **Rotation queue** (count = `ready` + `waiting` + `needs_you` lengths,
+without the entries set to "Never ask again"; asked for on unlock and on every change, so it is never
+stale (D123); amber) and **Vault health** ("5 lists"). The existing `View::NeedsRotation` becomes the queue screen.
 Footer as board 19 (connection, "Extension paired · Edge on Linux" from the paired-browsers list).
 
 ### Queue screen (`RotationQueue { vault_id: None, day_start_ms }`, refresh on `Event::RotationChanged`)
@@ -40,57 +41,65 @@ Footer as board 19 (connection, "Extension paired · Edge on Linux" from the pai
 - **Card** = first `ready` entry (or the one the owner picked): initial tile, title, `username · host`,
   badge "#{position} · {category label}". Four steps (board):
   1. **Open the change-password page**: subtitle = first plan step URL (`RotationDiscoveryPlan`).
-     Button **Open** (Enter) → `RotationOpen`. `ExtensionNotConnected` → inline "Open the extension
-     in Edge" + a copy button for the URL (the owner can open it by hand). Opening doesn't start the
+     Button **Open** (Enter) → `RotationOpen`. `ExtensionNotConnected` → inline "No paired
+     browser is connected. Open your browser, or copy the link." + a copy button for the URL (D123: any
+     paired browser, not only our extension). Opening doesn't start the
      attempt: the extension does. When the first URL is a learned one on another host (`other_host`
      on the plan's `learned` step), the step shows rule 5's warning and the button reads **Open
      anyway**.
-  2. **Generate the new password**: subtitle "{length} characters · ≈ {entropy_bits} bits · kept as
-     pending" after success. Button **Generate** → `RotationGenerate { base_revision }` (starts the
+  2. **Generate the new password**: subtitle "{length} characters · ≈ {entropy_bits} bits · not in
+     use yet" after success. Button **Generate** → `RotationGenerate { base_revision }` (starts the
      attempt if pending). Errors (also for a typed password, below): `Network` → "Couldn't check the new password against breach lists.
      Nothing was saved. Retry"; `Rotation` with a policy code (`below_floor`, …) → offer the presets
      (alphanumeric, max 16) as `RotationAction::SetGeneratorPolicy` and retry; `Conflict` → refresh.
      `page_rules_ignored` / `override_status: invalid` → a short note.
-  3. **Fill in the browser**: **status line only, no button** (owner answer Q4, a board deviation):
-     "Use **Fill and submit** in the extension panel on that page". Done when `sub_step` is
-     `submitted`/`verifying`.
+  3. **Fill it in your browser**: **status line only, no button** (owner answer Q4, a board deviation):
+     "On the site's change page, enter the old and the new password and save. If your browser offers to
+     fill the new one, let it." Done when `sub_step` is `submitted`/`verifying`.
   4. **Confirm it worked**: outcomes row (board): **Rotated** (R) → `Confirm`; **Skip for now** (S) →
      `Skip{day|week|month|never}` (a small menu); **Account closed** (C) → `AccountClosed{closed|
      abandoned}` (abandoned: suggest a random password first, §3.1); **Site broken** (B) →
      `SiteBroken`. Plus "The site refused it" → `RejectCandidate` (back to step 2). Text: "Until you
-     pick, both passwords are kept: the new one as pending, the old one in history."
-- Card extras (not on the board, spec): **sub-task checklist** when `subtasks` (§2.7: "Re-enrol 2FA,
-  the seed was in the export" / "Review the note"), dismiss → `DismissSubtask`; **D37 reminder** on
+     say how it went, both passwords are kept."
+- Card extras (not on the board, spec): **sub-task checklist** when `subtasks` (§2.7: "Set up 2FA
+  again: its secret was in the exported file" / "Review the note"), dismiss → `DismissSubtask`; **D37 reminder** on
   pinned items after Rotated ("Update this password's copy in the Google and Apple password
-  managers"); "your group partner was rotated" hint when `reuse_group_size` drops (§3.2).
+  managers"); "another item with the same password was rotated" hint when `reuse_group_size` drops (§3.2).
 - **Up next** list: following `ready` entries, "#n", title, `why[0].label`.
 - **Unconfirmed banner** for each id in `unconfirmed`: "Unconfirmed password change: try the new
   password on the site". Actions: **New one works** → `ResolveUnconfirmed{candidate}`, **Old one still
   works** → `ResolveUnconfirmed{current}`, "Never submitted" → `Abandon`.
-- **Waiting** (snoozed / retry later, with dates; "never" = "Snoozed") and **Needs you** (site broken
-  3 times; "Try again" → `Start`) sections, collapsed.
-- **Triage** (§2.0 step 2): multi-select in the list → `RotationBulk` with Skip / AccountClosed / Pin /
-  SetCategory / Flag; per-item: pin as root account, category override (`SetCategory`, show
+- **Waiting** (snoozed / retry later, with dates), **Never ask again** (its own list, D123; "Ask again
+  tomorrow" → `Skip{day}`) and **Needs you** (site broken 3 times; "Try again" → `Start`) sections,
+  collapsed.
+- **Open item** (D123) on the card, the unconfirmed banner and every row of these sections. "Open
+  rotation queue" on an item opens this screen at that item: on the card when it is ready, else its
+  section opens and a line says why it waits.
+- **Change several at once** (§2.0 step 2): multi-select in the list → `RotationBulk` with Skip /
+  AccountClosed / Pin ("Put first" / "Normal order") / SetCategory; per-item: the same pin, category
+  override (`SetCategory`, show
   `category_override_invalid`), learned URL (`SetChangeUrl`, warn on `other_host`).
 - **20 done today** (board state): when `rotated_today ≥ daily_goal`: "{n} done today.", one sentence
   from the data ("{remaining} left … at this pace, done in {estimated_days_left} days"; only claim
   "Mail, banking and both identity providers are rotated" if no tier ≤ 2 entry remains), **Keep
   going** / **Done for today**.
-- Empty state: "Nothing to rotate." Discovery summary (§2.4) as a small footer in health or queue:
-  "Pages found: learned n · Apple list n · well-known n · by hand n · median {median_locating_ms}".
+- Empty state: "Nothing to rotate." Discovery summary (§2.4) as a small footer in health and
+  queue, once a page was found: "Change-password pages found: n remembered from last time, n from a
+  public list, n from the site itself, n by hand. Finding one usually takes {median_locating_ms}."
 
 ### Health screen (`HealthReport`, refresh on `Event::HealthUpdated`)
 
 - "VAULT HEALTH · checked {checked_at, relative}" (`check.state`: running → "checking {done}/{total}";
-  failed → "breach check failed ({code}) · Check now" → `HealthCheckNow`); title "{counts.logins}
+  failed → "couldn't check the breach lists · Check now" → `HealthCheckNow`); title "{counts.logins}
   items checked".
-- Five cards (board): **Leaked** = `leaked + breached` (owner answer Q5: merged count, split shown
-  inside: "imported from a plain file" / "in a breach list"); **Reused** (`reused`, "same password in
+- Five cards (board): **Leaked** = the items that are leaked or breached, each counted once, so the
+  card, the title and the list agree (D123; owner answer Q5: merged, split shown inside: "n items ·
+  n in a breach list · n imported from a plain file"); **Reused** (`reused`, "same password in
   more than one item"); **Weak** ("under 60 bits"); **Old** ("unchanged for 3 years or more");
   **Missing 2FA** ("site offers it, item has no code or passkey"). Each card opens its list.
 - "Fix in this order" box and **Start with leaked** (Enter) → `HealthAddToQueue` for the leaked list,
   then the queue.
-- Lists: rows from `items` with that finding; "Add to rotation queue" per row / per list →
+- Lists: rows from `items` with that finding; **Open item** (D123) and "Add to rotation queue" per row / per list →
   `HealthAddToQueue { reason }` (`breached`, `reused`, `weak`, `manual`). **Reused** groups by
   `reuse_groups` with "Rotate these {n}" and the note "Grouped by shared password, compared on this
   computer only. The server never learns which items match." Abandoned items (`abandoned: true`) show
