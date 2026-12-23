@@ -887,6 +887,8 @@ pub enum RowMark {
     Rotation,
     /// Sensitive: asks again.
     Sensitive,
+    /// Marked for an action on several items: a check in the avatar's place.
+    Marked,
 }
 
 /// A two-line list row, 44 px: avatar, title (medium), mono subtitle, trailing marks. Long text
@@ -929,14 +931,18 @@ pub fn list_row_with_icon<'a, M: Clone + 'a>(
                 color::text_muted()
             }),
     ];
-    let mut r = row![
-        crate::item_icon::item_tile(title, 24.0, icon),
-        container(lines).width(Length::Fill).clip(true)
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    let lead = if marks.contains(&RowMark::Marked) {
+        crate::blocks::accent_tile(Icon::Check, 24.0)
+    } else {
+        crate::item_icon::item_tile(title, 24.0, icon)
+    };
+    let mut r = row![lead, container(lines).width(Length::Fill).clip(true)]
+        .spacing(10)
+        .align_y(Alignment::Center);
     for m in marks {
-        r = r.push(match m {
+        let icon = match m {
+            // The leading tile shows it.
+            RowMark::Marked => continue,
             RowMark::Rotation if selected => icons::icon(
                 Icon::Rotate,
                 16.0,
@@ -947,7 +953,8 @@ pub fn list_row_with_icon<'a, M: Clone + 'a>(
                 icons::icon(Icon::Lock, 16.0, color::on_selection_muted())
             }
             RowMark::Sensitive => icons::icon(Icon::Lock, 16.0, color::text_muted()),
-        });
+        };
+        r = r.push(icon);
     }
     button_w(centered(r))
         .width(Length::Fill)

@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::text_editor;
+use pvault_core::text::fold;
 use pvault_native::ipc::{
     DeviceView, ErrorCode, Event, PasteDraftView, PasteEntryState, PasteKind, PasteLifetime,
     PasteListView, PasteSendContent, PasteServiceState, PasteSettingsChange, PasteSettingsView,
@@ -399,12 +400,13 @@ fn load(s: &mut State) -> Effect<Msg> {
 }
 
 /// The entries the list shows now: the daemon's order (pinned first, then newest), filtered by
-/// the text the user typed (paste.md §5.1: text previews, titles, file names, case-insensitive).
+/// the text the user typed (paste.md §5.1: text previews, titles, file names; case and accents
+/// don't matter).
 pub fn visible(s: &State) -> Vec<&PasteSummary> {
     let Some(l) = &s.list else {
         return Vec::new();
     };
-    let q = s.filter.trim().to_lowercase();
+    let q = fold(s.filter.trim());
     l.entries
         .iter()
         .filter(|e| q.is_empty() || matches(e, &q))
@@ -415,7 +417,7 @@ fn matches(e: &PasteSummary, q: &str) -> bool {
     [&e.preview, &e.title, &e.file_name]
         .into_iter()
         .flatten()
-        .any(|t| t.to_lowercase().contains(q))
+        .any(|t| fold(t).contains(q))
 }
 
 fn entry<'a>(s: &'a State, id: &str) -> Option<&'a PasteSummary> {
@@ -470,7 +472,10 @@ pub fn link_target(text: &str) -> Option<&str> {
 
 /// Opens `url` in the default browser on a click (never on its own): `xdg-open` with the URL as
 /// its only argument (it starts with `http`, so it can't be read as an option).
-fn open_url(url: &str) -> Effect<Msg> {
+pub fn open_url<M: Send + 'static>(
+    url: &str,
+    done: impl Fn(Result<(), String>) -> M + Send + 'static,
+) -> Effect<M> {
     #[cfg(unix)]
     {
         let url = url.to_owned();
@@ -491,12 +496,12 @@ fn open_url(url: &str) -> Effect<Msg> {
                 .await
                 .unwrap_or_else(|e| Err(e.to_string()))
             },
-            Msg::Opened,
+            done,
         ))
     }
     #[cfg(not(unix))]
     {
-        let _ = url;
+        let _ = (url, done);
         Effect::Notify(Toast::info("Opening links isn't available here yet."))
     }
 }
@@ -813,11 +818,11 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 return Effect::None;
             }
             if let Some(u) = e.page_url.as_deref().and_then(link_target) {
-                return open_url(u);
+                return open_url(u, Msg::Opened);
             }
             match (&e.preview, e.preview_truncated) {
                 (Some(p), false) => match link_target(p) {
-                    Some(u) => open_url(u),
+                    Some(u) => open_url(u, Msg::Opened),
                     None => Effect::None,
                 },
                 // A long URL: its whole text first, then open (`Shown` with a link opens).
@@ -947,7 +952,7 @@ pub fn update(s: &mut State, msg: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
         },
         Msg::Opened(r) => {
             if let Err(e) = r {
-                s.error = Some(format!("Couldn't run xdg-open: {e}"));
+                s.error = Some(format!("Couldn't open your browser: {e}"));
             }
             Effect::None
         }
@@ -1101,7 +1106,7 @@ fn on_reply(s: &mut State, op: Op, o: Outcome, ctx: &Ctx<'_>) -> Effect<Msg> {
         ) => {
             if let Some(id) = k.strip_prefix("open:") {
                 return match text.expose_str().and_then(link_target) {
-                    Some(u) if id == paste_id && !secret => open_url(u),
+                    Some(u) if id == paste_id && !secret => open_url(u, Msg::Opened),
                     _ => Effect::None,
                 };
             }

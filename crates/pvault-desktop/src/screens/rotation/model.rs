@@ -105,9 +105,32 @@ pub fn entry<'a>(q: &'a RotationQueueView, id: &str) -> Option<&'a RotationEntry
         .find(|e| e.item_id == id)
 }
 
-/// The sidebar count: everything still in the queue (handoff: ready + waiting + needs you).
+/// The owner said "Never ask again": still in the daemon's waiting list, but not work to do.
+pub fn never(e: &RotationEntryView) -> bool {
+    matches!(e.availability, AvailabilityView::Snoozed { until: None })
+}
+
+/// The waiting entries that come back by themselves.
+pub fn waiting(q: &RotationQueueView) -> Vec<&RotationEntryView> {
+    q.waiting.iter().filter(|e| !never(e)).collect()
+}
+
+/// The entries set to "Never ask again".
+pub fn never_again(q: &RotationQueueView) -> Vec<&RotationEntryView> {
+    q.waiting.iter().filter(|e| never(e)).collect()
+}
+
+/// Everything there is to do: ready, waiting (without "Never ask again") and needs you.
+pub fn active(q: &RotationQueueView) -> impl Iterator<Item = &RotationEntryView> {
+    q.ready
+        .iter()
+        .chain(q.waiting.iter().filter(|e| !never(e)))
+        .chain(&q.needs_you)
+}
+
+/// The sidebar count: what the screen lists as work ([`active`]).
 pub fn queue_count(q: &RotationQueueView) -> usize {
-    q.ready.len() + q.waiting.len() + q.needs_you.len()
+    active(q).count()
 }
 
 /// A category code as a label (core's), the code itself if this build doesn't know it.
@@ -191,7 +214,7 @@ pub fn day_sentence(q: &RotationQueueView) -> String {
     let mut s = String::new();
     let top = top_tiers_done(q);
     if top {
-        s.push_str("Pinned accounts, mail, identity providers and banking are rotated. ");
+        s.push_str("The accounts you put first, mail, sign-in providers and banking are rotated. ");
     }
     s.push_str(&format!("{} left", p.remaining));
     if top && p.remaining > 0 {
@@ -219,7 +242,7 @@ pub fn waiting_note(e: &RotationEntryView, offset_ms: i64) -> String {
     };
     match e.availability {
         AvailabilityView::Snoozed { until: Some(t) } => format!("Snoozed until {}", d(t)),
-        AvailabilityView::Snoozed { until: None } => "Snoozed".into(),
+        AvailabilityView::Snoozed { until: None } => "Never ask again".into(),
         AvailabilityView::RetryLater { after } => format!("Retry after {}", d(after)),
         AvailabilityView::NeedsYou => "Needs you".into(),
         AvailabilityView::Ready | AvailabilityView::Unknown => String::new(),
@@ -234,17 +257,52 @@ pub fn broken_note(e: &RotationEntryView) -> String {
     }
 }
 
-/// The discovery footer (§2.4): "Pages found: learned 3 · Apple list 5 · well-known 2 · by hand 1
-/// · median 1 min 05 s".
-pub fn discovery_line(d: &DiscoverySummaryView) -> String {
-    let mut s = format!(
-        "Pages found: learned {} · Apple list {} · well-known {} · by hand {}",
-        d.learned, d.quirks, d.well_known, d.by_hand
-    );
-    if let Some(ms) = d.median_locating_ms {
-        s.push_str(&format!(" · median {}", fmt_duration(ms.div_ceil(1000))));
+/// How the change pages were found so far (§2.4), in a sentence; `None` before the first one.
+pub fn discovery_line(d: &DiscoverySummaryView) -> Option<String> {
+    let parts: Vec<String> = [
+        (d.learned, "remembered from last time"),
+        (d.quirks, "from a public list"),
+        (d.well_known, "from the site itself"),
+        (d.by_hand, "by hand"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, how)| format!("{n} {how}"))
+    .collect();
+    if parts.is_empty() {
+        return None;
     }
-    s
+    let mut s = format!("Change-password pages found: {}.", parts.join(", "));
+    if let Some(ms) = d.median_locating_ms {
+        s.push_str(&format!(
+            " Finding one usually takes {}.",
+            fmt_duration(ms.div_ceil(1000))
+        ));
+    }
+    Some(s)
+}
+
+/// Why the daemon refused a queue action, in words that fit after a title or a count ("Mail:
+/// changed in the meantime"). The code itself is never shown.
+pub fn refusal(code: &str) -> &'static str {
+    match code {
+        "conflict" => "changed in the meantime",
+        "wrong_rotation_state" => "already at another step",
+        "unresolved_candidate" => "waiting for you to say which password works",
+        "no_open_attempt" => "not started yet",
+        "not_in_queue" => "no longer in the queue",
+        "not_found" => "no longer there",
+        "not_a_login" => "not a login",
+        "candidate_not_saved" => "the new password wasn't saved, so don't use it",
+        "candidate_exists" => "a new password is already waiting",
+        "no_candidate" => "no new password yet",
+        "bad_change_url" => "the address must start with https://",
+        "empty_password" => "the password is empty",
+        "network" => "the server can't be reached",
+        "locked" => "the vault is locked",
+        c if is_policy_code(c) => "the password rules can't be used",
+        _ => "something went wrong",
+    }
 }
 
 /// The URL of the plan's first step that has one (Open's subtitle and the copy button).
@@ -342,29 +400,30 @@ impl Preset {
     }
 }
 
-/// The candidate line under "Generate": "24 characters · ≈ 150 bits · kept as pending".
+/// The candidate line under "Generate": "24 characters · ≈ 150 bits · not in use yet".
 pub fn candidate_line(length: u64, bits: f64) -> String {
     format!(
-        "{length} characters · ≈ {} bits · kept as pending",
+        "{length} characters · ≈ {} bits · not in use yet",
         bits.max(0.0).round() as u64
     )
 }
 
-/// A bulk result's failures in a sentence: "2 not changed: conflict (2)".
+/// A bulk result's failures in a sentence: "2 not changed: changed in the meantime (2)".
 pub fn failed_line(codes: &[String]) -> Option<String> {
     if codes.is_empty() {
         return None;
     }
     let mut counts: Vec<(&str, usize)> = Vec::new();
     for c in codes {
-        match counts.iter_mut().find(|(k, _)| *k == c.as_str()) {
+        let why = refusal(c);
+        match counts.iter_mut().find(|(k, _)| *k == why) {
             Some((_, n)) => *n += 1,
-            None => counts.push((c.as_str(), 1)),
+            None => counts.push((why, 1)),
         }
     }
     let list = counts
         .iter()
-        .map(|(c, n)| format!("{} ({n})", c.replace('_', " ")))
+        .map(|(why, n)| format!("{why} ({n})"))
         .collect::<Vec<_>>()
         .join(", ");
     Some(format!("{} not changed: {list}.", codes.len()))
@@ -450,6 +509,18 @@ mod tests {
         assert_eq!(position(&q, "b"), Some(2));
         assert_eq!(entry(&q, "n").unwrap().item_id, "n");
         assert_eq!(queue_count(&q), 4);
+        // "Never ask again" isn't work: it leaves the count and the waiting list.
+        let mut never = e("x");
+        never.availability = AvailabilityView::Snoozed { until: None };
+        let mut later = e("l");
+        later.availability = AvailabilityView::Snoozed { until: Some(1) };
+        let q2 = RotationQueueView {
+            waiting: vec![never, later],
+            ..q.clone()
+        };
+        assert_eq!(queue_count(&q2), 4);
+        assert_eq!(waiting(&q2).len(), 1);
+        assert_eq!(never_again(&q2)[0].item_id, "x");
         let mut x = e("a");
         x.username = Some("alice@example.com".into());
         x.host = Some("mail.example.com".into());
@@ -507,8 +578,8 @@ mod tests {
         q.ready = vec![low];
         assert_eq!(
             day_sentence(&q),
-            "Pinned accounts, mail, identity providers and banking are rotated. 355 left, all \
-             lower priority: at this pace, done in 18 days."
+            "The accounts you put first, mail, sign-in providers and banking are rotated. 355 \
+             left, all lower priority: at this pace, done in 18 days."
         );
         let mut bank = e("bank");
         bank.tier = 2;
@@ -524,7 +595,7 @@ mod tests {
     fn notes_and_lines() {
         let mut x = e("a");
         x.availability = AvailabilityView::Snoozed { until: None };
-        assert_eq!(waiting_note(&x, 0), "Snoozed");
+        assert_eq!(waiting_note(&x, 0), "Never ask again");
         x.availability = AvailabilityView::Snoozed {
             until: Some(1_794_746_096_000),
         };
@@ -544,12 +615,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            discovery_line(&d),
-            "Pages found: learned 3 · Apple list 5 · well-known 2 · by hand 1 · median 1 min 05 s"
+            discovery_line(&d).unwrap(),
+            "Change-password pages found: 3 remembered from last time, 5 from a public list, 2 \
+             from the site itself, 1 by hand. Finding one usually takes 1 min 05 s."
         );
+        assert_eq!(discovery_line(&DiscoverySummaryView::default()), None);
         assert_eq!(
             candidate_line(24, 149.6),
-            "24 characters · ≈ 150 bits · kept as pending"
+            "24 characters · ≈ 150 bits · not in use yet"
         );
         assert_eq!(
             failed_line(&[
@@ -558,9 +631,10 @@ mod tests {
                 "conflict".into()
             ])
             .unwrap(),
-            "3 not changed: conflict (2), wrong rotation state (1)."
+            "3 not changed: changed in the meantime (2), already at another step (1)."
         );
         assert_eq!(failed_line(&[]), None);
+        assert_eq!(refusal("a_code_from_later"), "something went wrong");
         assert_eq!(parse_goal(" 25 "), Some(25));
         assert_eq!(parse_goal("0"), None);
         assert_eq!(parse_goal("501"), None);

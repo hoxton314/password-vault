@@ -95,6 +95,8 @@ fn main() -> iced::Result {
         .subscription(app::App::subscription)
         .window(iced::window::Settings {
             size: iced::Size::new(1100.0, 720.0),
+            // The app closes itself: it asks about unsaved changes first.
+            exit_on_close_request: false,
             platform_specific: iced::window::settings::PlatformSpecific {
                 #[cfg(not(windows))]
                 application_id: pvault_native::desktop::APP_ID.into(),

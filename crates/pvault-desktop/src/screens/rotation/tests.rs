@@ -392,7 +392,7 @@ fn outcomes_menus_and_the_d37_reminder() {
     );
     assert_eq!(
         s.error.as_deref(),
-        Some("Not possible now: unresolved candidate.")
+        Some("Not possible now: waiting for you to say which password works.")
     );
     let e = on_key(&mut s, &key("b"), Modifiers::default(), false, &c).unwrap();
     assert!(matches!(
@@ -618,11 +618,19 @@ fn waiting_needs_you_and_try_again() {
     q.waiting = vec![w];
     q.needs_you = vec![n];
     let mut s = loaded(&c, q);
-    assert_eq!(sidebar_count(&s), Some(2));
+    assert_eq!(sidebar_count(&s), Some(1), "never ask again isn't counted");
     assert_eq!(card_id(&s), None);
-    update(&mut s, Msg::ToggleWaiting, &c);
+    update(&mut s, Msg::ToggleNever, &c);
     update(&mut s, Msg::ToggleNeeds, &c);
     let _ = view(&s, &c);
+    // "Never ask again" can be taken back.
+    let e = update(&mut s, Msg::AskAgain("w".into()), &c);
+    assert!(matches!(
+        e.request_list()[..],
+        [Request::RotationAction { item_id, action: RotationAction::Skip { snooze }, .. }]
+            if item_id == "w" && snooze == "day"
+    ));
+    s.busy = None;
     let e = update(&mut s, Msg::TryAgain("n".into()), &c);
     assert!(matches!(
         e.request_list()[..],
@@ -632,6 +640,59 @@ fn waiting_needs_you_and_try_again() {
             ..
         }]
     ));
+}
+
+/// "Open rotation queue" on an item, and what the queue says when it isn't on the card.
+#[test]
+fn the_queue_opens_at_the_asked_item() {
+    let st = status(SessionState::Unlocked);
+    let c = ctx(&st);
+    let full = || {
+        let mut q = queue(vec![entry("a", 1), entry("b", 1)]);
+        q.progress.rotated_today = 20;
+        let mut w = entry("w", 1);
+        w.availability = AvailabilityView::Snoozed {
+            until: Some(1_794_746_096_000),
+        };
+        let mut x = entry("x", 1);
+        x.availability = AvailabilityView::Snoozed { until: None };
+        q.waiting = vec![w, x];
+        q.needs_you = vec![entry("n", 1)];
+        q
+    };
+    // Asked before the queue came: shown once it does, also past the day's goal.
+    let (mut s, e) = enter(&c);
+    assert!(
+        update(&mut s, Msg::GoTo("b".into()), &c)
+            .requests()
+            .is_empty()
+    );
+    let e = reply(&mut s, e, ok(Reply::RotationQueue(full())), &c);
+    assert_eq!(card_id(&s), Some("b"));
+    assert!(s.keep_going && s.note.is_none());
+    assert!(matches!(
+        e.request_list()[..],
+        [Request::RotationDiscoveryPlan { item_id, .. }] if item_id == "b"
+    ));
+    for (id, says) in [
+        ("w", "Title w is waiting. Snoozed until 2026-11-15."),
+        (
+            "x",
+            "Title x is set to never ask again. See the list below.",
+        ),
+        ("n", "Title n needs you. See the list below."),
+        ("gone", "That item isn't in the queue any more."),
+    ] {
+        update(&mut s, Msg::GoTo(id.into()), &c);
+        assert_eq!(s.note.as_deref(), Some(says));
+        let _ = view(&s, &c);
+    }
+    assert!(s.waiting_open && s.never_open && s.needs_open);
+    assert_eq!(card_id(&s), Some("b"), "the card stays");
+    update(&mut s, Msg::DismissNote, &c);
+    assert!(s.note.is_none());
+    let e = update(&mut s, Msg::OpenItem("w".into()), &c);
+    assert!(matches!(e, Effect::OpenItem(ref id) if id == "w"));
 }
 
 #[test]
@@ -697,7 +758,10 @@ fn triage_bulk_and_per_item() {
         &c,
     );
     assert_eq!(after.requests(), ["rotation_queue"]);
-    assert_eq!(s.error.as_deref(), Some("1 not changed: conflict (1)."));
+    assert_eq!(
+        s.error.as_deref(),
+        Some("1 not changed: changed in the meantime (1).")
+    );
     assert_eq!(s.selected.iter().collect::<Vec<_>>(), ["b"]);
     // Per item: category override, pin, learned URL with the other-host warning.
     s.loading = false;

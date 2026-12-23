@@ -356,7 +356,7 @@ mod tests {
             e,
             Err(UiError::with_code(ErrorCode::Unsupported, "no")),
         );
-        assert!(s.error.as_deref().unwrap().starts_with("Not available"));
+        assert!(s.error.as_deref().unwrap().contains("isn't available"));
         let _ = section(&s);
     }
 

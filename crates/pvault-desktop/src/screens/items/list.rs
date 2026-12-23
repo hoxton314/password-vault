@@ -4,6 +4,7 @@
 
 use iced::widget::{Space, column, scrollable};
 use iced::{Element, Length, Padding};
+use pvault_core::text::fold;
 use pvault_native::ipc::{ItemSummary, VaultSummary, kinds};
 use pvault_ui::tokens::layout;
 use pvault_ui::widget::RowMark;
@@ -91,6 +92,21 @@ pub struct Filter {
 }
 
 impl Filter {
+    /// What the list is narrowed to ("Cards", "Personal · Cards"); `None` = every live item.
+    /// `vault` is the name of the filtered vault.
+    pub fn narrowed(&self, vault: &str) -> Option<String> {
+        let what = match (&self.kind, self.view) {
+            (Some(k), View::All) => Some(type_plural(k)),
+            (None, View::All) => None,
+            (_, v) => Some(v.label()),
+        };
+        match (self.vault.is_some(), what) {
+            (true, Some(w)) => Some(format!("{vault} · {w}")),
+            (true, None) => Some(vault.to_owned()),
+            (false, w) => w.map(str::to_owned),
+        }
+    }
+
     fn wants(&self, it: &ItemSummary) -> bool {
         if self.vault.as_ref().is_some_and(|v| *v != it.vault) {
             return false;
@@ -114,12 +130,13 @@ impl Filter {
     }
 }
 
-/// How well `it` matches the search terms: `None` = not at all; smaller = better.
-fn rank(it: &ItemSummary, terms: &[String]) -> Option<u8> {
+/// How well `it` matches the folded search terms (`None` = not at all; smaller = better), with its
+/// folded title, the sort key.
+fn rank(it: &ItemSummary, terms: &[String]) -> Option<(u8, String)> {
+    let title = fold(&it.title);
     if terms.is_empty() {
-        return Some(1);
+        return Some((1, title));
     }
-    let title = it.title.to_lowercase();
     let mut haystack = title.clone();
     for s in it
         .subtitle
@@ -128,33 +145,32 @@ fn rank(it: &ItemSummary, terms: &[String]) -> Option<u8> {
         .chain(it.tags.iter())
     {
         haystack.push('\n');
-        haystack.push_str(&s.to_lowercase());
+        haystack.push_str(&fold(s));
     }
     if !terms.iter().all(|t| haystack.contains(t.as_str())) {
         return None;
     }
-    Some(if title.starts_with(terms[0].as_str()) {
-        0
-    } else {
-        1
-    })
+    let r = u8::from(!title.starts_with(terms[0].as_str()));
+    Some((r, title))
 }
 
-/// The items the filter shows, in list order: search rank, then favourites, then title.
+/// The items the filter shows, in list order: search rank, then favourites, then title. Case and
+/// accents don't matter ("lodz" finds "Łódź", and Ł sorts with L).
 pub fn visible<'a>(items: &'a [ItemSummary], f: &Filter) -> Vec<&'a ItemSummary> {
-    let terms: Vec<String> = f.query.split_whitespace().map(str::to_lowercase).collect();
-    let mut v: Vec<(u8, &ItemSummary)> = items
+    let terms: Vec<String> = f.query.split_whitespace().map(fold).collect();
+    let mut v: Vec<(u8, String, &ItemSummary)> = items
         .iter()
         .filter(|it| f.wants(it))
-        .filter_map(|it| rank(it, &terms).map(|r| (r, it)))
+        .filter_map(|it| rank(it, &terms).map(|(r, title)| (r, title, it)))
         .collect();
-    v.sort_by(|(ra, a), (rb, b)| {
+    v.sort_by(|(ra, ta, a), (rb, tb, b)| {
         ra.cmp(rb)
             .then(b.favorite.cmp(&a.favorite))
-            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            .then_with(|| ta.cmp(tb))
+            .then_with(|| a.title.cmp(&b.title))
             .then_with(|| a.id.cmp(&b.id))
     });
-    v.into_iter().map(|(_, it)| it).collect()
+    v.into_iter().map(|(_, _, it)| it).collect()
 }
 
 /// Counts per view for the filter column (vault and type filters applied, no search).
@@ -180,10 +196,10 @@ pub fn step(visible: &[&ItemSummary], current: Option<&str>, delta: i32) -> Opti
     Some(visible[next].id.clone())
 }
 
-/// The letter group of a title in the list: its first letter, upper-cased (`Łódź` → `Ł`), or `#`
-/// for a title that starts with anything else.
+/// The letter group of a title in the list: its first letter without accents, upper-cased (`Łódź` →
+/// `L`, as the list sorts), or `#` for a title that starts with anything else.
 pub fn letter_of(title: &str) -> char {
-    match title.trim_start().chars().next() {
+    match fold(title.trim_start()).chars().next() {
         Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or(c),
         _ => '#',
     }
@@ -337,6 +353,7 @@ fn fit(width: f32, per_char: f32, marks: usize) -> usize {
 pub fn row_view<'a, M: Clone + 'a>(
     it: &'a ItemSummary,
     selected: bool,
+    marked: bool,
     width: f32,
     icon: Option<&pvault_ui::item_icon::IconImage>,
     on_press: M,
@@ -348,9 +365,13 @@ pub fn row_view<'a, M: Clone + 'a>(
     if it.sensitive {
         marks.push(RowMark::Sensitive);
     }
-    let title = ui::ellipsize(&it.title, fit(width, 7.6, marks.len()));
+    let n = marks.len();
+    if marked {
+        marks.push(RowMark::Marked);
+    }
+    let title = ui::ellipsize(&it.title, fit(width, 7.6, n));
     let sub = subtitle_of(it);
-    let sub = ui::ellipsize(&sub, fit(width, 7.3, marks.len()));
+    let sub = ui::ellipsize(&sub, fit(width, 7.3, n));
     ui::list_row_with_icon(&title, &sub, selected, &marks, icon, Some(on_press)).into()
 }
 
@@ -366,18 +387,48 @@ pub fn empty_state<'a, M: 'a>(heading: String, body: String) -> Element<'a, M> {
     pvault_ui::blocks::empty_state(None, heading, color::text(), ui::muted(body).into())
 }
 
-/// What the list says when it shows nothing.
-pub fn empty_text(f: &Filter, total_live: usize) -> (String, String) {
+/// After how many days the trash of the shown vault is deleted for good; `None` when it isn't
+/// known, or when the shown vaults differ.
+pub fn trash_days(vaults: Option<&[VaultSummary]>, vault: Option<&str>) -> Option<u32> {
+    let mut days = vaults?
+        .iter()
+        .filter(|v| vault.is_none_or(|id| v.id == id))
+        .filter_map(|v| v.trash_retention_days);
+    let first = days.next()?;
+    days.all(|d| d == first).then_some(first)
+}
+
+/// "after 30 days", or "after a while" when the number isn't known.
+pub fn after_days(days: Option<u32>) -> String {
+    match days {
+        Some(1) => "after 1 day".into(),
+        Some(d) => format!("after {d} days"),
+        None => "after a while".into(),
+    }
+}
+
+/// What the list says when it shows nothing; `vault` is the name of the filtered vault, `days`
+/// how long its trash is kept.
+pub fn empty_text(
+    f: &Filter,
+    total_live: usize,
+    vault: &str,
+    days: Option<u32>,
+) -> (String, String) {
     if !f.query.trim().is_empty() {
-        let trash = if f.view == View::Trash {
-            ""
-        } else {
-            " Items in the trash aren't searched from here."
+        let q = ui::ellipsize(f.query.trim(), 40);
+        return match f.narrowed(vault) {
+            Some(place) => (
+                format!("Nothing matches “{q}” here"),
+                format!("Only {place} is searched now, not the other items."),
+            ),
+            None => (
+                format!("No item matches “{q}”"),
+                "Search looks at titles, usernames, addresses and tags. Esc clears it. Archived \
+                 items and the trash have their own lists in the sidebar."
+                    .into(),
+            ),
         };
-        return (
-            format!("No item matches “{}”", ui::ellipsize(f.query.trim(), 40)),
-            format!("Search looks at titles, usernames, URLs and tags. Esc clears it.{trash}"),
-        );
     }
     match (f.view, &f.kind) {
         (View::All, None) if total_live == 0 => (
@@ -386,7 +437,10 @@ pub fn empty_text(f: &Filter, total_live: usize) -> (String, String) {
         ),
         (View::Trash, _) => (
             "Trash is empty".into(),
-            "Items you move to the trash wait here until the vault's trash retention ends.".into(),
+            format!(
+                "Items you move to the trash wait here. They are deleted for good {}.",
+                after_days(days)
+            ),
         ),
         (View::NeedsRotation, _) => (
             "Nothing to rotate".into(),
@@ -417,17 +471,20 @@ pub fn empty_text(f: &Filter, total_live: usize) -> (String, String) {
     }
 }
 
-/// The rows of the list pane (scrolling), `width` px wide.
+/// The rows of the list pane (scrolling), `width` px wide; `marked` are the items picked for an
+/// action on several.
 pub fn list_view<'a, M: Clone + 'a>(
     shown: &[&'a ItemSummary],
     selected: Option<&str>,
+    marked: &std::collections::BTreeSet<String>,
     width: f32,
     icon_of: impl Fn(&ItemSummary) -> Option<&'a pvault_ui::item_icon::IconImage>,
     on_select: impl Fn(String) -> M,
 ) -> Element<'a, M> {
     let rows = shown.iter().map(|it| {
         let sel = selected == Some(it.id.as_str());
-        row_view(it, sel, width, icon_of(it), on_select(it.id.clone()))
+        let mark = marked.contains(&it.id);
+        row_view(it, sel, mark, width, icon_of(it), on_select(it.id.clone()))
     });
     scrollable(
         column(rows)
@@ -542,7 +599,7 @@ pub(crate) mod tests {
         for it in &items[..2] {
             assert_eq!(subtitle_of(it), "Form fill");
         }
-        assert_eq!(empty_text(&f, 1).0, "No form fill yet");
+        assert_eq!(empty_text(&f, 1, "", None).0, "No form fill yet");
     }
 
     #[test]
@@ -570,16 +627,92 @@ pub(crate) mod tests {
     #[test]
     fn empty_states_say_why() {
         let mut f = Filter::default();
-        assert_eq!(empty_text(&f, 0).0, "Nothing here yet");
-        assert_eq!(empty_text(&f, 3).0, "Nothing in this vault");
+        assert_eq!(empty_text(&f, 0, "", None).0, "Nothing here yet");
+        assert_eq!(empty_text(&f, 3, "", None).0, "Nothing in this vault");
         f.query = "żółw".into();
-        assert_eq!(empty_text(&f, 3).0, "No item matches “żółw”");
+        assert_eq!(empty_text(&f, 3, "", None).0, "No item matches “żółw”");
+        // With a filter on, the text says what was searched.
+        f.kind = Some(kinds::CARD.into());
+        let (h, b) = empty_text(&f, 3, "", None);
+        assert_eq!(h, "Nothing matches “żółw” here");
+        assert!(b.starts_with("Only Cards is searched"), "{b}");
+        f.vault = Some("v1".into());
+        assert!(empty_text(&f, 3, "Home", None).1.contains("Home · Cards"));
+        f.vault = None;
         f.query.clear();
         f.view = View::Trash;
-        assert_eq!(empty_text(&f, 3).0, "Trash is empty");
+        assert_eq!(empty_text(&f, 3, "", None).0, "Trash is empty");
         f.view = View::All;
         f.kind = Some(kinds::SSH_KEY.into());
-        assert_eq!(empty_text(&f, 3).0, "No items of type SSH key");
+        assert_eq!(empty_text(&f, 3, "", None).0, "No items of type SSH key");
+    }
+
+    #[test]
+    fn the_trash_says_how_long_it_keeps_items() {
+        let vault = |id: &str, days: Option<u32>| VaultSummary {
+            id: id.into(),
+            name: id.into(),
+            items: 1,
+            keyring: false,
+            keyring_role: None,
+            trash_retention_days: days,
+        };
+        let v = [
+            vault("a", Some(30)),
+            vault("b", Some(30)),
+            vault("c", Some(7)),
+        ];
+        assert_eq!(trash_days(Some(&v), None), None, "they differ");
+        assert_eq!(trash_days(Some(&v[..2]), None), Some(30));
+        assert_eq!(trash_days(Some(&v), Some("c")), Some(7));
+        assert_eq!(trash_days(Some(&[vault("a", None)]), None), None);
+        assert_eq!(trash_days(None, None), None);
+        assert_eq!(after_days(Some(1)), "after 1 day");
+        assert_eq!(after_days(Some(30)), "after 30 days");
+        let f = Filter {
+            view: View::Trash,
+            ..Filter::default()
+        };
+        assert!(
+            empty_text(&f, 0, "", Some(30))
+                .1
+                .ends_with("for good after 30 days.")
+        );
+        assert!(
+            empty_text(&f, 0, "", None)
+                .1
+                .ends_with("for good after a while.")
+        );
+    }
+
+    /// Accents and Ł don't matter in the search or the order.
+    #[test]
+    fn search_and_order_ignore_polish_letters() {
+        let items = [
+            item("m", "v1", kinds::LOGIN, "Mapy"),
+            item("l", "v1", kinds::LOGIN, "Łódź"),
+            item("k", "v1", kinds::LOGIN, "Kasa"),
+            item("z", "v1", kinds::LOGIN, "Żółw"),
+        ];
+        assert_eq!(
+            ids(&visible(&items, &Filter::default())),
+            ["k", "l", "m", "z"],
+            "Ł sorts with L"
+        );
+        let find = |q: &str| {
+            let f = Filter {
+                query: q.into(),
+                ..Filter::default()
+            };
+            visible(&items, &f)
+                .iter()
+                .map(|i| i.id.clone())
+                .collect::<Vec<_>>()
+        };
+        for q in ["lodz", "Łódź", "ŁÓDŹ"] {
+            assert_eq!(find(q), ["l"], "{q}");
+        }
+        assert_eq!(find("zolw"), ["z"]);
     }
 
     #[test]
@@ -608,7 +741,7 @@ pub(crate) mod tests {
             .map(|(i, t)| item(&i.to_string(), "v1", kinds::LOGIN, t))
             .collect();
         let v: Vec<&ItemSummary> = items.iter().collect();
-        assert_eq!(letter_of("łoś"), 'Ł');
+        assert_eq!(letter_of("łoś"), 'L', "as the list sorts");
         assert_eq!(letter_of("  1password"), '#');
         assert_eq!(jump_letter(&v, None, true).as_deref(), Some("0"));
         assert_eq!(jump_letter(&v, Some("0"), true).as_deref(), Some("2"));

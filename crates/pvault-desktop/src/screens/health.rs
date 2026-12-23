@@ -28,9 +28,10 @@ use pvault_ui::widget::{self as ui, ButtonSize};
 use pvault_ui::{ButtonKind, Glyph, Tone, color, space};
 
 use super::parts;
+use super::rotation::model::{discovery_line, refusal};
 use super::{Ctx, Route};
 use crate::ipc::{Effect, Outcome};
-use crate::widgets::{Toast, fmt_duration, fmt_time};
+use crate::widgets::{Toast, fmt_time};
 
 /// Items per `HealthAddToQueue` (the daemon's `MAX_BULK`); longer lists go in several calls.
 pub const MAX_BULK: usize = 500;
@@ -102,10 +103,12 @@ impl List {
         }
     }
 
-    /// The card's count, from the report's counts (leaked = `leaked + breached`, owner Q5).
-    pub fn count(self, c: &HealthCountsView) -> u64 {
+    /// The card's count: how many items its list shows. An item both imported from a plain file
+    /// and in a breach list counts once (the report counts the two findings apart).
+    pub fn count(self, r: &HealthView) -> u64 {
+        let c = &r.counts;
         match self {
-            Self::Leaked => c.leaked + c.breached,
+            Self::Leaked => rows(r, self).len() as u64,
             Self::Reused => c.reused,
             Self::Weak => c.weak,
             Self::Old => c.old,
@@ -211,7 +214,7 @@ pub struct QueueSummary {
     pub vault_id: String,
     /// "{rotated} of {total} rotated", today against the goal.
     pub progress: RotationProgressView,
-    /// "Pages found: …".
+    /// How the change pages were found.
     pub discovery: DiscoverySummaryView,
 }
 
@@ -261,6 +264,8 @@ pub enum Msg {
     CheckNow,
     /// Its answer.
     Checked(Outcome),
+    /// Show a row's item.
+    OpenItem(String),
     /// Close the add-failure banner.
     DismissFailures,
     /// The rotation queue (for its summary only).
@@ -469,12 +474,13 @@ pub fn added_text(n: usize) -> String {
     format!("Added {n} to the rotation queue.")
 }
 
-/// "Couldn't add 2: Mail (conflict), Bank (wrong_rotation_state)." (at most five named).
+/// "Couldn't add 2: Mail (changed in the meantime), Bank (already at another step)." (at most
+/// five named).
 pub fn failures_text(failures: &[(String, String)]) -> String {
     let named: Vec<String> = failures
         .iter()
         .take(5)
-        .map(|(t, c)| format!("{t} ({c})"))
+        .map(|(t, c)| format!("{t} ({})", refusal(c)))
         .collect();
     let more = failures.len().saturating_sub(5);
     let tail = if more > 0 {
@@ -535,7 +541,10 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         s.error = None;
                         clamp_row(s);
                     }
-                    _ => s.error = Some("Unexpected answer from the daemon.".into()),
+                    _ => {
+                        s.error =
+                            Some("Something went wrong: an unexpected answer. Try again.".into())
+                    }
                 },
                 Err(e) if e.is_cancel() => {}
                 Err(e) => s.error = Some(e.text()),
@@ -597,7 +606,10 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                         job.saved += saved.len();
                         job.failed.extend(failed.iter().cloned());
                     }
-                    _ => job.error = Some("Unexpected answer from the daemon.".into()),
+                    _ => {
+                        job.error =
+                            Some("Something went wrong: an unexpected answer. Try again.".into())
+                    }
                 },
                 Err(e) => job.error = Some(e.text()),
             }
@@ -637,6 +649,7 @@ pub fn update(s: &mut State, m: Msg, ctx: &Ctx<'_>) -> Effect<Msg> {
                 return load_queue(s, ctx);
             }
         }
+        Msg::OpenItem(id) => return Effect::OpenItem(id),
         Msg::DismissFailures => {
             s.add_failures.clear();
             s.add_error = None;
@@ -785,9 +798,10 @@ pub fn eyebrow_text(r: &HealthView, now_ms: i64) -> (String, bool) {
         HealthCheckState::Running { done, total } => {
             (format!("VAULT HEALTH · checking {done}/{total}"), false)
         }
-        HealthCheckState::Failed { code } => {
-            (format!("VAULT HEALTH · breach check failed ({code})"), true)
-        }
+        HealthCheckState::Failed { .. } => (
+            "VAULT HEALTH · couldn't check the breach lists".into(),
+            true,
+        ),
         HealthCheckState::Idle | HealthCheckState::Unknown => (
             format!("VAULT HEALTH · {}", checked_ago(r.checked_at, now_ms)),
             false,
@@ -821,23 +835,6 @@ pub fn today_text(p: &RotationProgressView) -> String {
     )
 }
 
-/// "Pages found: learned 3 · Apple list 12 · well-known 40 · by hand 2 · median 1 min 05 s"
-/// (no median when there is none).
-pub fn discovery_text(d: &DiscoverySummaryView) -> String {
-    let mut s = format!(
-        "Pages found: learned {} · Apple list {} · well-known {} · by hand {}",
-        group_count(to_usize(d.learned)),
-        group_count(to_usize(d.quirks)),
-        group_count(to_usize(d.well_known)),
-        group_count(to_usize(d.by_hand)),
-    );
-    if let Some(ms) = d.median_locating_ms {
-        s.push_str(" · median ");
-        s.push_str(&fmt_duration(ms / 1000));
-    }
-    s
-}
-
 fn to_usize(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
@@ -860,10 +857,13 @@ pub fn title(r: &HealthView, list: Option<List>) -> String {
     }
 }
 
-/// The leaked list's split (owner Q5): "4 in a breach list · 9 imported from a plain file".
-pub fn leaked_split(c: &HealthCountsView) -> String {
+/// The leaked list's split (owner Q5): "12 items · 4 in a breach list · 9 imported from a plain
+/// file" (one item can be both).
+pub fn leaked_split(r: &HealthView) -> String {
+    let c = &r.counts;
     format!(
-        "{} in a breach list · {} imported from a plain file",
+        "{} · {} in a breach list · {} imported from a plain file",
+        items(rows(r, List::Leaked).len()),
         group_count(to_usize(c.breached)),
         group_count(to_usize(c.leaked)),
     )
@@ -987,7 +987,7 @@ fn card_line(c: &ExpiringCardView) -> String {
 fn overview<'a>(s: &'a State, r: &'a HealthView, blocks: &mut Vec<Element<'a, Msg>>) {
     let mut cards = row![].spacing(space::M).width(Length::Fill);
     for (i, l) in List::ALL.into_iter().enumerate() {
-        let n = l.count(&r.counts);
+        let n = l.count(r);
         cards = cards.push(
             iced::widget::container(v3::finding_card(
                 v3::card_look(l.weight(), n),
@@ -1031,7 +1031,21 @@ fn overview<'a>(s: &'a State, r: &'a HealthView, blocks: &mut Vec<Element<'a, Ms
                     &c.title,
                     None,
                     vec![tag],
-                    Some(ui::mono_caption(card_line(c)).into()),
+                    Some(
+                        row![
+                            ui::mono_caption(card_line(c)),
+                            ui::button(
+                                "Open item",
+                                ButtonKind::Ghost,
+                                ButtonSize::Small,
+                                None,
+                                Some(Msg::OpenItem(c.item_id.clone())),
+                            ),
+                        ]
+                        .spacing(space::S)
+                        .align_y(Alignment::Center)
+                        .into(),
+                    ),
                     false,
                     false,
                 )
@@ -1051,8 +1065,8 @@ fn overview<'a>(s: &'a State, r: &'a HealthView, blocks: &mut Vec<Element<'a, Ms
                     ]
                     .spacing(space::M)
                     .align_y(Alignment::Center),
-                    ui::caption(discovery_text(&q.discovery)),
                 ]
+                .push(discovery_line(&q.discovery).map(ui::caption))
                 .spacing(space::S),
             ),
         ));
@@ -1113,6 +1127,26 @@ fn item_row<'a>(
     } else {
         None
     };
+    let open = ui::button(
+        "Open item",
+        ButtonKind::Ghost,
+        ButtonSize::Small,
+        None,
+        Some(Msg::OpenItem(it.item_id.clone())),
+    );
+    let open: Element<'a, Msg> = if focused {
+        open.style(pvault_ui::style::button_on_selection(ButtonKind::Ghost))
+            .into()
+    } else {
+        open.into()
+    };
+    let action = Some(
+        row![open]
+            .push(action)
+            .spacing(space::S)
+            .align_y(Alignment::Center)
+            .into(),
+    );
     v3::item_row(
         it.title.as_deref().unwrap_or("(no title)"),
         it.host.as_deref(),
@@ -1186,7 +1220,7 @@ fn list_view<'a>(s: &'a State, r: &'a HealthView, l: List, blocks: &mut Vec<Elem
     )
     .into();
     let heading = if l == List::Leaked {
-        leaked_split(&r.counts)
+        leaked_split(r)
     } else {
         items(list.len())
     };
@@ -1407,7 +1441,7 @@ mod tests {
     #[test]
     fn lists_merge_leaked_group_reused_and_put_abandoned_last() {
         let r = report();
-        assert_eq!(List::Leaked.count(&r.counts), 4, "leaked + breached (Q5)");
+        assert_eq!(List::Leaked.count(&r), 4, "each item once");
         let of = |l| {
             rows(&r, l)
                 .iter()
@@ -1449,7 +1483,7 @@ mod tests {
         assert_eq!(
             eyebrow_text(&r, now),
             (
-                "VAULT HEALTH · breach check failed (hibp_unavailable)".into(),
+                "VAULT HEALTH · couldn't check the breach lists".into(),
                 true
             )
         );
@@ -1462,8 +1496,8 @@ mod tests {
         );
         assert_eq!(title(&r, Some(List::Weak)), "Weak passwords · 1 item");
         assert_eq!(
-            leaked_split(&r.counts),
-            "2 in a breach list · 2 imported from a plain file"
+            leaked_split(&r),
+            "4 items · 2 in a breach list · 2 imported from a plain file"
         );
         assert!(
             unchecked_note(&r.counts)
@@ -1514,7 +1548,7 @@ mod tests {
         assert_eq!(after.requests(), ["health_report"], "reloads");
         assert_eq!(
             failures_text(&s.add_failures),
-            "Couldn't add 2: T-b (conflict), T-c (not_found)."
+            "Couldn't add 2: T-b (changed in the meantime), T-c (no longer there)."
         );
         escape(&mut s, &c);
         assert!(s.add_failures.is_empty());
@@ -1682,13 +1716,6 @@ mod tests {
         let q = s.queue.clone().expect("summary");
         assert_eq!(progress_text(&q.progress), "37 of 412 rotated");
         assert_eq!(today_text(&q.progress), "6 of 20 today");
-        assert_eq!(
-            discovery_text(&q.discovery),
-            "Pages found: learned 3 · Apple list 12 · well-known 40 · by hand 2 · median 1 min 05 s"
-        );
-        let mut d = q.discovery.clone();
-        d.median_locating_ms = None;
-        assert!(!discovery_text(&d).contains("median"));
         // RotationChanged reloads both; a failed queue answer drops the summary only.
         let e = on_event(
             &mut s,
@@ -1734,6 +1761,15 @@ mod tests {
     }
 
     #[test]
+    fn rows_open_their_item() {
+        let st = status(SessionState::Unlocked);
+        let c = ctx(&st);
+        let mut s = loaded(&c);
+        let e = update(&mut s, Msg::OpenItem("b".into()), &c);
+        assert!(matches!(e, Effect::OpenItem(ref id) if id == "b"));
+    }
+
+    #[test]
     fn imported_only_items_are_manual_not_breached() {
         // L5: the merged leaked list flags `breached` only for breach-list items.
         let st = status(SessionState::Unlocked);
@@ -1773,7 +1809,7 @@ mod tests {
         assert_eq!(after.navigation(), Some(Route::Rotation));
         // Some saved → navigates; the merged failures went to a toast.
         assert!(
-            format!("{after:?}").contains("Couldn't add 2: T-c (conflict), T-imp (not_found).")
+            after.has("Couldn't add 2: T-c (changed in the meantime), T-imp (no longer there).")
         );
         // Per row and per list.
         s.adding = None;

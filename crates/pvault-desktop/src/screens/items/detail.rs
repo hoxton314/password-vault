@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use iced::alignment::Horizontal;
 use iced::widget::text::Wrapping;
-use iced::widget::{Space, column, container, mouse_area, progress_bar, responsive, row, stack};
+use iced::widget::{Space, column, container, mouse_area, progress_bar, row, stack};
 use iced::{Alignment, Element, Length, Padding, Task};
 use pvault_native::ipc::{
-    FieldView, HistoryEntryView, ItemSummary, ItemView, PasskeyView, RenameNoticeView, Reply,
-    Request, SecretField, kinds,
+    ErrorCode, FieldView, HistoryEntryView, ItemSummary, ItemView, PasskeyView, RenameNoticeView,
+    Reply, Request, RotationAction, SecretField, kinds,
 };
 use pvault_ui::ButtonKind as UiKind;
 use pvault_ui::blocks::{self, field_row, rows_card, section, sunken_secret};
@@ -24,8 +24,10 @@ use pvault_ui::widget::{ButtonSize, MenuEntry};
 
 use super::edit::{MODES, Mark, UrlEdit, rule_label};
 use super::list::{type_label, url_parts};
-use super::{PATH_INPUT, clear_seconds, expand_path, mode_label};
+use super::{CLEAR_SECONDS, PATH_INPUT, clear_seconds, expand_path, mode_label};
 use crate::ipc::{Effect, Outcome, UiError};
+use crate::portal::{self, Chosen};
+use crate::screens::pastes::{link_target, open_url};
 use crate::secret_input::SecretInput;
 use crate::widgets::{Toast, fmt_time};
 use pvault_ui::widget as ui;
@@ -91,6 +93,10 @@ pub enum Op {
     Trash,
     /// Restore.
     Restore,
+    /// Take it out of the archive.
+    Unarchive,
+    /// Bring a closed account back, with its password to change.
+    Reopen,
     /// Delete forever.
     Delete,
     /// Add an attachment.
@@ -133,6 +139,10 @@ pub struct State {
     pub confirm: Option<Confirm>,
     /// A path being typed.
     pub path_ask: Option<PathAsk>,
+    /// The system's file dialog is open.
+    pub choosing: bool,
+    /// Unarchive was refused: the item was archived because its account was closed.
+    pub closed_account: bool,
     /// A transfer in progress.
     pub transfer: Option<Transfer>,
     next_transfer: u64,
@@ -193,6 +203,10 @@ pub enum Msg {
     Trash,
     /// Restore from the trash.
     Restore,
+    /// Take the item out of the archive.
+    Unarchive,
+    /// Bring a closed account back: out of the archive and into the rotation queue.
+    Reopen,
     /// Ask before deleting for good.
     AskDeleteForever,
     /// Ask before removing an attachment.
@@ -215,10 +229,22 @@ pub enum Msg {
     CopyHistory(u32),
     /// Old password answer (`true` = copy it).
     HistoryRevealed(u32, bool, Outcome),
-    /// Start adding an attachment.
+    /// Start adding an attachment: the system's file dialog.
     AskAddAttachment,
-    /// Start saving attachment `id`.
+    /// Start adding an attachment by typing its path.
+    TypeAddPath,
+    /// Start saving attachment `id`: the system's file dialog.
     AskSaveAttachment(String),
+    /// The dialog's answer for this item: what it was for, and the file.
+    FileChosen(String, PathAsk, Result<Chosen, String>),
+    /// Open this website in the browser (a click or the shortcut only).
+    OpenWebsite(String),
+    /// Ctrl+Shift+W: open the item's first website.
+    OpenFirstWebsite,
+    /// The browser was started, or why not.
+    WebsiteOpened(Result<(), String>),
+    /// Copy this address.
+    CopyAddress(String),
     /// Path text.
     Path(String),
     /// Submit the path.
@@ -284,6 +310,8 @@ impl State {
             history_revealed: BTreeMap::new(),
             confirm: None,
             path_ask: None,
+            choosing: false,
+            closed_account: false,
             transfer: None,
             next_transfer: now_ms.unsigned_abs(),
             busy: None,
@@ -325,6 +353,13 @@ impl State {
             .iter()
             .find(|f| role(f) == kind)
             .map(|f| f.id.clone())
+    }
+
+    /// An ssh key the ssh-agent doesn't offer, whatever its setting says.
+    fn not_offered_to_ssh(&self) -> bool {
+        self.view.fields.iter().any(|f| {
+            role(f) == kinds::SSH_PUBLIC_KEY && !offered_to_ssh(f.value.as_deref().unwrap_or(""))
+        })
     }
 
     /// Whether the item has a one-time code.
@@ -645,7 +680,28 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
             s.busy = Some(Op::Restore);
             return Effect::call(Request::RestoreItem { item }, |o| Msg::Done(Op::Restore, o));
         }
-        Msg::Trash | Msg::Restore => {}
+        Msg::Unarchive if s.busy.is_none() => {
+            s.busy = Some(Op::Unarchive);
+            return Effect::call(Request::UnarchiveItem { item }, |o| {
+                Msg::Done(Op::Unarchive, o)
+            });
+        }
+        Msg::Reopen if s.busy.is_none() => {
+            s.busy = Some(Op::Reopen);
+            s.error = None;
+            return Effect::call(
+                Request::RotationAction {
+                    vault_id: Some(s.view.summary.vault.clone()),
+                    item_id: item,
+                    base_revision: s.view.summary.revision,
+                    action: RotationAction::Flag {
+                        reason: "manual".into(),
+                    },
+                },
+                |o| Msg::Done(Op::Reopen, o),
+            );
+        }
+        Msg::Trash | Msg::Restore | Msg::Unarchive | Msg::Reopen => {}
         Msg::KeyringMove(to) if s.busy.is_none() => {
             s.busy = Some(Op::KeyringMove);
             return Effect::call(
@@ -751,9 +807,46 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
             Err(e) => s.error = err_text(e),
         },
         Msg::AskAddAttachment => {
-            s.path_ask = Some(PathAsk::Add(String::new()));
-            s.confirm = None;
-            return Effect::Focus(PATH_INPUT);
+            let dialog = portal::open_file("Choose a file to attach".into());
+            return choose_file(s, PathAsk::Add(String::new()), dialog);
+        }
+        Msg::TypeAddPath => return type_path(s, PathAsk::Add(String::new())),
+        Msg::FileChosen(for_item, ask, r) => {
+            s.choosing = false;
+            // The dialog was for another item.
+            if for_item != item {
+                return Effect::None;
+            }
+            match r {
+                Ok(Chosen::Path(path)) => return transfer(s, &ask, path),
+                Ok(Chosen::Cancelled) => {}
+                // No file dialog on this desktop: type the path instead.
+                Err(_) => return type_path(s, ask),
+            }
+        }
+        Msg::OpenWebsite(url) => {
+            if let Some(u) = link_target(&url) {
+                return open_url(u, Msg::WebsiteOpened);
+            }
+        }
+        Msg::OpenFirstWebsite => {
+            if let Some(u) = websites_of(&s.view.summary)
+                .into_iter()
+                .find_map(|w| w.open)
+            {
+                return open_url(&u, Msg::WebsiteOpened);
+            }
+        }
+        Msg::WebsiteOpened(Ok(())) => {}
+        Msg::WebsiteOpened(Err(e)) => s.error = Some(format!("The browser didn't start: {e}")),
+        Msg::CopyAddress(a) => {
+            return Effect::Copy {
+                value: SecretField::from_str_copy(&a),
+                clear_after_seconds: CLEAR_SECONDS,
+            }
+            .and(Effect::Notify(Toast::safe(format!(
+                "Address copied. Clears in {CLEAR_SECONDS} s."
+            ))));
         }
         Msg::AskSaveAttachment(id) => {
             let name = s
@@ -763,9 +856,9 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                 .find(|a| a.id == id)
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
-            s.path_ask = Some(PathAsk::Save(id, format!("~/Downloads/{name}")));
-            s.confirm = None;
-            return Effect::Focus(PATH_INPUT);
+            let ask = PathAsk::Save(id, format!("~/Downloads/{name}"));
+            let dialog = portal::save_file("Save the attachment".into(), name);
+            return choose_file(s, ask, dialog);
         }
         Msg::Path(p) => match s.path_ask.as_mut() {
             Some(PathAsk::Add(x) | PathAsk::Save(_, x)) => *x = p,
@@ -782,48 +875,7 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                 s.error = Some("Type a full path, starting with / or ~/.".into());
                 return Effect::None;
             };
-            s.error = None;
-            s.path_ask = None;
-            s.next_transfer += 1;
-            let transfer_id = s.next_transfer;
-            let file = path.rsplit('/').next().unwrap_or_default().to_owned();
-            return match ask {
-                PathAsk::Add(_) => {
-                    s.busy = Some(Op::AddAttachment);
-                    s.transfer = Some(Transfer {
-                        id: transfer_id,
-                        label: format!("Encrypting and uploading {file}"),
-                        done: 0,
-                        total: 0,
-                    });
-                    Effect::call(
-                        Request::AddAttachment {
-                            item,
-                            path,
-                            transfer_id,
-                        },
-                        |o| Msg::Done(Op::AddAttachment, o),
-                    )
-                }
-                PathAsk::Save(attachment, _) => {
-                    s.busy = Some(Op::SaveAttachment);
-                    s.transfer = Some(Transfer {
-                        id: transfer_id,
-                        label: format!("Downloading and decrypting to {file}"),
-                        done: 0,
-                        total: 0,
-                    });
-                    Effect::call(
-                        Request::SaveAttachment {
-                            item,
-                            attachment,
-                            path,
-                            transfer_id,
-                        },
-                        |o| Msg::Done(Op::SaveAttachment, o),
-                    )
-                }
-            };
+            return transfer(s, &ask, path);
         }
         Msg::SubmitPath => {}
         Msg::Progress(id, done, total) => {
@@ -869,6 +921,8 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                     let t = match op {
                         Op::Trash => "Moved to the trash.",
                         Op::Restore => "Restored.",
+                        Op::Unarchive => "Taken out of the archive.",
+                        Op::Reopen => "Back in your items, and in the rotation queue.",
                         Op::Delete => "Deleted for good.",
                         Op::AddAttachment => "Attachment added.",
                         Op::SaveAttachment => "Saved (readable by you only).",
@@ -878,6 +932,10 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
                         Op::RenamePasskey | Op::DeletePasskey => "Saved.",
                     };
                     return Effect::Notify(Toast::safe(t));
+                }
+                // Archived because its account was closed: it only comes back to be rotated.
+                Err(e) if op == Op::Unarchive && e.code == Some(ErrorCode::Rotation) => {
+                    s.closed_account = true;
                 }
                 Err(e) if matches!(op, Op::RenamePasskey | Op::DeletePasskey) => {
                     s.error = crate::screens::codes::error_text(&e);
@@ -892,6 +950,81 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
     Effect::None
 }
 
+/// Opens the system's file dialog for `ask` (one at a time).
+fn choose_file<F>(s: &mut State, ask: PathAsk, dialog: F) -> Effect<Msg>
+where
+    F: Future<Output = Result<Chosen, String>> + Send + 'static,
+{
+    if s.choosing || s.busy.is_some() {
+        return Effect::None;
+    }
+    s.choosing = true;
+    s.confirm = None;
+    s.path_ask = None;
+    let item = s.id();
+    Effect::Task(Task::perform(dialog, move |r| {
+        Msg::FileChosen(item.clone(), ask.clone(), r)
+    }))
+}
+
+/// Shows the field for typing the path.
+fn type_path(s: &mut State, ask: PathAsk) -> Effect<Msg> {
+    s.path_ask = Some(ask);
+    s.confirm = None;
+    Effect::Focus(PATH_INPUT)
+}
+
+/// Starts the transfer `ask` is about, from or to `path` (a full path).
+fn transfer(s: &mut State, ask: &PathAsk, path: String) -> Effect<Msg> {
+    if s.busy.is_some() {
+        return Effect::None;
+    }
+    let item = s.id();
+    s.error = None;
+    s.path_ask = None;
+    s.next_transfer += 1;
+    let transfer_id = s.next_transfer;
+    let file = path.rsplit('/').next().unwrap_or_default();
+    let (op, label, request) = match ask {
+        PathAsk::Add(_) => (
+            Op::AddAttachment,
+            format!("Encrypting and uploading {file}"),
+            Request::AddAttachment {
+                item,
+                path,
+                transfer_id,
+            },
+        ),
+        PathAsk::Save(attachment, _) => (
+            Op::SaveAttachment,
+            format!("Downloading and decrypting to {file}"),
+            Request::SaveAttachment {
+                item,
+                attachment: attachment.clone(),
+                path,
+                transfer_id,
+            },
+        ),
+    };
+    s.busy = Some(op);
+    s.transfer = Some(Transfer {
+        id: transfer_id,
+        label,
+        done: 0,
+        total: 0,
+    });
+    Effect::call(request, move |o| Msg::Done(op, o))
+}
+
+/// Whether the ssh-agent offers the key with this public key line. RSA keys are stored but not
+/// offered yet; when the daemon learns it, this is the one place to change.
+pub fn offered_to_ssh(public_key_line: &str) -> bool {
+    !public_key_line.trim_start().starts_with("ssh-rsa")
+}
+
+/// What the item and the editor say about a key that isn't offered.
+pub const NOT_OFFERED_TO_SSH: &str = "RSA keys aren't offered to ssh yet. Use an Ed25519 key.";
+
 // --- view ---------------------------------------------------------------------------------------
 
 /// What the pane needs from the screen besides the item.
@@ -899,10 +1032,10 @@ pub fn update(s: &mut State, msg: Msg, now_ms: i64) -> Effect<Msg> {
 pub struct Info<'a> {
     /// The vault's name (empty: don't show it, e.g. there is only one vault).
     pub vault: &'a str,
-    /// Place in the rotation queue: (position from 1, length).
-    pub queue: Option<(usize, usize)>,
     /// The item's icon for the header (the item view header may show it; the title stays).
     pub icon: Option<&'a pvault_ui::item_icon::IconImage>,
+    /// How many days its vault keeps the trash, if known.
+    pub trash_days: Option<u32>,
 }
 
 /// The More menu's width.
@@ -950,11 +1083,9 @@ pub fn meta_line(it: &ItemSummary, vault: &str, now_ms: i64) -> String {
     if !vault.is_empty() {
         parts.push(vault.to_owned());
     }
-    parts.push(if it.updated_ms > 0 {
-        edited_ago(it.updated_ms, now_ms)
-    } else {
-        format!("revision {}", it.revision)
-    });
+    if it.updated_ms > 0 {
+        parts.push(edited_ago(it.updated_ms, now_ms));
+    }
     parts.join(" · ")
 }
 
@@ -1018,7 +1149,10 @@ fn plain_field<'a>(s: &'a State, f: &'a FieldView) -> Element<'a, Msg> {
             Some(actions(vec![toggle, copy])),
         );
     }
-    let v = field_value_label(&r, f.value.as_deref().unwrap_or(""));
+    let mut v = field_value_label(&r, f.value.as_deref().unwrap_or(""));
+    if r == kinds::SSH_AGENT_EXPOSE && s.not_offered_to_ssh() {
+        v = "No".into();
+    }
     let value: Element<'a, Msg> = if is_prose(&r) {
         ui::body(v).into()
     } else {
@@ -1079,39 +1213,84 @@ fn url_text<'a>(value: &'a str) -> Element<'a, Msg> {
     .into()
 }
 
-/// "WEBSITE · WHERE THIS LOGIN IS OFFERED": each URL and its match rule.
+/// One website of an item.
+pub struct Website<'a> {
+    /// As stored.
+    pub value: &'a str,
+    /// Its match rule (`None`: an older daemon didn't say).
+    pub rule: Option<&'a str>,
+    /// The address "Open website" opens; `None` for a pattern, an app or anything that isn't a
+    /// web address.
+    pub open: Option<String>,
+}
+
+/// The websites of `it`, in its order.
+pub fn websites_of(it: &ItemSummary) -> Vec<Website<'_>> {
+    let open = |value: &str, rule: &str| {
+        if matches!(rule, "regex" | "android_app") {
+            return None;
+        }
+        // Stored without a scheme (`example.com`): browsers open it over https.
+        if value.contains("://") {
+            link_target(value).map(str::to_owned)
+        } else {
+            let v = format!("https://{}", value.trim());
+            (value.contains('.') && link_target(&v).is_some()).then_some(v)
+        }
+    };
+    if it.url_entries.is_empty() {
+        return it
+            .urls
+            .iter()
+            .map(|u| Website {
+                value: u,
+                rule: None,
+                open: open(u, ""),
+            })
+            .collect();
+    }
+    it.url_entries
+        .iter()
+        .map(|e| Website {
+            value: &e.value,
+            rule: Some(&e.mode),
+            open: open(&e.value, &e.mode),
+        })
+        .collect()
+}
+
+/// "WEBSITE · WHERE THIS LOGIN IS OFFERED": each URL with Open and Copy, and its match rule.
 fn websites(s: &State) -> Option<Element<'_, Msg>> {
-    let it = &s.view.summary;
-    let n = it.url_entries.len().max(it.urls.len());
+    let all = websites_of(&s.view.summary);
+    let n = all.len();
     if n == 0 {
         return None;
     }
     let mut c = column![].spacing(space::M);
-    if it.url_entries.is_empty() {
-        // An older daemon: no rules to show.
-        for u in &it.urls {
-            c = c.push(url_text(u.as_str()));
+    let mut first = true;
+    for (i, w) in all.into_iter().enumerate() {
+        let mut buttons = Vec::new();
+        if let Some(u) = w.open {
+            let hint = std::mem::take(&mut first).then_some("Ctrl+Shift+W");
+            buttons.push(ghost("Open website", hint, Some(Msg::OpenWebsite(u))));
         }
-    } else {
-        for (i, e) in it.url_entries.iter().enumerate() {
-            c = c.push(
-                responsive(move |size| {
-                    if size.width < 600.0 {
-                        column![url_text(e.value.as_str()), match_rule(&e.mode)]
-                            .spacing(space::S)
-                            .into()
-                    } else {
-                        row![url_text(e.value.as_str()), match_rule(&e.mode)]
-                            .spacing(space::M)
-                            .align_y(Alignment::Center)
-                            .into()
-                    }
-                })
-                .height(Length::Shrink),
-            );
-            if let Some(p) = s.previews.get(i).and_then(|p| blocks::url_preview(p)) {
-                c = c.push(p);
-            }
+        buttons.push(ghost(
+            "Copy address",
+            None,
+            Some(Msg::CopyAddress(w.value.to_owned())),
+        ));
+        let mut one = column![
+            row![url_text(w.value), actions(buttons)]
+                .spacing(space::S)
+                .align_y(Alignment::Center)
+        ]
+        .spacing(space::S);
+        if let Some(rule) = w.rule {
+            one = one.push(match_rule(rule));
+        }
+        c = c.push(one);
+        if let Some(p) = s.previews.get(i).and_then(|p| blocks::url_preview(p)) {
+            c = c.push(p);
         }
     }
     Some(section(
@@ -1199,6 +1378,13 @@ fn more_menu(s: &State) -> Element<'_, Msg> {
                 ));
             }
         }
+        if it.archived && !s.closed_account {
+            e.push(MenuEntry::item(
+                "Unarchive",
+                None,
+                (!busy).then_some(Msg::Unarchive),
+            ));
+        }
         e.push(MenuEntry::destructive(
             "Move to trash…",
             Some("Delete"),
@@ -1284,17 +1470,11 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
 
     // Banners.
     if it.needs_rotation && !it.trashed {
-        let pos = info
-            .queue
-            .map(|(p, n)| format!(" #{p} of {n} in the queue."))
-            .unwrap_or_default();
         c = c.push(ui::banner(
             Tone::Attention,
             "Needs rotation.",
-            format!(
-                "Imported or exposed passwords count as leaked until changed. Change it on the \
-                 site, then save the new one here.{pos}"
-            ),
+            "Imported or exposed passwords count as leaked until changed. Change it on the \
+             site, then save the new one here.",
             Some(
                 ui::button(
                     "Open rotation queue",
@@ -1351,9 +1531,41 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
         c = c.push(ui::banner(
             Tone::Info,
             "In the trash.",
-            "Not offered anywhere. It is deleted for good after the vault's trash retention \
-             unless you restore it.",
+            format!(
+                "Not offered anywhere. It is deleted for good {} unless you restore it.",
+                super::list::after_days(info.trash_days)
+            ),
             None,
+        ));
+    } else if it.archived {
+        let idle = s.busy.is_none();
+        let (text, label, msg) = if s.closed_account {
+            (
+                "This account is marked as closed. It can come back with its password to change.",
+                "Bring back and rotate",
+                Msg::Reopen,
+            )
+        } else {
+            (
+                "It stays out of your usual lists.",
+                "Unarchive",
+                Msg::Unarchive,
+            )
+        };
+        c = c.push(ui::banner(
+            Tone::Info,
+            "Archived.",
+            text,
+            Some(
+                ui::button(
+                    label,
+                    UiKind::Secondary,
+                    ButtonSize::Small,
+                    None,
+                    idle.then_some(msg),
+                )
+                .into(),
+            ),
         ));
     }
 
@@ -1373,6 +1585,9 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
     }
     if !main.is_empty() {
         c = c.push(rows_card(main));
+    }
+    if s.not_offered_to_ssh() {
+        c = c.push(ui::banner(Tone::Attention, "", NOT_OFFERED_TO_SSH, None));
     }
     if let Some(w) = websites(s) {
         c = c.push(w);
@@ -1407,8 +1622,8 @@ pub fn view<'a>(s: &'a State, info: Info<'a>, now_ms: i64) -> Element<'a, Msg> {
     }
     if it.kind == kinds::KEYRING_SECRET {
         c = c.push(ui::caption(
-            "Keyring secrets belong to the apps that store them over the Secret Service; edit \
-             them there. You can view, copy and trash them here.",
+            "Keyring secrets belong to the apps that saved them; change them there. You can \
+             view, copy and trash them here.",
         ));
     }
 
@@ -1738,7 +1953,7 @@ fn attachments_view(s: &State, busy: bool) -> Element<'_, Msg> {
             ghost(
                 "Save as…",
                 None,
-                (!busy).then(|| Msg::AskSaveAttachment(a.id.clone())),
+                (!busy && !s.choosing).then(|| Msg::AskSaveAttachment(a.id.clone())),
             ),
             ghost(
                 "Remove…",
@@ -1823,22 +2038,31 @@ fn attachments_view(s: &State, busy: bool) -> Element<'_, Msg> {
                     ]
                     .spacing(space::S)
                     .align_y(Alignment::Center),
-                    ui::caption(
-                        "The daemon reads (or writes) the file as you. Saved files are readable \
-                         by you only (0600)."
-                    ),
+                    ui::caption("Only you can read a saved file."),
                 ]
                 .spacing(space::XS),
             );
         }
         None if !s.view.summary.trashed => {
-            let add = ui::button(
-                "Add file…",
-                UiKind::Secondary,
-                ButtonSize::Regular,
-                None,
-                (!busy).then_some(Msg::AskAddAttachment),
-            );
+            let free = !busy && !s.choosing;
+            let add: Element<'_, Msg> = row![
+                ui::button(
+                    "Type the path…",
+                    UiKind::Ghost,
+                    ButtonSize::Regular,
+                    None,
+                    free.then_some(Msg::TypeAddPath),
+                ),
+                ui::button(
+                    "Add file…",
+                    UiKind::Secondary,
+                    ButtonSize::Regular,
+                    None,
+                    free.then_some(Msg::AskAddAttachment),
+                ),
+            ]
+            .spacing(space::S)
+            .into();
             c = c.push(if n == 0 {
                 Element::from(
                     row![
@@ -1848,7 +2072,7 @@ fn attachments_view(s: &State, busy: bool) -> Element<'_, Msg> {
                     .align_y(Alignment::Center),
                 )
             } else {
-                add.into()
+                add
             });
         }
         None if n == 0 => c = c.push(ui::muted("No attachments.")),
@@ -2250,8 +2474,8 @@ mod tests {
         assert!(p.iter().any(|(_, m)| *m == Mark::Offered));
         assert!(p.iter().any(|(_, m)| *m == Mark::NotOffered));
         let info = Info {
+            trash_days: Some(30),
             vault: "",
-            queue: None,
             icon: None,
         };
         let _: Element<'_, Msg> = overlay(&s, view_fn(&s, info, 0));
@@ -2399,11 +2623,11 @@ mod tests {
     #[test]
     fn attachments_add_with_progress_save_and_remove() {
         let mut s = State::new(view(false), 0);
-        update(&mut s, Msg::AskAddAttachment, 0);
+        update(&mut s, Msg::TypeAddPath, 0);
         update(&mut s, Msg::Path("relative.txt".into()), 0);
         assert!(update(&mut s, Msg::SubmitPath, 0).requests().is_empty());
         assert!(s.error.is_some());
-        update(&mut s, Msg::AskAddAttachment, 0);
+        update(&mut s, Msg::TypeAddPath, 0);
         update(&mut s, Msg::Path("/tmp/synthetic.bin".into()), 0);
         let e = update(&mut s, Msg::SubmitPath, 0);
         let id = match e.request_list()[..] {
@@ -2434,7 +2658,15 @@ mod tests {
         update(&mut s, m, 0);
         assert!(s.transfer.is_none() && s.busy.is_none());
 
+        // No file dialog on this desktop: the path field, with a place already filled in.
         update(&mut s, Msg::AskSaveAttachment("att1".into()), 0);
+        assert!(s.choosing && s.path_ask.is_none());
+        let ask = PathAsk::Save("att1".into(), "~/Downloads/scan.pdf".into());
+        update(
+            &mut s,
+            Msg::FileChosen("i1".into(), ask, Err("no portal".into())),
+            0,
+        );
         assert_eq!(
             s.path_ask,
             Some(PathAsk::Save("att1".into(), "~/Downloads/scan.pdf".into()))
@@ -2457,6 +2689,124 @@ mod tests {
             update(&mut s, Msg::Confirm, 0).requests(),
             ["remove_attachment"]
         );
+    }
+
+    /// The system's file dialog: a chosen file is sent at once, cancelling does nothing, and an
+    /// answer for an item that isn't open any more is dropped.
+    #[test]
+    fn a_file_from_the_dialog_is_attached() {
+        let mut s = State::new(view(false), 0);
+        let e = update(&mut s, Msg::AskAddAttachment, 0);
+        assert!(matches!(e, Effect::Task(_)));
+        assert!(
+            matches!(update(&mut s, Msg::AskAddAttachment, 0), Effect::None),
+            "one dialog at a time"
+        );
+        let add = || PathAsk::Add(String::new());
+        update(
+            &mut s,
+            Msg::FileChosen("i1".into(), add(), Ok(Chosen::Cancelled)),
+            0,
+        );
+        assert!(!s.choosing && s.path_ask.is_none() && s.error.is_none());
+        let file = || Ok(Chosen::Path("/tmp/synthetic scan.pdf".into()));
+        let e = update(&mut s, Msg::FileChosen("other".into(), add(), file()), 0);
+        assert!(e.requests().is_empty());
+        let e = update(&mut s, Msg::FileChosen("i1".into(), add(), file()), 0);
+        assert!(
+            matches!(e.request_list()[..], [Request::AddAttachment { path, .. }] if path == "/tmp/synthetic scan.pdf")
+        );
+    }
+
+    #[test]
+    fn websites_open_only_web_addresses() {
+        let mut it = item("i", "v1", kinds::LOGIN, "X");
+        it.urls = vec!["https://shop.example.com/login".into()];
+        let open = |it: &ItemSummary| -> Vec<Option<String>> {
+            websites_of(it).into_iter().map(|w| w.open).collect()
+        };
+        assert_eq!(open(&it), [Some("https://shop.example.com/login".into())]);
+        let entry = |value: &str, mode: &str| pvault_native::ipc::UrlEntryView {
+            value: value.into(),
+            mode: mode.into(),
+            cert_sha256: Vec::new(),
+        };
+        it.url_entries = vec![
+            entry("shop.example.com", "domain"),
+            entry("http://192.0.2.1:8080/", "host+port"),
+            entry(r"https://.*\.example\.com", "regex"),
+            entry("com.example.app", "android_app"),
+            entry("file:///etc/passwd", "host"),
+            entry("javascript:alert(1)", "host"),
+            entry("intranet", "host"),
+        ];
+        assert_eq!(
+            open(&it),
+            [
+                Some("https://shop.example.com".into()),
+                Some("http://192.0.2.1:8080/".into()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ]
+        );
+        assert_eq!(websites_of(&it)[0].rule, Some("domain"));
+    }
+
+    #[test]
+    fn copy_address_says_so() {
+        let mut s = State::new(view(false), 0);
+        let e = update(
+            &mut s,
+            Msg::CopyAddress("https://shop.example.com".into()),
+            0,
+        );
+        assert!(e.has("Copy"), "{e:?}");
+        assert!(e.has("Address copied."), "{e:?}");
+    }
+
+    #[test]
+    fn rsa_keys_say_they_are_not_offered() {
+        assert!(!offered_to_ssh("ssh-rsa AAAAB3Nza someone"));
+        assert!(offered_to_ssh("ssh-ed25519 AAAAC3Nza someone"));
+        assert!(offered_to_ssh(""), "no key yet: nothing to warn about");
+        let mut v = view(false);
+        v.summary.kind = kinds::SSH_KEY.into();
+        v.fields = vec![FieldView {
+            id: "f-pub".into(),
+            label: "Public key".into(),
+            kind: kinds::SSH_PUBLIC_KEY.into(),
+            concealed: false,
+            value: Some("ssh-rsa AAAAB3Nza".into()),
+        }];
+        assert!(State::new(v.clone(), 0).not_offered_to_ssh());
+        v.fields[0].value = Some("ssh-ed25519 AAAAC3Nza".into());
+        assert!(!State::new(v, 0).not_offered_to_ssh());
+    }
+
+    #[test]
+    fn unarchive_and_a_closed_account() {
+        let mut v = view(false);
+        v.summary.archived = true;
+        let mut s = State::new(v, 0);
+        let e = update(&mut s, Msg::Unarchive, 0);
+        assert!(matches!(e.request_list()[..], [Request::UnarchiveItem { item }] if item == "i1"));
+        let m = e.answer(ok(Reply::Ok)).unwrap();
+        assert!(update(&mut s, m, 0).has("Taken out of the archive."));
+        // Its account was closed: it only comes back to be rotated, and the banner offers that.
+        let m = update(&mut s, Msg::Unarchive, 0)
+            .answer(Err(UiError::with_code(
+                ErrorCode::Rotation,
+                "wrong_rotation_state",
+            )))
+            .unwrap();
+        update(&mut s, m, 0);
+        assert!(s.closed_account && s.error.is_none());
+        let _ = view_fn(&s, Info::default(), 0);
+        let e = update(&mut s, Msg::Reopen, 0);
+        assert_eq!(e.requests(), ["rotation_action"]);
     }
 
     #[test]

@@ -94,7 +94,8 @@ Window:
 - Unlock: device name next to the username; "last answer N min ago"; the PIN-attempts count (the daemon reports
   none, so the banner states the rule, 5 wrong PINs in a row); "Forgot it? Recover the account" while locked
   (routing always goes to Unlock; recovery stays on Welcome).
-- Item detail: passkey row and "imported from Edge" in the meta line; sort menu; "Open website".
+- Item detail: passkey row and "imported from Edge" in the meta line; sort menu. ("Open website" is
+  built since D123.)
 - Editor: password history, strength hint for item passwords; attachments are added/removed from the item view.
 - Generator: PIN mode and history.
 - Import: progress bar (busy state only).
@@ -191,7 +192,7 @@ the scope; it's a static line); "Block for 1 h" and a refused-pairing card (no e
 pairing code 2 (the daemon closes it); "Forgot it?" in the unlock prompt; the on-screen QR at
 sign-up (crypto §7.2); "It was me" on the recovery banner; "I compared: trust the server" on fork
 (raised as OPEN-6); "Reconnecting · edits disabled"; SSH "private key never shown" (today's reveal
-and copy stay; raised with the owner); "Empty trash…"; per-module on/off toggles. The sign-up
+and copy stay; raised with the owner); per-module on/off toggles ("Empty trash…" is built since D123). The sign-up
 master password stays masked and steps 2–5 keep "Abort sign-up".
 
 **Not built (no data or request):** PIN tries left and the current prompt stage on the sign-up page;
@@ -212,6 +213,34 @@ Windows: the quick picker, hotkeys and the ssh-agent in-app parts that need them
 **iced can't:** the ★ favourite mark (no star glyph); letter-spacing and grouping on a pairing code
 while it is typed (inserting the space moves the cursor); highlighting one group inside the kit
 self-test input (the error line names the group instead).
+
+## The window in daily use (D123, 2026-12-23)
+
+- **Unsaved changes.** Anything that would replace the item editor with changes in it (another item,
+  New, Generator, Import, Compare, a sidebar entry, Ctrl+1–5, Esc, closing the window) asks "Save
+  changes?": **Save**, **Discard**, **Keep editing**, then goes on with what was asked. Nothing
+  changed: no question. A failed save keeps the editor open with its text. A lock still drops the
+  text at once.
+- **Activity.** Keys and scrolling count like clicks (reported at most every 30 s).
+- **Websites of an item.** One row each: **Open** (http and https only, on a click or Ctrl+Shift+W
+  for the first one) and **Copy address**.
+- **Several items.** Ctrl+click, Shift+click and Ctrl+A mark items; the bar says "n selected" and
+  offers Move to trash, Add tag, Remove tag, and in the trash Restore and Delete forever (one
+  question that names the count). They run one after another as the ordinary single requests, with
+  progress and **Stop**; one that fails doesn't stop the rest, and the bar lists what failed and why.
+  Moving to the trash has **Undo** (Ctrl+Z).
+- **Trash and archive.** **Empty trash…** (one question); "Deleted for good after n days" is the
+  vault's real number (`VaultSummary.trash_retention_days`). An archived item has **Unarchive**; one
+  that was archived because its account was closed comes back only to be rotated.
+- **Search.** Accents and Ł don't matter in the list, the picker, one-time codes and pastes, and Ł
+  sorts with L. Nothing found with a filter on: the list says what was searched and offers **Search
+  all items**.
+- **Files.** Attachments and the import use the system's file dialog; the typed path stays.
+- **Locked, server away.** The unlock screen names the rescue copy's date and `pvault rescue` when
+  the copy exists on this computer.
+- **RSA ssh keys.** The item and the editor say that they aren't offered to ssh yet.
+- **Words.** No internal numbers or codes in any text; `crates/pvault-desktop/tests/plain_words.rs`
+  checks the numbers.
 
 ## Left for later phases
 
@@ -885,25 +914,26 @@ Handoff: `docs/PHASE6-UI-HANDOFF.md`; interfaces `docs/PHASE6-IPC.md`.
 
 Built on `phase6-ui-desktop` from the Phase 6 handoff (`docs/PHASE6-UI-HANDOFF.md`, desktop section)
 over the existing owner-only IPC (`docs/PHASE6-IPC.md`). Sidebar: a **HEALTH** group with **Rotation
-queue** (count = ready + waiting + needs you, from the queue once it was loaded; before that the old
-"needs rotation" count) and **Vault health** ("5 lists"). `View::NeedsRotation` in the items list is
+queue** (count = ready + waiting + needs you without "Never ask again", asked for on unlock and on every
+change (D123); until the first answer the old "needs rotation" count) and **Vault health** ("5 lists"). `View::NeedsRotation` in the items list is
 no longer in the sidebar.
 
 | Board state | Status |
 |---|---|
-| Queue · open the page | Built: step 1 subtitle = first plan URL, **Open** (Enter) → `RotationOpen`; extension not connected → "Open the extension in Edge, or open the page by hand." + Copy link (URL only). |
-| Queue · extension filled | Partly (owner answer Q4): step 3 is a status line, "Use **Fill and submit** in the extension panel on that page"; no Fill button. The desktop never fills. |
+| Queue · open the page | Built: step 1 subtitle = first plan URL, **Open** (Enter) → `RotationOpen`; no paired browser connected → "No paired browser is connected. Open your browser, or copy the link." + Copy link (URL only). |
+| Queue · extension filled | Partly (owner answer Q4): step 3 is a status line, "Fill it in your browser" with one sentence of what to do (D123); no Fill button. The desktop never fills. |
 | Queue · confirm outcome | Built: Rotated R / Skip S (day, week, month, never) / Account closed C (closed, abandoned + §3.1 note) / Site broken B / "The site refused it", and the "both passwords are kept" line. D24 items: the daemon's own MP prompt. |
 | Queue · 20 done today | Built; the sentence comes only from the data (see below). |
-| Health · overview | Built: header with the check state, five cards (Leaked = leaked + breached, owner Q5), "Fix in this order" + **Start with leaked** (Enter), plus the rotation progress and discovery summary from a read-only `RotationQueue` (spec §3.2, coordinator 2026-11-18). |
+| Health · overview | Built: header with the check state, five cards (Leaked = leaked or breached, each item once, owner Q5 and D123), "Fix in this order" + **Start with leaked** (Enter), plus the rotation progress and discovery summary from a read-only `RotationQueue` (spec §3.2, coordinator 2026-11-18). |
 | Health · reused | Built: one card per reuse group, **Rotate these {n}**, the "compared on this computer only" note. |
 
 Also built (handoff, not on the board): Generate with its errors (network → retry, nothing saved;
 policy codes → two presets via `SetGeneratorPolicy`, then regenerate; conflict → refresh; page rules
 ignored / invalid override notes); **Type a password instead** (masked field, strength estimate, weak
 warning, a breach hit refused with no override); sub-task checklist; D37 reminder after Rotated on a
-pinned item; group-partner hint; Up next; unconfirmed banners ("The new password was never
-submitted" for Abandon); Waiting / Needs you; triage (multi-select ≤ 500 → `RotationBulk`, per-item
+pinned item; hint when an item with the same password was rotated; Up next; unconfirmed banners ("The new password was never
+submitted" for Abandon); Waiting / Never ask again / Needs you; **Open item** on
+every row; "Change several at once" (multi-select ≤ 500 → `RotationBulk`, per-item
 pin, category override, learned URL with the `other_host` warning); daily goal editor (from the
 ring, 1–500); empty state; discovery footer. Health: leaked / weak / old / missing-2FA / reused lists
 with "Add to rotation queue" per row and per list (`HealthAddToQueue`), abandoned items last and
@@ -914,11 +944,11 @@ spec offers, coordinator 2026-11-18).
 - "Done for today" goes to Items.
 - Preset labels: "Letters and digits only" (A-Z, a-z, 0-9 required) and "At most 16 characters"
   (max length 16, core's default sets).
-- Bulk "Flag" sends reason `manual`; health's old and missing-2FA lists add with `manual`.
+- Health's old and missing-2FA lists add with `manual`.
 - Category labels are core's (`Category::label`, e.g. "email"), not the board's "email account".
-- The 20-done sentence claims "Pinned accounts, mail, identity providers and banking are rotated"
+- The 20-done sentence claims "The accounts you put first, mail, sign-in providers and banking are rotated"
   only when no tier ≤ 2 entry is left; the board's "both identity providers" has no data behind it.
-- The discovery footer follows the handoff text (learned, Apple list, well-known, by hand, median);
+- The discovery footer follows the handoff text (remembered, public list, the site, by hand, usual time);
   the heuristics count is left out.
 - **Board deviation (review L2, core's rules):** once the new password was submitted (step 4,
   `submitted`/`verifying`), core refuses Skip, Account closed, Site broken and Abandon
