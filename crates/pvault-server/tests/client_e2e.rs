@@ -747,6 +747,8 @@ async fn whole_lifecycle_through_the_core_client() {
         let b = c.edit_base(&v, &old).unwrap();
         let (mut ov, det) = b.parts().unwrap();
         ov.common.trashed_at = Some(now(c) - ago);
+        // An item "trashed before it was made" is never purged.
+        ov.common.created_at = now(c) - 2 * KEPT_MS;
         c.commit(v, vec![ItemEdit::update(b, &ov, &det).unwrap()], vec![])
             .await
             .unwrap();
