@@ -18,6 +18,22 @@ const OTP_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Code</
 <form action="/done" method="post"><label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
 <button type="submit">Verify</button></form></body></html>`;
 
+// Six boxes that say what they are in every way but `maxlength`, kept by the page's script the way React
+// does it: one state, and every box drawn again from it after each input. `digits` takes what is typed box
+// by box; `paste` takes only a whole code, in any box, and wipes single digits.
+function boxesPage(mode: "digits" | "paste"): string {
+  const box = (n: number): string => `<input id="b${n}" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="Cyfra ${n} z 6" style="width:44px;height:52px;box-sizing:border-box">`;
+  return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Kod</title></head><body>
+<h1>Podaj kod wysłany na adres a***e@e*****e.com</h1><form action="/done" method="post"><div style="display:flex;gap:12px">${[1, 2, 3, 4, 5, 6].map(box).join("")}</div>
+<button type="submit">Dalej</button></form><script>
+const boxes = [...document.querySelectorAll("input")]; const state = Array(6).fill("");
+boxes.forEach((b, i) => b.addEventListener("input", () => {
+  if (${mode === "digits"}) { state[i] = b.value.slice(-1); boxes[i + 1]?.focus(); }
+  else if (/^\\d{6}$/.test(b.value)) [...b.value].forEach((d, k) => (state[k] = d));
+  boxes.forEach((x, k) => (x.value = state[k]));
+}));</script></body></html>`;
+}
+
 // The top page embeds the auth.example.org login in a cross-origin iframe (same https port).
 function embed(req: IncomingMessage, res: ServerResponse): void {
   const port = req.socket.localPort;
@@ -95,7 +111,7 @@ describe("fill", () => {
     v = await startVault({
       hosts: ["login.example.test", "auth.example.org", "other.example.test", "shop.example.test"],
       seed,
-      routes: { "/otp": html(OTP_PAGE), "/embed": embed, "/cover": attack("cover"), "/fade": attack("fade") },
+      routes: { "/otp": html(OTP_PAGE), "/boxes": html(boxesPage("digits")), "/boxes-paste": html(boxesPage("paste")), "/embed": embed, "/cover": attack("cover"), "/fade": attack("fade") },
     });
     await v.enrol();
   });
@@ -133,6 +149,32 @@ describe("fill", () => {
     assert.match(await value(page, "input[name=code]"), /^\d{6}$/);
     await page.close();
   });
+
+  for (const path of ["/boxes", "/boxes-paste"]) {
+    it(`a code typed one digit per box, without maxlength (${path})`, async () => {
+      const page = await v.openSite("https", "auth.example.org");
+      await waitOffer(page);
+      const login = (await openInline(page, "input[name=email]")).getByTestId("inline-match");
+      await login.waitFor({ state: "visible", timeout: 10_000 });
+      await page.waitForTimeout(800); // DC-7: ≥ 500 ms visible
+      await login.click();
+      await page.waitForFunction(() => document.documentElement.dataset["pvaultLastFill"] === "filled", undefined, { timeout: 10_000 });
+
+      await page.goto(v.sites.url("https", "auth.example.org", path));
+      await page.waitForFunction(() => document.querySelectorAll('input[data-pvault-type="otp"]').length === 6, undefined, { timeout: 15_000 });
+      // Opened on the third box: the code still starts at the first.
+      const otp = (await openInline(page, "#b3")).getByTestId("inline-otp");
+      await otp.waitFor({ state: "visible", timeout: 10_000 });
+      await shot(page, `code-boxes${path.slice(1)}-offer`);
+      await page.waitForTimeout(800);
+      await otp.click();
+      await page.waitForFunction(() => document.documentElement.dataset["pvaultLastFill"] === "filled", undefined, { timeout: 10_000 });
+      const digits = await page.locator("form input").evaluateAll((bs) => bs.map((b) => (b as HTMLInputElement).value));
+      assert.equal(digits.length, 6);
+      for (const d of digits) assert.match(d, /^\d$/);
+      await page.close();
+    });
+  }
 
   it("a .test (non-unique) host is popup-only: no inline icon, the popup fills with the reason shown", async () => {
     const page = await v.openSite("https", "login.example.test");

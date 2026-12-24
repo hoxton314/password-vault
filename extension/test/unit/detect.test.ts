@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { FieldType } from "../../src/content/classify.js";
 import { BUDGET, ClassifyLimiter, WINDOW_MS } from "../../src/background/classify-limit.js";
 import { FieldClasses, MAX_RECORD_JSON, parseClassification, signature } from "../../src/content/classify.js";
-import { type Slot, resolveTypes, usernameStep } from "../../src/content/detect.js";
+import { type Slot, codeRun, resolveTypes, usernameStep } from "../../src/content/detect.js";
 import type { FieldRecord, PageRecord } from "../../src/content/form-record.js";
 
 function s(inputType: string, o: Partial<Slot> = {}): Slot {
@@ -179,4 +179,19 @@ describe("identifier-only step of a multi-step login (form-fill.md §7.1)", () =
     assert.equal(usernameStep(["other"], "login", true), -1);
   });
 
+});
+
+describe("a code typed one digit per box (form-fill.md §7.1)", () => {
+  const boxes = ["a", "b", "c", "d", "e", "f"];
+  it("starts at the user's box when the code fits after it, else at the first", () => {
+    assert.deepEqual(codeRun(boxes, 0, 6), boxes);
+    assert.deepEqual(codeRun(boxes, 2, 6), boxes);
+    assert.deepEqual(codeRun(boxes, -1, 6), boxes);
+    assert.deepEqual(codeRun([...boxes, "g", "h"], 2, 6), ["c", "d", "e", "f", "g", "h"]);
+  });
+  it("one field takes the whole code; too few boxes take nothing", () => {
+    assert.deepEqual(codeRun(["a"], 0, 6), ["a"]);
+    assert.deepEqual(codeRun([], -1, 6), []);
+    assert.deepEqual(codeRun(boxes, 0, 8), []);
+  });
 });

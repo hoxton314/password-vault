@@ -16,6 +16,7 @@ mod features;
 mod idclass;
 pub mod identity;
 mod model;
+mod otp;
 mod prior;
 pub mod recipe;
 mod record;
@@ -204,6 +205,9 @@ pub struct Classification {
     pub submit: Vec<bool>,
 }
 
+/// The score of a code field found by the rule instead of the model (form-fill.md §6.3, rule 5).
+const OTP_RULE_SCORE: f32 = 0.75;
+
 fn is_password(f: &FieldRecord) -> bool {
     f.input_type == "password"
 }
@@ -256,6 +260,21 @@ fn classify_with(page: &PageRecord, m: &Models) -> Classification {
             let v = lm.prob(gx);
             if v >= THRESHOLD && v > intent.1 {
                 intent = (INTENTS[k], v);
+            }
+        }
+        // A code field the model left as `other` (otp.rs, form-fill.md §6.3 rule 5); it never overrules
+        // the model.
+        if !fields.iter().any(|f| f.field_type == FieldType::Otp) {
+            let own: Vec<&ButtonRecord> = page
+                .buttons
+                .iter()
+                .filter(|b| b.group == u32::try_from(gi).ok())
+                .collect();
+            for i in otp::code_fields(g, &own) {
+                if fields[i].field_type == FieldType::Other {
+                    fields[i].field_type = FieldType::Otp;
+                    fields[i].score = OTP_RULE_SCORE;
+                }
             }
         }
         // An address form with no password field has no account identifier (form-fill.md §11.5).

@@ -5,12 +5,13 @@
 // track the value (React's value tracker, Vue's v-model) see the change.
 
 import { checkField, type Visibility } from "./fill-visibility.js";
-import type { LoginFields } from "./detect.js";
+import { type LoginFields, codeRun } from "./detect.js";
 import { markFilled } from "./provenance.js";
 
 export interface FillTarget {
   readonly login: LoginFields | null;
-  readonly otp: HTMLInputElement | null;
+  /** The code's field, or its boxes when it is typed one digit per box (`codeBoxes`). */
+  readonly otp: readonly HTMLInputElement[];
   /** An identifier-only step of a multi-step login (form-fill.md §7.1): gets the username only. */
   readonly usernameOnly?: HTMLInputElement | null;
 }
@@ -75,7 +76,7 @@ export function writeAll(writes: ReadonlyArray<readonly [HTMLInputElement, strin
   }
 }
 
-/** Plans which fields get which value; null fields are skipped. */
+/** Plans which fields get the login's values; null fields are skipped. The code goes by `applyCode`. */
 export function plan(target: FillTarget, v: FillValues): Array<[HTMLInputElement, string]> {
   const out: Array<[HTMLInputElement, string]> = [];
   if (v.password !== null && target.login) {
@@ -85,17 +86,49 @@ export function plan(target: FillTarget, v: FillValues): Array<[HTMLInputElement
     // Never the password: this step has no password field (it comes on the next page).
     out.push([target.usernameOnly, v.username]);
   }
-  if (v.totp !== null && target.otp) out.push([target.otp, v.totp]);
   return out;
 }
 
-export function applyFill(target: FillTarget, v: FillValues): FillResult {
+/** How long a page may take to put a digit (or the whole code) where it wants it. */
+const SPREAD_MS = 60;
+
+/** Writes a one-time code (form-fill.md §7.1): into its field, or one digit per box. */
+async function applyCode(fields: readonly HTMLInputElement[], anchor: HTMLInputElement | null, code: string): Promise<FillResult> {
+  const run = codeRun(fields, anchor ? fields.indexOf(anchor) : -1, code.length);
+  const first = run[0];
+  if (!first) return "no_field";
+  // All or nothing up to the first digit, like every fill.
+  const verdict = checkAll(run);
+  if (verdict !== "ok") return verdict;
+  if (run.length === 1) {
+    writeAll([[first, code]]);
+    first.focus({ preventScroll: true });
+    return "filled";
+  }
+  // Box after box, as typed: a page that keeps the code in one place (React) draws every box again
+  // after each digit and would wipe the ones written ahead. Page code runs in between, so each box is
+  // checked again right before its digit.
+  for (const [i, b] of run.entries()) {
+    const v = checkField(b, false);
+    if (v !== "ok") return v; // the digits left have nowhere to go
+    if (b.value !== code[i]) writeAll([[b, code[i]!]]);
+  }
+  await new Promise((r) => setTimeout(r, SPREAD_MS));
+  // The page took no single digits: such boxes spread a pasted code themselves. Boxes that are gone or
+  // greyed out by now mean the code was sent.
+  if (run.every((b) => checkField(b, false) === "ok") && run.some((b, i) => b.value !== code[i]) && first.maxLength !== 1) writeAll([[first, code]]);
+  return "filled";
+}
+
+/** Fills a login, or a one-time code (a message carries one or the other). `anchor`: the user's field. */
+export async function applyFill(target: FillTarget, v: FillValues, anchor: HTMLInputElement | null): Promise<FillResult> {
+  if (v.totp !== null) return applyCode(target.otp, anchor, v.totp);
   const writes = plan(target, v);
   if (writes.length === 0) return "no_field";
   const verdict = checkAll(writes.map(([f]) => f));
   if (verdict !== "ok") return verdict;
   writeAll(writes);
-  // Leave focus on the password (or code) field, like a user who just typed it.
+  // Leave focus on the password field, like a user who just typed it.
   writes[writes.length - 1]![0].focus({ preventScroll: true });
   return "filled";
 }

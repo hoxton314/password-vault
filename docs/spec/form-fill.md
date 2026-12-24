@@ -235,6 +235,18 @@ per-feature contributions `w_t,i · f_i` are available in tests and the trainer 
    one in the group: a username-only step of a multi-step login); a `username` after all password
    fields of a group with password fields becomes `other`.
 4. The group's intent is the highest intent probability ≥ 0.5, else `other`.
+5. **Code fields the model leaves as `other`** (`formfill/otp.rs`, 2026-12-24): only in a group where the
+   model found no `otp`, and never against another type it gave. The rule types as `otp` (score 0.75):
+   - 4–8 boxes that are all the group's visible fields, each for one character (`maxlength=1`, or small, of
+     one size and in one row), when something says it is a code: a heading or button of a code step, a
+     box's own words, or on every box the `one-time-code` token or a name like "Digit 1 of 6";
+   - a group's only visible field whose label or placeholder names a one-time code ("Kod jednorazowy"), or
+     that only asks for "a code" or has no words at all while the page or the field's shape (4–8
+     characters, numeric) agrees. The `one-time-code` token counts here when no words speak against it.
+
+   The token alone is never enough: pages put it on names and searches to keep the browser's suggestions
+   away. A postcode, discount, customer, product, captcha or recovery code is not a one-time code. An
+   e-mail address in a heading ("the code sent to a***e@example.com"), masked or not, is left out first.
 
 The answer, per group: `intent`, and per field: `type` and `score` (its probability).
 
@@ -249,7 +261,12 @@ name. Used by the core's tests and the trainer; never with page text, never logg
 
 - **Login fields** = each `current_password` field with its `username` (the group's; null if none).
   `new_password` / `confirm_password` fields are login fields of kind `new` (no icon, as today).
-- **OTP fields** = `otp` fields (text or password type).
+- **OTP fields** = `otp` fields (text or password type). A code typed one digit per box (at least 4 boxes
+  in the group: `maxlength=1`, or typed `otp`) goes in box by box, as typed, starting at the user's box if
+  the code fits after it, else at the first. All of these boxes pass the visibility check before the first
+  digit, and each one again right before its own, since the page's code runs in between; a box that fails
+  then ends the fill with its reason. If the page took no single digits after 60 ms and the first box has
+  no `maxlength=1`, it gets the whole code (such boxes spread a pasted one). Too few boxes: `no_field`.
 - `fill.apply` re-runs the scan and waits for the classification before writing (it already
   re-detected), re-checks `location.origin` after the wait (DC-8), then the same visibility checks and
   all-or-nothing writes.

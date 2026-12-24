@@ -138,6 +138,109 @@ fn otp_and_not_otp() {
     assert_eq!(types(&c), [FieldType::Other, FieldType::Other]);
 }
 
+/// Pages that ask for a mailed or texted code without `autocomplete="one-time-code"`.
+#[test]
+fn otp_by_words() {
+    let shaped = |label: &str| {
+        let mut f = field("text", label);
+        f.max_length = 6;
+        f
+    };
+    let numeric = |label: &str| {
+        let mut f = field("text", label);
+        f.numeric = true;
+        f
+    };
+    let hinted = |hint: &str| {
+        let mut f = numeric("");
+        f.placeholder = hint.to_owned();
+        f
+    };
+    let yes: Vec<(&[&str], FieldRecord, &[&str])> = vec![
+        (
+            &["Wpisz kod"],
+            field("text", "Kod jednorazowy"),
+            &["Zaloguj się"],
+        ),
+        (&[], field("text", "Kod jednorazowy"), &[]),
+        (&[], field("text", "Kod weryfikacyjny"), &["Dalej"]),
+        (&[], field("tel", "Verification code"), &["Continue"]),
+        (
+            &["Check your email"],
+            field("text", "One-time code"),
+            &["Log in"],
+        ),
+        (
+            &["Sprawdź skrzynkę"],
+            field("text", "Kod z e-maila"),
+            &["Dalej"],
+        ),
+        (&["Wpisz kod"], field("text", "Kod"), &["Dalej"]),
+        (
+            &["Enter the code we sent you"],
+            field("text", "Code"),
+            &["Next"],
+        ),
+        (&[], shaped("Wpisz kod"), &["Zaloguj się"]),
+        (&[], numeric("Enter code"), &["Next"]),
+        (&["Wpisz 6-cyfrowy kod"], hinted("000000"), &["Dalej"]),
+        (&["Two-step verification"], hinted(""), &["Submit"]),
+    ];
+    for (headings, f, buttons) in yes {
+        let c = classify(&page(headings, vec![f.clone()], buttons));
+        assert_eq!(types(&c), [FieldType::Otp], "{headings:?} {f:?}");
+    }
+    let no: Vec<(&[&str], FieldRecord, &[&str])> = vec![
+        (&["Koszyk"], shaped("Kod rabatowy"), &["Zastosuj"]),
+        (&["Koszyk"], field("text", "Kod"), &["Zastosuj"]),
+        (
+            &["Masz kod rabatowy?"],
+            field("text", "Wpisz kod"),
+            &["Zastosuj"],
+        ),
+        (&["Dostawa"], shaped("Kod pocztowy"), &["Dalej"]),
+        (&["Enter your ZIP code"], shaped("ZIP code"), &["Check"]),
+        (&["Szukaj"], numeric("Kod produktu"), &["Szukaj"]),
+        (&["Logowanie"], numeric("Kod klienta"), &["Dalej"]),
+        (&["Kontakt"], numeric("Kod kraju"), &["Wyślij"]),
+        (&[], field("text", "Kod z obrazka"), &["Wyślij"]),
+        (
+            &["Zweryfikuj konto"],
+            field("text", "Numer telefonu"),
+            &["Dalej"],
+        ),
+        (
+            &["Verify your account"],
+            field("email", "Email"),
+            &["Send code"],
+        ),
+        (&["Newsletter"], hinted(""), &["Zapisz się"]),
+        (&["Redeem"], field("text", "Gift card code"), &["Redeem"]),
+    ];
+    for (headings, f, buttons) in no {
+        let c = classify(&page(headings, vec![f.clone()], buttons));
+        assert_ne!(types(&c), [FieldType::Otp], "{headings:?} {f:?}");
+    }
+}
+
+#[test]
+fn otp_digit_boxes() {
+    let boxes = |n: usize| -> Vec<FieldRecord> {
+        (0..n)
+            .map(|_| {
+                let mut f = field("text", "");
+                f.max_length = 1;
+                f
+            })
+            .collect()
+    };
+    let c = classify(&page(&["Wpisz kod"], boxes(6), &["Dalej"]));
+    assert_eq!(types(&c), [FieldType::Otp; 6]);
+    // a crossword, a serial number
+    let c = classify(&page(&["Krzyżówka"], boxes(6), &["Sprawdź"]));
+    assert!(!types(&c).contains(&FieldType::Otp));
+}
+
 #[test]
 fn visible_label_beats_attributes() {
     let mut f = field("text", "Szukaj w pomocy");
@@ -351,4 +454,82 @@ fn unlabelled_field_near_a_loyalty_word_is_no_card_field() {
     f.near = "Numer karty klienta".into();
     let c = classify(&page(&[], vec![f], &[]));
     assert_eq!(ccs(&c), [None]);
+}
+
+/// Boxes that say what they are in every way but `maxlength` (Spotify's sign-in code, 2026-12).
+#[test]
+fn otp_boxes_without_maxlength() {
+    let boxes = |aria: &str, token: &str, w: f64| -> Vec<FieldRecord> {
+        (0..6u8)
+            .map(|i| {
+                let mut f = field("text", "");
+                f.aria = aria.replace('#', &(i + 1).to_string());
+                f.autocomplete = token.to_owned();
+                f.numeric = true;
+                f.rect = Rect {
+                    x: 100.0 + (w + 12.0) * f64::from(i),
+                    y: 226.0,
+                    w,
+                    h: 52.0,
+                };
+                f
+            })
+            .collect()
+    };
+    let otc = "one-time-code";
+    for (heading, aria, token) in [
+        (
+            "Podaj kod wysłany na adres jan@example.com",
+            "Cyfra # z 6",
+            otc,
+        ),
+        ("Podaj kod wysłany na adres j***n@e*****e.com", "", ""),
+        ("Podaj kod wysłany na adres j n@e e.com", "", ""),
+        ("Enter the code we sent to ja @gmail.com", "", ""),
+        ("Enter the code sent to jan@example.com", "Digit # of 6", ""),
+        ("Witaj ponownie", "Cyfra # z 6", ""),
+        ("", "", otc),
+    ] {
+        let c = classify(&page(&[heading], boxes(aria, token, 44.0), &["Dalej"]));
+        assert_eq!(types(&c), [FieldType::Otp; 6], "{heading} {aria} {token}");
+    }
+    for (heading, aria, token, w) in [
+        // small boxes that say nothing about a code
+        ("Lotto", "", "", 44.0),
+        ("Wymiary", "Wymiar #", "", 44.0),
+        // ordinary fields, with the token to keep suggestions away
+        ("Twoje dane", "", otc, 300.0),
+    ] {
+        let c = classify(&page(&[heading], boxes(aria, token, w), &["Dalej"]));
+        assert!(!types(&c).contains(&FieldType::Otp), "{heading} {aria}");
+    }
+}
+
+/// `autocomplete="one-time-code"` counts when nothing the user sees speaks against it.
+#[test]
+fn otp_by_token() {
+    let marked = |label: &str, numeric: bool| {
+        let mut f = field("text", label);
+        f.autocomplete = "one-time-code".to_owned();
+        f.numeric = numeric;
+        f
+    };
+    for (heading, f) in [
+        ("", marked("", true)),
+        ("Enter the code sent to jan@example.com", marked("", false)),
+        ("", marked("Kod", false)),
+    ] {
+        let c = classify(&page(&[heading], vec![f], &["Dalej"]));
+        assert_eq!(types(&c), [FieldType::Otp], "{heading}");
+    }
+    for f in [
+        marked("Szukaj", false),
+        marked("Imię i nazwisko", false),
+        marked("Kod pocztowy", true),
+        marked("Kod rabatowy", false),
+        marked("Numer telefonu", true),
+    ] {
+        let c = classify(&page(&[], vec![f.clone()], &["Dalej"]));
+        assert_ne!(types(&c), [FieldType::Otp], "{}", f.label);
+    }
 }
