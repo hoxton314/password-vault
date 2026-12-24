@@ -15,7 +15,7 @@ import * as platform from "../platform/index.js";
 import { type ContentRequest, type FillApply, parseFillApply, parseFillControl, parseReply } from "../shared/messages.js";
 import { isObj, isStr } from "../shared/validate.js";
 import { classes } from "./classify.js";
-import { type DetectedFields, type LoginFields, NO_FIELDS, detectFromScan } from "./detect.js";
+import { type DetectedFields, type LoginFields, NO_FIELDS, codeBoxes, detectFromScan } from "./detect.js";
 import { buildScan } from "./form-record.js";
 import { type FillResult, applyFill } from "./fill-apply.js";
 import { InlineUi } from "./fill-inline.js";
@@ -328,9 +328,9 @@ export class FillFeature {
     return this.fields.usernameSteps[0] ?? null;
   }
 
-  private otpFor(field: HTMLInputElement | null): HTMLInputElement | null {
-    if (field && this.fields.otp.includes(field)) return field;
-    return this.fields.otp[0] ?? null;
+  private otpFor(field: HTMLInputElement | null): readonly HTMLInputElement[] {
+    const one = field && this.fields.otp.includes(field) ? field : this.fields.otp[0];
+    return one ? codeBoxes(one, this.fields) : [];
   }
 
   /** `fill.apply` from our worker. Returns the result code (also acked separately). */
@@ -353,7 +353,7 @@ export class FillFeature {
     const login = this.loginFor(anchor);
     // No login with a password field: an identifier-only step gets the username alone.
     const usernameOnly = login ? null : this.usernameStepFor(anchor);
-    const result = applyFill({ login, otp: this.otpFor(anchor), usernameOnly }, fill);
+    const result = await applyFill({ login, otp: this.otpFor(anchor), usernameOnly }, fill, anchor);
     if (__PVAULT_DEV__) document.documentElement.dataset["pvaultLastFill"] = result;
     return result;
   }

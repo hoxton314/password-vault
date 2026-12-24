@@ -138,6 +138,31 @@ export function detectFromScan(scan: Scan): DetectedFields {
   return { logins, otp, usernameSteps, types, scan };
 }
 
+/** Fewest boxes that are a code typed one digit per box (the core's rule, form-fill.md §6.3). */
+const MIN_BOXES = 4;
+
+/**
+ * The boxes of a code typed one digit per box, in order, `field` among them; else `field` alone. The
+ * boxes are the visible one-character inputs of its group, or without `maxlength=1` its code fields.
+ */
+export function codeBoxes(field: HTMLInputElement, d: DetectedFields): readonly HTMLInputElement[] {
+  const gi = d.scan.inputs.findIndex((g) => g.includes(field));
+  const shown = (d.scan.inputs[gi] ?? []).filter((c, k): c is HTMLInputElement => c instanceof HTMLInputElement && d.scan.record.groups[gi]!.fields[k]!.visible);
+  const boxes = shown.filter((i) => (field.maxLength === 1 ? i.maxLength === 1 : d.otp.includes(i)));
+  return boxes.length >= MIN_BOXES ? boxes : [field];
+}
+
+/**
+ * Which of a code's boxes get its digits: from the one the user is in, or from the first when the rest
+ * after it is too short. One field takes the whole code. Empty: the code doesn't fit.
+ */
+export function codeRun<T>(fields: readonly T[], at: number, digits: number): readonly T[] {
+  if (fields.length <= 1) return fields;
+  const from = at >= 0 && at + digits <= fields.length ? at : 0;
+  const run = fields.slice(from, from + digits);
+  return run.length === digits ? run : [];
+}
+
 /** Scans the frame and types its fields with the classifier's last answers (synchronous). */
 export function detectFields(root: Document, shadows?: ShadowRoot[]): DetectedFields {
   return detectFromScan(buildScan(root, shadows));
