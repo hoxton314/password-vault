@@ -67,6 +67,7 @@ public enum IdentityIndex {
     /// Replaces the whole index after a sync. With the setting off it always empties the store,
     /// whatever iOS reports about the provider (turning it off must remove what was registered).
     public static func refresh(client: VaultClient, settings: VaultSettings = .shared) async {
+#if !PVAULT_PERSONAL
         let store = ASCredentialIdentityStore.shared
         guard settings.identityStoreEnabled else {
             try? await store.removeAllCredentialIdentities()
@@ -82,11 +83,14 @@ public enum IdentityIndex {
         } catch {
             Log.autofill.error("identity store refresh failed")
         }
+#endif
     }
 
     /// Sign-out, lock-out, or the setting turned off.
     public static func clear() async {
+#if !PVAULT_PERSONAL
         try? await ASCredentialIdentityStore.shared.removeAllCredentialIdentities()
+#endif
     }
 }
 

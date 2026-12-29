@@ -26,11 +26,15 @@ enum Ceremonies {
     /// `GET /v1/ceremonies/{id}` through the flow object that started the ceremony.
     typealias StatusCheck = () async throws -> CeremonyStatusInfo
 
-    /// The fallback is built (the `/ceremony` page exists since 2026-11-17); whether it is used is
-    /// the user's Settings switch, default off.
+#if PVAULT_PERSONAL
+    // No Associated Domains. The browser sheet is mandatory, so hide its switch.
+    nonisolated static let fallbackAvailable = false
+    static var useFallback: Bool { true }
+#else
     nonisolated static let fallbackAvailable = true
     static var useFallback: Bool { useFallback(settingOn: VaultSettings.shared.ceremonyFallback) }
     nonisolated static func useFallback(settingOn: Bool) -> Bool { fallbackAvailable && settingOn }
+#endif
 
     /// The tests swap in a stub; the app shows the real sheet.
     static var presenter: () -> HandoffPresenter = { WebSessionRunner() }

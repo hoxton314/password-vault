@@ -87,6 +87,41 @@ fn pushes(app: &TestApp) -> Vec<(i64, String)> {
 }
 
 #[tokio::test]
+async fn ios_enrolment_can_use_a_security_key_on_another_authorised_node() {
+    let app = wa::app().await;
+    let mut acct = wa::signup(&app).await;
+    let dev = TestDevice::new(Platform::Ios);
+    let b = enrol_begin(&app, &acct, &dev).await.json();
+    let id = b["ceremony"]["ceremony_id"].as_str().unwrap();
+    let path = format!("/v1/ceremonies/{id}");
+    let page = app
+        .req(Method::GET, &path)
+        .from(&common::LAPTOP)
+        .send()
+        .await
+        .json();
+    assert_eq!(page["options"], b["ceremony"]["options"]);
+    assert_eq!(page["fingerprint"], b["fingerprint"]);
+    assert_eq!(page["options"]["userVerification"], "required");
+    let cred = acct.keys[0].assert(&page["options"], &Knobs::ok(WEB));
+    app.req(Method::POST, &path)
+        .from(&common::LAPTOP)
+        .json(&json!({ "credential": cred }))
+        .send()
+        .await
+        .assert_status(200);
+    let status = wa::get_ceremony(&app, id).await.json();
+    assert_eq!(status["satisfied"], true);
+    assert_eq!(status["fingerprint"], b["fingerprint"]);
+    enrol_finish(&app, &acct, &dev, &b).await.assert_status(200);
+    let device = app
+        .db(move |c| pvault_server::db::devices::get(c, &dev.device_id))
+        .unwrap();
+    assert_eq!(device.enrolled_node, common::PHONE.stable_id);
+    assert_eq!(device.platform, Platform::Ios);
+}
+
+#[tokio::test]
 async fn enrol_an_ios_device() {
     let app = wa::app().await;
     let mut acct = wa::signup(&app).await;

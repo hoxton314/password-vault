@@ -13,7 +13,13 @@ enum AppFlags {
     /// Set when a setup flow (enrol, sign-up, recovery) finished: the main screen then shows "Turn
     /// on AutoFill" once.
     static var showAutoFillAfterSetup: Bool {
-        get { UserDefaults.standard.bool(forKey: autofillKey) }
+        get {
+#if PVAULT_PERSONAL
+            return false
+#else
+            return UserDefaults.standard.bool(forKey: autofillKey)
+#endif
+        }
         set { UserDefaults.standard.set(newValue, forKey: autofillKey) }
     }
 }
@@ -48,7 +54,9 @@ struct OnboardingView: View {
                         NavigationLink { RecoveryView() } label: {
                             Text(session.store.pendingDeviceId == nil ? "Recover with the recovery kit" : "Continue recovery")
                         }.pvButton(.link)
+#if !PVAULT_PERSONAL
                         NavigationLink { SignUpView() } label: { Text("No account yet? Create one") }.pvButton(.link)
+#endif
                     }
                     .padding(.top, 8)
                 }
@@ -92,6 +100,9 @@ struct EnrolView: View {
     @State private var mp = ""
     @State private var setup: SetupSession?
     @State private var status: EnrolStatus?
+#if PVAULT_PERSONAL
+    @State private var computer = false
+#endif
     @State private var fallback = VaultSettings.shared.ceremonyFallback
     @ObservedObject private var connection = Connection.shared
     @FocusState private var focus: Field?
@@ -178,7 +189,7 @@ struct EnrolView: View {
                     activeDot
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Touch your security key").font(PVType.sans(15, .bold))
-                        Text("Hold it to the top of the \(DeviceWord.name), or plug it in. iOS asks for its PIN.")
+                        Text("Hold it to the top of the \(DeviceWord.name), or plug it in. Enter the key’s PIN if prompted.")
                             .font(PVType.sans(13, relativeTo: .footnote)).foregroundStyle(PV.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -192,6 +203,23 @@ struct EnrolView: View {
                     .font(PVType.sans(13, relativeTo: .footnote)).foregroundStyle(PV.attention)
             }
             Button("Use security key") { finish(st) }.pvButton().disabled(busy.running)
+#if PVAULT_PERSONAL
+            if st.ceremony.kind == "enrol", let url = HandoffFlow.checkedHandoffURL(st.ceremony) {
+                DisclosureGroup("Use key on a computer", isExpanded: $computer) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("1. On your trusted computer, open this address in a private browser window. Keep this screen open.")
+                        Text(verbatim: url.absoluteString)
+                            .pvMono(15).textSelection(.enabled).privacySensitive()
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("2. Compare the fingerprint with “This device’s key” above. If they match, use your key on the computer. Never enter your master password on that page.")
+                        Text("3. When the page confirms success, return here. You can dismiss any request to open an app on the computer.")
+                        Button("Check approval") { finishOnComputer(st) }
+                            .pvButton().disabled(busy.running)
+                    }
+                    .padding(.top, 12)
+                }
+            }
+#endif
             // The same switch as in Settings (default off, D29), here too because Settings is only
             // reachable after the first enrolment.
             if Ceremonies.fallbackAvailable {
@@ -243,6 +271,23 @@ struct EnrolView: View {
             setup = s
         }
     }
+
+#if PVAULT_PERSONAL
+    // Only enrolment may finish here. Key registration requires the original callback.
+    func finishOnComputer(_ st: EnrolStatus) {
+        let c = st.ceremony
+        guard let setup, c.kind == "enrol", HandoffFlow.checkedHandoffURL(c) != nil else { return }
+        busy.run {
+            let current = try await setup.ceremonyStatus(ceremony: c)
+            guard current.satisfied else {
+                throw SecurityKeyError.stopped("Waiting for your security key. Finish on the computer, then check again.")
+            }
+            _ = try HandoffFlow.verdict(c, current, closed: true, deviceFingerprint: setup.fingerprint())
+            let client = try await setup.enrolFinishHandoff()
+            await session.adopt(client)
+        }
+    }
+#endif
 
     func finish(_ st: EnrolStatus) {
         guard let setup else { return }
