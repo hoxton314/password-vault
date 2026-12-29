@@ -9,6 +9,44 @@ integration only.
 > second security audit (the recovery head view, the confirmed forget dialogs and the key-gone screen)
 > were written without access to a Mac: they have not been compiled or run.
 
+## Personal Team deployment from Linux
+
+For a Mac with the hoxc-apple desktop setup, run `apps/ios/scripts/push.sh <ssh-host>`
+from the repository root. Append `iphone` or `ipad` to limit the installation and subsequent
+renewals to that device. The default targets both. The Mac needs its unlocked desktop, the
+paired devices on the local network, Xcode signed into the Personal Team, Rust with both
+arm64 iOS targets, and XcodeGen in `~/pvault-dev/tools/xcodegen/bin`.
+
+The push sends tracked working-tree files for iOS and Rust (stage new sources first) and
+the deployment profile (`PVAULT_PROFILE` or `deploy/profile.env`) over SSH. Use a trusted Mac.
+The LaunchAgent `dev.pvault.personal` reads TEAM and DEVICES via the existing hoxc-apple
+scripts. It builds Release, verifies the signature and revision, and installs over the existing
+personal build. Every hour it checks for pending devices or profiles with under two days left.
+It reuses the last pushed snapshot. Push again to deploy code changes. See
+`~/pvault-dev/push/{agent,build,iphone,ipad}.log` on the Mac. Exit 3 means pending.
+To stop renewals, run on the Mac
+
+```sh
+launchctl bootout gui/$(id -u)/dev.pvault.personal
+mv ~/Library/LaunchAgents/dev.pvault.personal.plist ~/pvault-dev/push/
+```
+
+The generated Personal Team project uses a separate bundle ID ending in `.personal`,
+the app's private keychain and standard defaults. It omits AutoFill, passkey provision,
+App Groups and Associated Domains. Enrol an existing account. Security-key challenges use
+the server's browser ceremony page, which must be reachable over trusted HTTPS. Creating
+an account requires another client. Moving to the full app requires fresh enrolment.
+If iOS cannot find the key during enrolment, expand **Use key on a computer**.
+Keep the app open. Type the displayed URL into a private window on a trusted computer
+that can reach the same server. Check the host and compare the entire device fingerprint
+before using the key. The page never needs the master password. After successful verification
+select **Check approval** on iOS. The request expires after five minutes. This option is
+limited to enrolment and requires the original device to complete the request.
+
+Generate this variant only in its dedicated snapshot because XcodeGen writes the same
+project and Info.plist paths as the full app. The remaining instructions cover the full app.
+
+
 ## Layout
 
 | Path | What |

@@ -31,7 +31,9 @@ struct SettingsView: View {
                 Text("Settings").pvTitle(32, relativeTo: .largeTitle).accessibilityAddTraits(.isHeader)
                     .padding(.top, 44)
                 thisDevice
+#if !PVAULT_PERSONAL
                 autofill
+#endif
                 account
                 appearance
                 about
@@ -47,7 +49,9 @@ struct SettingsView: View {
         .sheet(isPresented: $showAutoFill) { AutoFillSetupView { showAutoFill = false } }
         .task {
             if let s = session.status?.mpMaxAgeS { maxAgeDays = max(1, Int(s / 86400)) }
+#if !PVAULT_PERSONAL
             autofillOn = await ASCredentialIdentityStore.shared.state().isEnabled
+#endif
             await session.refreshStatus()
             if let c = session.client, let d = try? await c.devices() {
                 deviceCount = d.filter { $0.revokedAtMs == nil }.count
