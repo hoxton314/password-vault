@@ -143,7 +143,8 @@ kbkdf = { version = "=0.1.0-rc.1", default-features = false }
 # --- Linux client (Phase 3: pvault-native, pvault-daemon) ---
 # Checked on crates.io 2026-11-15. logind signals on the system bus (TM-R47), later the Secret Service
 # on the session bus. Pure Rust; no default runtime (we run it on tokio).
-zbus = { version = "6.3.0", default-features = false, features = ["tokio"] }
+# At least 6.12.0: RUSTSEC-2026-0724, -0740 and -0752 (one message could cut the daemon off the bus).
+zbus = { version = "6.12.0", default-features = false, features = ["tokio"] }
 # Secret Service `dh-ietf1024-sha256-aes128-cbc-pkcs7` sessions (pvault-daemon `secret_service/dh.rs`):
 # the same versions the tree already has through p256/rsa (crypto-bigint) and webauthn-rs (aes, cbc).
 # Constant-time Montgomery exponentiation for the 1024-bit DH group.

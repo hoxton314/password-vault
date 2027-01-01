@@ -138,6 +138,12 @@ skip = [
     { crate = "rustix@0.38.44", reason = "pvault-desktop: iced -> winit/wayland (ours is 1.x)" },
     { crate = "linux-raw-sys@0.4.15", reason = "pvault-desktop: via rustix 0.38 (iced -> winit/wayland)" },
 
+    # zbus 6.12 (pvault-daemon, pvault-desktop) and its zocket: their Windows half, which we never
+    # build, because zbus is a `cfg(unix)` dependency here. cargo-deny reports it since it checks all
+    # targets as one graph; `cargo tree -i windows-sys@0.101.0 --target <each target>` is empty.
+    # Re-check at every zbus upgrade.
+    { crate = "windows-sys@0.101.0", reason = "zbus/zocket: Windows only, and zbus is cfg(unix) here, so never built" },
+    { crate = "windows-link@0.101.0", reason = "via windows-sys 0.101 (zbus/zocket), never built" },
     # pvault-picker only (iced_layershell 0.19.1, docs/linux-fill.md). Same rule as above; re-check
     # at every iced_layershell upgrade.
     { crate = "darling@0.20.11", reason = "pvault-picker: iced_layershell_macros (proc-macro, build only)" },
