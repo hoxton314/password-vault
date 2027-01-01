@@ -10,7 +10,7 @@
 //! Design v3 (`L-Prompts2`, the prompt family's new members) inside this window's frame (the
 //! strip stays: it is the drag handle and carries the context, "keyring · read × 3",
 //! "browser pairing · 1 of 3 · 1a2b3c4d"): the unlock prompt's optional quick-unlock PIN and
-//! its "other way in" on the action row (1–2); the batched keyring approval's item rows, what
+//! its "other way in" on the field's label line (1–2); the batched keyring approval's item rows, what
 //! joined, its scope and the counted touch line (3–5); the pairing steps with the grouped code
 //! field, the touch, and code 2 in large mono with its warning (6–8); the verify prompt's
 //! titles, hint line and PIN-gone banner (10–13).
@@ -557,7 +557,7 @@ fn body<'a>(open: &'a Open, look: &Look) -> Column<'a, Message> {
 /// master-password field (the way in the user picked, [`Open::method`]) with its hint line
 /// ("Wrong PIN · 3 tries left, then the master password"), and, once the PIN isn't accepted any
 /// more, the daemon's reason as an attention banner under "Enter your master password". The
-/// switch to the other way in sits in the action row ([`bottom`]).
+/// switch to the other way in sits on the field's label line ([`v3::field_head`]).
 fn verify_user<'a>(
     open: &'a Open,
     purpose: &str,
@@ -575,11 +575,14 @@ fn verify_user<'a>(
             .on_submit(Message::Act(UiAction::Primary));
     }
     let mut field = column![
-        ui::caption(if pin_mode {
-            "Quick-unlock PIN"
-        } else {
-            "Master password"
-        }),
+        v3::field_head(
+            if pin_mode {
+                "Quick-unlock PIN"
+            } else {
+                "Master password"
+            },
+            verify_alt(open),
+        ),
         input,
     ]
     .spacing(6);
@@ -600,7 +603,7 @@ fn verify_user<'a>(
     col.push(field)
 }
 
-/// The verify prompt's other way in, for the action row: the PIN only while the daemon offers it.
+/// The verify prompt's other way in, for the field's label line: the PIN only while the daemon offers it.
 fn verify_alt(open: &Open) -> Option<Element<'_, Message>> {
     let PromptKind::VerifyUser {
         method: offered, ..
@@ -791,7 +794,7 @@ fn bottom(open: &Open) -> Element<'_, Message> {
             .into(),
         );
     }
-    ui::dialog_actions(verify_alt(open), right)
+    ui::dialog_actions(None, right)
 }
 
 /// The "answered, working" dialog: grey ring, muted title, a spinner line, no controls, no footer.
@@ -940,6 +943,19 @@ fn unlock<'a>(open: &'a Open, look: &Look, now_ms: i64) -> Element<'a, Message> 
     .spacing(14)
     .align_y(Alignment::Center);
 
+    // The other way in: on the field's label line. It doesn't fit beside Deny and Unlock.
+    let alt: Option<Element<'a, Message>> = match (open.method, offered) {
+        (PromptUnlockMethod::QuickUnlockPin, _) => Some(alt_link(
+            "Use master password instead",
+            (!busy).then_some(Message::ToggleMethod),
+        )),
+        (PromptUnlockMethod::MasterPassword, PromptUnlockMethod::QuickUnlockPin) => Some(alt_link(
+            "Use quick-unlock PIN instead",
+            (!busy).then_some(Message::ToggleMethod),
+        )),
+        (PromptUnlockMethod::MasterPassword, PromptUnlockMethod::MasterPassword) => None,
+    };
+
     // The field.
     let mut input = ui::secret_input("", &open.pin, *wrong).id(PIN_ID);
     if !busy {
@@ -948,11 +964,14 @@ fn unlock<'a>(open: &'a Open, look: &Look, now_ms: i64) -> Element<'a, Message> 
             .on_submit(Message::Act(UiAction::Primary));
     }
     let mut field = column![
-        ui::caption(if pin_mode {
-            "Quick-unlock PIN"
-        } else {
-            "Master password"
-        }),
+        v3::field_head(
+            if pin_mode {
+                "Quick-unlock PIN"
+            } else {
+                "Master password"
+            },
+            alt,
+        ),
         input,
     ]
     .spacing(6);
@@ -968,19 +987,6 @@ fn unlock<'a>(open: &'a Open, look: &Look, now_ms: i64) -> Element<'a, Message> 
             UNLOCK_HINT
         }));
     }
-
-    // The other way in: its own line under the field, so it never shares a row with the buttons.
-    let alt: Option<Element<'a, Message>> = match (open.method, offered) {
-        (PromptUnlockMethod::QuickUnlockPin, _) => Some(alt_link(
-            "Use master password instead",
-            (!busy).then_some(Message::ToggleMethod),
-        )),
-        (PromptUnlockMethod::MasterPassword, PromptUnlockMethod::QuickUnlockPin) => Some(alt_link(
-            "Use quick-unlock PIN instead",
-            (!busy).then_some(Message::ToggleMethod),
-        )),
-        (PromptUnlockMethod::MasterPassword, PromptUnlockMethod::MasterPassword) => None,
-    };
 
     let mut middle = column![who].spacing(space::L);
     if let Some(why) = &look.unverified {
@@ -1057,9 +1063,7 @@ fn unlock<'a>(open: &'a Open, look: &Look, now_ms: i64) -> Element<'a, Message> 
         )
         .into()
     };
-    // L-Prompts2 1–2: the other way in on the left of the action row (the subline says the key
-    // is asked after this, so Enter's meaning is stated above the field).
-    let actions = ui::dialog_actions(alt, vec![deny.into(), go]);
+    let actions = ui::dialog_actions(None, vec![deny.into(), go]);
 
     let left = prompt_ui::seconds_left(open.prompt.timeout_seconds, now_ms - open.received_ms);
     let attention = look.unverified.is_some();
@@ -1162,7 +1166,7 @@ fn alt_link<'a>(label: &'a str, on_press: Option<Message>) -> Element<'a, Messag
         color::text_disabled()
     };
     row![
-        ui::link(label, on_press),
+        ui::link(label, on_press).height(v3::FIELD_HEAD),
         ui::kbd_styled("Ctrl+M", color::raised(), fg)
     ]
     .spacing(space::XS)

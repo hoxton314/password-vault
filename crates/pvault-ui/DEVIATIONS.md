@@ -93,3 +93,6 @@ screens follow (`blocks.rs`), so they line up with `L-Items`:
   shows the host with a neutral icon until a call fails ("Server unreachable"); the lock reason and
   the daemon's version are shown as drawn, when the window knows them (a window started after the
   lock shows only "Locked").
+- **"Use master password instead" on the prompts' action row** (`L-Prompts2` 1–2, 10–13) → on the field's label line,
+  right-aligned (`v3_prompts::field_head`). Beside Deny and Unlock/Verify with their key hints it is wider than the
+  dialog, and its `Ctrl+M` chip was drawn over Deny (owner, 2027-01-01).
