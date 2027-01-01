@@ -249,6 +249,23 @@ pub fn verify_hint(
     }
 }
 
+/// Height of a field's label line that carries the other way in ([`field_head`]).
+pub const FIELD_HEAD: f32 = 20.0;
+
+/// A credential field's label line: the label, and on the right the other way in ("Use master
+/// password instead"), if there is one. It sits here and not on the action row: beside two dialog
+/// buttons with key hints it is too wide for the dialog and was drawn over Deny.
+pub fn field_head<'a, M: 'a>(label: &'a str, alt: Option<Element<'a, M>>) -> Element<'a, M> {
+    let Some(alt) = alt else {
+        return widget::caption(label).into();
+    };
+    row![widget::caption(label).width(Length::Fill), alt]
+        .spacing(space::S)
+        .height(FIELD_HEAD)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 /// A field's hint line: 12 px, danger or muted.
 pub fn hint_line<'a, M: 'a>(s: String, danger: bool) -> Element<'a, M> {
     text(s)

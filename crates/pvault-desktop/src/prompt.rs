@@ -1012,7 +1012,7 @@ fn waiting(open: &Open) -> (Element<'_, Msg>, iced::widget::Column<'_, Msg>) {
 /// D66, `L-Prompts2` 10–13: the verify prompt. What it confirms, the PIN or master-password field
 /// with its hint line ("Wrong PIN · 3 tries left, then the master password"), and, once the PIN
 /// isn't accepted any more, the daemon's reason as an attention banner under "Enter your master
-/// password". The other way in is on the left of the action row ([`actions`]).
+/// password". The other way in is on the field's label line ([`v3::field_head`]).
 fn verify_user(open: &Open, enabled: bool) -> (Element<'_, Msg>, iced::widget::Column<'_, Msg>) {
     let PromptKind::VerifyUser {
         purpose,
@@ -1028,11 +1028,14 @@ fn verify_user(open: &Open, enabled: bool) -> (Element<'_, Msg>, iced::widget::C
     let hint = v3::verify_hint(pin_mode, error.as_deref(), *attempts_left);
     let danger = hint.as_ref().is_some_and(|h| h.1);
     let mut field = column![
-        ui::caption(if pin_mode {
-            "Quick-unlock PIN"
-        } else {
-            "Master password"
-        }),
+        v3::field_head(
+            if pin_mode {
+                "Quick-unlock PIN"
+            } else {
+                "Master password"
+            },
+            verify_alt(open),
+        ),
         masked_input(&open.pin, enabled, danger),
     ]
     .spacing(6);
@@ -1075,7 +1078,11 @@ fn verify_alt(open: &Open) -> Option<Element<'_, Msg>> {
         }
         (PromptUnlockMethod::MasterPassword, PromptUnlockMethod::MasterPassword) => return None,
     };
-    Some(ui::link(label, (!open.answered()).then_some(Msg::ToggleMethod)).into())
+    Some(
+        ui::link(label, (!open.answered()).then_some(Msg::ToggleMethod))
+            .height(v3::FIELD_HEAD)
+            .into(),
+    )
 }
 
 /// D66: the verify prompt's context line.
@@ -1353,7 +1360,7 @@ fn actions(open: &Open, windows: bool) -> Element<'_, Msg> {
         _ => ("Continue", ButtonKind::Primary),
     };
     let mut right: Vec<Element<'_, Msg>> = Vec::new();
-    let mut left: Option<Element<'_, Msg>> = verify_alt(open);
+    let mut left: Option<Element<'_, Msg>> = None;
     if offers(kind, UiAction::Deny) {
         // The fingerprint check: abort on the left, in danger outline.
         left = Some(
